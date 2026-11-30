@@ -181,10 +181,10 @@
     "ExtendOutput": "Stn1_Wip_Mod_Cyl1_Up",
     "RetractOutput": "Stn1_Wip_Mod_Cyl1_Dn",
     "ExtendSenses": [
-      "Stn1_Wip_Mod_Cyl1_Up"
+      "Stn1_Wip_Mod_Cyl1_Up_Reserved"
     ],
     "RetractSenses": [
-      "Stn1_Wip_Mod_Cyl1_Dn"
+      "Stn1_Wip_Mod_Cyl1_Dn_Reserved"
     ]
   },
 
@@ -196,10 +196,10 @@
     "ExtendOutput": "Stn1_Wip_Mod_Cyl2_Up",
     "RetractOutput": "Stn1_Wip_Mod_Cyl2_Dn",
     "ExtendSenses": [
-      "Stn1_Wip_Mod_Cyl2_Up"
+      "Stn1_Wip_Mod_Cyl2_Up_Reserved"
     ],
     "RetractSenses": [
-      "Stn1_Wip_Mod_Cyl2_Dn"
+      "Stn1_Wip_Mod_Cyl2_Dn_Reserved"
     ]
   },
   {
