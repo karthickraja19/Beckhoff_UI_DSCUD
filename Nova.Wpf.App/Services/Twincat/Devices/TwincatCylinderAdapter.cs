@@ -34,7 +34,9 @@ namespace Nova.Wpf.App.Services.Twincat
             PlcSubscriptions subscriptions,
             Type displayType,
             IEnumerable<string> extendSenseAddresses = null,
-            IEnumerable<string> retractSenseAddresses = null)
+            IEnumerable<string> retractSenseAddresses = null,
+            string extendOutputAddress = null,
+            string retractOutputAddress = null)
         {
             _cylinder = cylinder ?? throw new ArgumentNullException(nameof(cylinder));
             _plc = plc ?? throw new ArgumentNullException(nameof(plc));
@@ -42,14 +44,14 @@ namespace Nova.Wpf.App.Services.Twincat
 
             ComponentId = componentId;
             CylinderName = _cylinder.Name ?? componentId;
-            ExtendOutputAddress = _cylinder.ExtendName ?? "";
-            RetractOutputAddress = _cylinder.RetractName ?? "";
+            // The wiring address (Y0-01 for a valve, X0-01 for a reed) is what an electrician
+            // looks for, so the board shows that where Config.csv maps one, and the PLC name otherwise.
+            ExtendOutputAddress = string.IsNullOrWhiteSpace(extendOutputAddress) ? _cylinder.ExtendName ?? "" : extendOutputAddress;
+            RetractOutputAddress = string.IsNullOrWhiteSpace(retractOutputAddress) ? _cylinder.RetractName ?? "" : retractOutputAddress;
 
             _extendSenseSymbols = (_cylinder.ExtendSenses ?? new List<string>()).ToArray();
             _retractSenseSymbols = (_cylinder.RetractSenses ?? new List<string>()).ToArray();
 
-            // The wiring address (X0-01) is what an electrician looks for, so the board
-            // shows that where Config.csv maps one, and the PLC name otherwise.
             ExtendSenseAddresses = Display(extendSenseAddresses, _extendSenseSymbols);
             RetractSenseAddresses = Display(retractSenseAddresses, _retractSenseSymbols);
         }
