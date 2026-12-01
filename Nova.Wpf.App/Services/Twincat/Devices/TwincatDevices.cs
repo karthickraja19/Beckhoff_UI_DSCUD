@@ -114,7 +114,9 @@ namespace Nova.Wpf.App.Services.Twincat
                     subscriptions,
                     displayType,
                     Addresses(Names(cfg.ExtendSenses), resolveAddress),
-                    Addresses(Names(cfg.RetractSenses), resolveAddress)));
+                    Addresses(Names(cfg.RetractSenses), resolveAddress),
+                    OutputAddress(cylinder.ExtendName, resolveAddress),
+                    OutputAddress(cylinder.RetractName, resolveAddress)));
             }
 
             displays.Report(warnings);
@@ -302,6 +304,12 @@ namespace Nova.Wpf.App.Services.Twincat
             return resolveAddress == null
                 ? names
                 : names.Select(n => resolveAddress(n, false)).ToList();
+        }
+
+        /// <summary>The Data\Config.csv wiring address (ferrule) of a valve output; null when there is no name to look up.</summary>
+        private static string OutputAddress(string name, Func<string, bool, string> resolveAddress)
+        {
+            return resolveAddress == null || string.IsNullOrWhiteSpace(name) ? null : resolveAddress(name, true);
         }
 
         /// <summary>The names, blank ones left out, that are not a Data\Config.csv output (<paramref name="isOutput"/>) or input.</summary>
