@@ -119,6 +119,12 @@ namespace Nova.Wpf.App.Services.Twincat
                 snapshot.SafeToExtend = true;
                 snapshot.SafeToRetract = true;
                 display.Fill(snapshot);
+
+                // The PLC's struct has one sensor per side (sensWorkFB / sensHomeFB), so a side
+                // with several chips in Cylinders.json shows that one bit on each - as the
+                // library read below does. They are not separate readings of each sensor.
+                snapshot.ExtendSenseStates = Spread(snapshot.ExtendSenseStates, _extendSenseSymbols.Length);
+                snapshot.RetractSenseStates = Spread(snapshot.RetractSenseStates, _retractSenseSymbols.Length);
             }
             else if (_display.HasLibraryStatus)
             {
@@ -154,6 +160,20 @@ namespace Nova.Wpf.App.Services.Twincat
         {
             for (int i = 0; i < states.Length; i++)
                 states[i] = value;
+        }
+
+        /// <summary>
+        /// One state for a side with several chips: every chip shows it. Several states (a
+        /// struct with one bit per sensor) are left as they are.
+        /// </summary>
+        private static bool[] Spread(bool[] states, int chips)
+        {
+            if (states == null || states.Length != 1 || chips <= 1)
+                return states;
+
+            var spread = new bool[chips];
+            SetAll(spread, states[0]);
+            return spread;
         }
 
         private static IReadOnlyList<string> Display(IEnumerable<string> addresses, string[] symbols)
