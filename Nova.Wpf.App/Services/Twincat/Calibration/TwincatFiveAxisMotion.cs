@@ -3,7 +3,8 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
 using System.Threading.Tasks;
-using Master.Sequences.FiveAxis;
+using Master.Sequences;
+using Master.Sequences.Models;
 using Nova.Wpf.App.Services.Twincat.Mapping;
 using Teal.Library.Log;
 

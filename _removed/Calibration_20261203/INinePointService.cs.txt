@@ -1,0 +1,100 @@
+using System;
+using System.Collections.Generic;
+using System.Threading.Tasks;
+
+namespace Nova.Abstractions.Services
+{
+    /// <summary>One point of the 3 x 3 grid, as the PLC reports it (GVL_NinePoint.aPoints[n], ST_NinePointPoint).</summary>
+    public sealed class NinePointPointStatus
+    {
+        /// <summary>1..9, the order the sequence runs them.</summary>
+        public int Number { get; set; }
+
+        /// <summary>1..3; 0 = the sequence has not reached this point in this run.</summary>
+        public int Row { get; set; }
+
+        public int Column { get; set; }
+
+        /// <summary>Where the sequence sent the camera: start + offset, mm.</summary>
+        public double CommandedX { get; set; }
+
+        public double CommandedY { get; set; }
+
+        /// <summary>Where the camera stood at the vision trigger, mm.</summary>
+        public double ActualX { get; set; }
+
+        public double ActualY { get; set; }
+
+        public bool TriggerSent { get; set; }
+
+        public bool VisionOk { get; set; }
+
+        public string VisionReply { get; set; } = string.Empty;
+
+        /// <summary>The sequence has worked out this point's target in this run.</summary>
+        public bool IsPlanned => Row > 0 && Column > 0;
+    }
+
+    /// <summary>What the 9-Point tab shows from the PLC's NinePoint_Calibration (GVL_NinePoint.stStatus, aPoints).</summary>
+    public sealed class NinePointStatus
+    {
+        public static readonly NinePointStatus NotLive = new NinePointStatus();
+
+        /// <summary>False while the PLC is not there, or before it reported the status.</summary>
+        public bool IsLive { get; set; }
+
+        /// <summary>A run is active (also one paused by an alarm).</summary>
+        public bool IsBusy { get; set; }
+
+        /// <summary>The point being worked on, 1..9.</summary>
+        public int CurrentPoint { get; set; }
+
+        /// <summary>Points the vision answered OK for in this run.</summary>
+        public int PointsOk { get; set; }
+
+        /// <summary>The nine points, 1..9. Empty while not live.</summary>
+        public IReadOnlyList<NinePointPointStatus> Points { get; set; } = new NinePointPointStatus[0];
+    }
+
+    /// <summary>
+    /// The Config page's Calibration &gt; 9-Point tab, run side. The PLC's NinePoint_Calibration owns the
+    /// whole run: it takes the station's teach record (GVL_CalTeach.aNinePoint, written by
+    /// <see cref="ICalibrationService"/>), moves Z to the FOV height and X / Y to the start position,
+    /// works out the other eight points from its own grid settings (GVL_NinePoint, persistent) and
+    /// triggers the vision at each. The HMI
+    /// selects the station, presses Start / Stop / Reset and shows what the PLC reports. A run needs the
+    /// station's module in AUTO and the run mode CALIBRATION - the PLC says so when it is not.
+    /// </summary>
+    public interface INinePointService
+    {
+        /// <summary>False when the symbol map lacks what a run needs (Station, Start, Stop, Status).</summary>
+        bool IsAvailable { get; }
+
+        /// <summary>Why <see cref="IsAvailable"/> is false; empty otherwise.</summary>
+        string UnavailableReason { get; }
+
+        /// <summary>Stations 1 .. n the PLC serves (GVL_NinePoint.STATIONS).</summary>
+        int StationCount { get; }
+
+        /// <summary>What the PLC last reported; not live while not followed.</summary>
+        NinePointStatus Status { get; }
+
+        /// <summary><see cref="Status"/> changed. Raised on any thread.</summary>
+        event EventHandler StatusChanged;
+
+        /// <summary>Follows the PLC's status until the handle is disposed - while the tab is on screen.</summary>
+        IDisposable FollowStatus();
+
+        /// <summary>
+        /// Writes the station, then pulses Start. Whether it may run is the PLC's check (step 0 of the
+        /// sequence): when the PLC refuses, the task faults with the PLC's reason (stStatus.sFailReason).
+        /// </summary>
+        Task StartAsync(int station);
+
+        /// <summary>Ends the run now (the PLC accepts it in every machine state).</summary>
+        Task StopAsync();
+
+        /// <summary>Pulses Reset: the PLC clears the result of the last run (only while no run is active).</summary>
+        Task ResetAsync();
+    }
+}

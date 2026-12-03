@@ -65,9 +65,6 @@
   <data name="Txt_2StepVerification" xml:space="preserve">
     <value>Xác minh hai bước</value>
   </data>
-  <data name="Txt_9PointCalibrationCCD1CCD2" xml:space="preserve">
-    <value>Hiệu chuẩn 9 điểm (CCD1 / CCD2)</value>
-  </data>
   <data name="Txt_AAndRTurnToTheBlock" xml:space="preserve">
     <value>A và R xoay theo góc của khối, Z phun keo dừng phía trên khối ở độ cao thước đo.</value>
   </data>

@@ -89,7 +89,11 @@ namespace Nova.ViewModels.Pages.Calibration
         }
     }
 
-    /// <summary>9 point calibration: one row per station, the taught start position X / Y.</summary>
+    /// <summary>
+    /// 9 point calibration: one row per station, what the PLC's ST_TeachNinePoint holds - the
+    /// start position X / Y (point 1 of the grid), the CNC channels of X and Y, and the camera
+    /// Z (FOV) height.
+    /// </summary>
     public sealed class NinePointTable : CalibrationTable
     {
         private List<NinePointTeach> _stations = new List<NinePointTeach>();
@@ -102,8 +106,11 @@ namespace Nova.ViewModels.Pages.Calibration
         public override IReadOnlyList<DynamicColumnSchema> Columns { get; } = new[]
         {
             NameColumn("Station ID"),
-            ValueColumn("X", "X-Axis position"),
-            ValueColumn("Y", "Y-Axis position")
+            ValueColumn("X", "Start X (mm)"),
+            ValueColumn("Y", "Start Y (mm)"),
+            ValueColumn("XChannel", "X channel"),
+            ValueColumn("YChannel", "Y channel"),
+            ValueColumn("FovZ", "FOV Z (mm)")
         };
 
         public override IReadOnlyList<int> Stations => _stations.Select(s => s.Station).ToList();
@@ -112,12 +119,12 @@ namespace Nova.ViewModels.Pages.Calibration
 
         public override void Save(ICalibrationService service) => service.SaveNinePoint(_stations);
 
-        public override bool GetTaught(int station) => _stations.Any(s => s.Station == station && s.Taught);
+        /// <summary>ST_TeachNinePoint has no bTaught: a station is taught when both CNC channels are set (the PLC refuses Start otherwise).</summary>
+        public override bool GetTaught(int station) => _stations.Any(s => s.Station == station && s.XChannel > 0 && s.YChannel > 0);
 
+        /// <summary>Nothing to set: see <see cref="GetTaught"/>.</summary>
         public override void SetTaught(int station, bool taught)
         {
-            foreach (NinePointTeach s in _stations.Where(s => s.Station == station))
-                s.Taught = taught;
         }
 
         public override List<Dictionary<string, string>> Rows(int station)
@@ -126,17 +133,38 @@ namespace Nova.ViewModels.Pages.Calibration
             {
                 { NameKey, StationName(s.Station) },
                 { "X", Text(s.X) },
-                { "Y", Text(s.Y) }
+                { "Y", Text(s.Y) },
+                { "XChannel", s.XChannel.ToString(CultureInfo.InvariantCulture) },
+                { "YChannel", s.YChannel.ToString(CultureInfo.InvariantCulture) },
+                { "FovZ", Text(s.FovZ) }
             }).ToList();
         }
 
         public override void Apply(int station, IReadOnlyList<Dictionary<string, string>> rows)
         {
+            // Every row is checked before any is taken, so a bad channel leaves the table as it was.
+            var channels = new List<KeyValuePair<int, int>>();
+            for (int i = 0; i < _stations.Count && i < rows.Count; i++)
+                channels.Add(new KeyValuePair<int, int>(Channel(rows[i], "XChannel"), Channel(rows[i], "YChannel")));
+
             for (int i = 0; i < _stations.Count && i < rows.Count; i++)
             {
                 _stations[i].X = Number(rows[i], "X");
                 _stations[i].Y = Number(rows[i], "Y");
+                _stations[i].XChannel = channels[i].Key;
+                _stations[i].YChannel = channels[i].Value;
+                _stations[i].FovZ = Number(rows[i], "FovZ");
             }
+        }
+
+        /// <summary>A CNC channel number: a whole number, 0 (not taught) or more. The PLC checks it against its channel count at Start.</summary>
+        private static int Channel(Dictionary<string, string> row, string key)
+        {
+            double value = Number(row, key);
+            if (value < 0 || value > short.MaxValue || Math.Abs(value - Math.Round(value)) > 1e-9)
+                throw new FormatException("The " + (key == "XChannel" ? "X" : "Y") + " channel must be a whole number, 0 or more (0 = not taught).");
+
+            return (int)Math.Round(value);
         }
     }
 

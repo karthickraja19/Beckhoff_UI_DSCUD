@@ -153,11 +153,12 @@
   // CALIBRATION  -  Config > Calibration
   // ---------------------------------------------------------------------------------
   "Calibration": {
-    // FB_CalibrationManager (MAIN.calibration), the only thing the HMI talks to for running
-    // a calibration. Select is E_Calibration: 1 nine point, 2 five axis, 3 needle,
-    // 4 camera needle. Start / Abort / Reset are rising edges, held TRUE for 200 ms.
-    // The PLC allows a calibration only in MANUAL or AUTO_RUNNING; stations 2 and 3 need
-    // their maintenance mode (GVL_Calibration.aMaintenance) for the nine point.
+    // FB_CalibrationManager (MAIN.calibration), what the HMI talks to for running a calibration -
+    // except the nine point (run through NinePoint below) and the five axis (run by the HMI).
+    // Select is E_Calibration: 1 nine point, 2 five axis, 3 needle,
+    // 4 camera needle (1 is not selected by the HMI: the nine point runs through NinePoint below).
+    // Start / Abort / Reset are rising edges, held TRUE for 200 ms. The PLC allows a calibration
+    // only in MANUAL or AUTO_RUNNING.
     // PLC TODO: the five axis and needle sequences are not written yet - they answer
     // "sequence not written yet".
     "Manager": {
@@ -180,7 +181,7 @@
     // record at a time on Save, then sets Save: FB_CalTeachStore (MAIN.calteach) writes the
     // persistent data and answers with SaveDone or SaveError.
     "Teach": {
-      "NinePoint": "GVL_CalTeach.aNinePoint",              // ST_TeachNinePoint: bTaught, rX, rY
+      "NinePoint": "GVL_CalTeach.aNinePoint",              // ST_TeachNinePoint: rX, rY, XchannelNo, YchannelNo, rFovZ (28 bytes, no bTaught)
       "FiveAxis": "GVL_CalTeach.aFiveAxis",                // ST_TeachFiveAxis: bTaught, aPoint[n] OF (rA, rC, rX, rY, rZ)
       "CameraNeedle": "GVL_CalTeach.aCameraNeedle",        // ST_TeachCameraNeedle: bTaught, aGlue[1..9], aVision[1..9] OF (rX, rY)
       "NeedleModule": "GVL_CalTeach.aNeedleModule",        // ST_TeachNeedleModule: bTaught, rX, rY, rZ
@@ -216,6 +217,24 @@
       "VisionX": "GVL_StaticDynamic.rVisionX",             // LREAL
       "VisionY": "GVL_StaticDynamic.rVisionY",             // LREAL
       "VisionZ": "GVL_StaticDynamic.rVisionZ"              // LREAL
+    },
+    // 9-Point tab, run side (GVL_NinePoint; sequence NinePoint_Calibration). The PLC takes the station's
+    // Teach.NinePoint record, moves Z to its FOV height and X / Y to the start position (point 1), works
+    // out points 2..9 as start + column * GridStepX / row * GridStepY, triggers the vision at each
+    // ("CAL,<station>,<point>[,X,Y]") and brings X / Y back to the start. The HMI writes Station and
+    // pulses Start / Stop / Reset (rising edges, held TRUE for 200 ms). A run needs the station's module
+    // in AUTO and the run mode CALIBRATION; the PLC answers in Status.sFailReason when it refuses.
+    // Status and each Points[n] are followed whole (ST_NinePointStatus 102 bytes, ST_NinePointPoint
+    // 168 bytes); a size the PLC declares differently is reported and that value is not shown.
+    "NinePoint": {
+      "Stations": 4,                                       // GVL_NinePoint.STATIONS
+      "Station": "GVL_NinePoint.nStation",                 // INT, 1..Stations
+      "Start": "GVL_NinePoint.bStart",
+      "Stop": "GVL_NinePoint.bStop",
+      "Reset": "GVL_NinePoint.bReset",
+      "Status": "GVL_NinePoint.stStatus",                  // ST_NinePointStatus
+      "Points": "GVL_NinePoint.aPoints"                    // ARRAY[1..9] OF ST_NinePointPoint
+      // The grid step, path, motion and times are the PLC's own (GVL_NinePoint, persistent): not mapped.
     },
     // PD-13 CCD Repeatability Testing (S3.4): the PLC counts CaptureCount up for every CCD
     // capture of a test and holds that capture's X / Y until the next. The HMI keeps the

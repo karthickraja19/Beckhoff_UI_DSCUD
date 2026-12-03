@@ -63,7 +63,7 @@ namespace Master.Sequences.FiveAxis
 
         // ---- Motion
         /// <summary>"MDI" (default): each pose is one G-code block in the CNC channel's MDI mode. "Auto": the block is written to <see cref="AutoProgramFile"/> and the channel runs that program in Auto mode.</summary>
-        public string CncMode { get; set; } = "MDI";
+        public string CncMode { get; set; } = "AUTOMODE";
 
         /// <summary>Auto mode only: the full path of the .nc program the CNC channel runs (the HMI rewrites it before every move). Must be a path the HMI can write and the CNC can read.</summary>
         public string AutoProgramFile { get; set; } = string.Empty;

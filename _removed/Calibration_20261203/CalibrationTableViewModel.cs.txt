@@ -571,7 +571,6 @@ namespace Nova.ViewModels.Pages.Calibration
         {
             switch ((CalibrationKind)calibration)
             {
-                case CalibrationKind.NinePoint: return "9-Point";
                 case CalibrationKind.FiveAxis: return "5-Axis";
                 case CalibrationKind.NeedleModule: return "Needle Module";
                 case CalibrationKind.CameraNeedle: return "Camera Needle";

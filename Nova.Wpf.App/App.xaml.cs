@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 using Nova.Abstractions.Data;
 using Nova.Abstractions.Data.Repositories;
 using Nova.Abstractions.Hardware;
@@ -777,27 +777,61 @@ namespace Nova.Wpf.App
                 plcMap.Commands.HomingStart,
                 plcMap.Status.HomingDone));
 
-            // The Config page's Calibration section: the HMI keeps the taught positions of every
-            // calibration (Data\Calibration\*.json) and writes them into the PLC's teach tables;
-            // the PLC's calibration manager runs each calibration on Start - except the 5 axis
-            // calibration, which the HMI runs itself (Master.Sequences\FiveAxisCalibration) on the
-            // machine's servo and CNC axes, with its own Start / Pause / Resume / Stop.
-            services.AddSingleton(sp => new TwincatCalibrationService(
+            // The Config page's Calibration section: one class per calibration, each with its own
+            // buttons, its own file in Data\Calibration and its own PLC code (Nova.Wpf.App\Calibrations).
+            //
+            // The 5 axis calibration is the one the HMI runs itself (Master.Sequences\FiveAxisCalibration)
+            // on the machine's servo and CNC axes. The other tabs get it too, only to refuse Start while it runs.
+            services.AddSingleton(sp => new TwincatFiveAxisMotion(plc, plcMap.Cnc));
+            services.AddSingleton(sp => new Master.Sequences.FiveAxisCalibration(
+                sp.GetRequiredService<IAxisService>(),
+                sp.GetRequiredService<ICncAxisProvider>(),
+                sp.GetRequiredService<TwincatFiveAxisMotion>()));
+
+            // Calibration > 9-Point: the PLC's NinePoint_Calibration (GVL_NinePoint) and its teach table.
+            services.AddSingleton(sp => new Calibrations.NinePointCalibration(
                 plc,
                 subscriptions,
                 plcMap.Calibration,
                 dataDirectory,
-                sp.GetRequiredService<IAxisService>(),
-                sp.GetRequiredService<ICncAxisProvider>(),
-                plcMap.Cnc));
-            services.AddSingleton<ICalibrationService>(sp => sp.GetRequiredService<TwincatCalibrationService>());
+                sp.GetRequiredService<IDialogService>(),
+                sp.GetService<IMachineOrchestrator>()));
 
-            // Calibration > Static & Dynamic: the PLC's Static_Seq / Dynamic_Seq (GVL_StaticDynamic). The
-            // HMI picks the mode, camera and iteration count and presses Start / End / Stop.
-            services.AddSingleton<IStaticDynamicService>(new TwincatStaticDynamicService(
+            // Calibration > 5-Axis: the HMI's own sequence, its two tables and its setup.
+            services.AddSingleton(sp => new Calibrations.FiveAxisCalibrationTab(
+                sp.GetRequiredService<Master.Sequences.FiveAxisCalibration>(),
+                sp.GetRequiredService<TwincatFiveAxisMotion>(),
                 plc,
                 subscriptions,
-                plcMap.Calibration));
+                plcMap.Calibration,
+                dataDirectory,
+                sp.GetRequiredService<IDialogService>()));
+
+            // Calibration > Camera Needle: the PLC's calibration manager (calibration 4) and its teach table.
+            services.AddSingleton(sp => new Calibrations.CameraNeedleCalibration(
+                plc,
+                subscriptions,
+                plcMap.Calibration,
+                dataDirectory,
+                sp.GetRequiredService<IDialogService>(),
+                sp.GetRequiredService<Master.Sequences.FiveAxisCalibration>()));
+
+            // Calibration > Needle Module: the PLC's calibration manager (calibration 3) and its teach table.
+            services.AddSingleton(sp => new Calibrations.NeedleModuleCalibration(
+                plc,
+                subscriptions,
+                plcMap.Calibration,
+                dataDirectory,
+                sp.GetRequiredService<IDialogService>(),
+                sp.GetRequiredService<Master.Sequences.FiveAxisCalibration>()));
+
+            // Calibration > Static & Dynamic: the PLC's Static_Seq / Dynamic_Seq (GVL_StaticDynamic).
+            services.AddSingleton(sp => new Calibrations.StaticDynamicCalibration(
+                plc,
+                subscriptions,
+                plcMap.Calibration,
+                sp.GetRequiredService<IDialogService>(),
+                sp.GetService<IMachineOrchestrator>()));
 
             // The Recipe page's gantry recipes, robot values and CNC positions: the PLC drives every
             // taught move from its own copy, one per gantry, and each robot with the values in its
@@ -1252,12 +1286,11 @@ namespace Nova.Wpf.App
             services.AddSingleton<SettingsViewModel>();
             services.AddSingleton<RecipeViewModel>();
             services.AddSingleton(sp => new CalibrationViewModel(
-                sp.GetRequiredService<ICalibrationService>(),
                 sp.GetRequiredService<IDialogService>(),
+                CalibrationTabs(sp),
                 sp.GetService<IMachineOrchestrator>(),
                 sp.GetService<IConnectionStatusService>(),
-                sp.GetService<IRobotIOService>(),
-                sp.GetService<IStaticDynamicService>()));
+                sp.GetService<IRobotIOService>()));
 
             // 6. Compile-time safe page factory - the six Audio tabs, in indicator-bar
             //    order (DFM v5.4 slide 42). Nothing else is navigable.
@@ -1317,6 +1350,32 @@ namespace Nova.Wpf.App
 
         /// <summary>Adds one console device per device of one kind Master.Configuration created, driven through the PLC.</summary>
         /// <param name="kindName">What the devices are called in the startup warnings.</param>
+        /// <summary>
+        /// The Calibration page's tabs that are one class each (Calibrations\ folder), in the
+        /// order they are shown.
+        /// </summary>
+        private static List<TabItemViewModel> CalibrationTabs(IServiceProvider sp)
+        {
+            var tabs = new List<TabItemViewModel>();
+
+            tabs.Add(new TabItemViewModel(Calibrations.NinePointCalibration.Title, Calibrations.NinePointCalibration.Icon,
+                sp.GetRequiredService<Calibrations.NinePointCalibration>()));
+
+            tabs.Add(new TabItemViewModel(Calibrations.FiveAxisCalibrationTab.Title, Calibrations.FiveAxisCalibrationTab.Icon,
+                sp.GetRequiredService<Calibrations.FiveAxisCalibrationTab>()));
+
+            tabs.Add(new TabItemViewModel(Calibrations.CameraNeedleCalibration.Title, Calibrations.CameraNeedleCalibration.Icon,
+                sp.GetRequiredService<Calibrations.CameraNeedleCalibration>()));
+
+            tabs.Add(new TabItemViewModel(Calibrations.NeedleModuleCalibration.Title, Calibrations.NeedleModuleCalibration.Icon,
+                sp.GetRequiredService<Calibrations.NeedleModuleCalibration>()));
+
+            tabs.Add(new TabItemViewModel(Calibrations.StaticDynamicCalibration.Title, Calibrations.StaticDynamicCalibration.Icon,
+                sp.GetRequiredService<Calibrations.StaticDynamicCalibration>()));
+
+            return tabs;
+        }
+
         private static void AddTcpDevices<TEnum, TConfig>(
             List<KeyValuePair<CommDeviceKind, CommDevice>> commDevices,
             TwincatPlcConnection plc,
@@ -1526,7 +1585,7 @@ namespace Nova.Wpf.App
             }
 
             // A 5 axis calibration under way is stopped, its axes halted, before the PLC link goes.
-            _serviceProvider.GetService<TwincatCalibrationService>()?.StopOnExit();
+            _serviceProvider.GetService<Calibrations.FiveAxisCalibrationTab>()?.StopOnExit();
 
             // The machine is not left in manual mode by an HMI closed on the Manual tab.
             _serviceProvider.GetService<TwincatMachineOrchestrator>()?.ReleaseManualModeOnExit();

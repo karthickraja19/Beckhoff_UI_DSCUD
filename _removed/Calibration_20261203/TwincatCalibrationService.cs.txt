@@ -25,7 +25,7 @@ namespace Nova.Wpf.App.Services.Twincat
     /// The teach tables, as the PLC declares them - every type with pack_mode 1, so the bytes
     /// follow each other with no padding, and every array indexed by station from 1:
     /// <code>
-    /// aNinePoint    : ST_TeachNinePoint     bTaught, rX, rY                              17 bytes
+    /// aNinePoint    : ST_TeachNinePoint     rX, rY, XchannelNo, YchannelNo, rFovZ        28 bytes (no bTaught)
     /// aCameraNeedle : ST_TeachCameraNeedle  bTaught, aGlue[1..9] OF (rX, rY), aVision[1..9] 289
     /// aNeedleModule : ST_TeachNeedleModule  bTaught, rX, rY, rZ                           25
     /// </code>
@@ -50,7 +50,7 @@ namespace Nova.Wpf.App.Services.Twincat
         public const string Folder = "Calibration";
 
         private const int Stations = 4;             // GVL_Calibration.MAX_STATIONS: the stations of a file that does not exist yet
-        private const int NinePointSize = 1 + 2 * 8;
+        private const int NinePointSize = 8 + 8 + 2 + 2 + 8;   // rX, rY, XchannelNo, YchannelNo, rFovZ
         private const int CameraNeedlePoints = 9;
         private const int CameraNeedleSize = 1 + 2 * CameraNeedlePoints * 2 * 8;
         private const int NeedleModuleSize = 1 + 3 * 8;
@@ -346,9 +346,9 @@ namespace Nova.Wpf.App.Services.Twincat
             switch (kind)
             {
                 case CalibrationKind.NinePoint:
-                    Expect(table, recordSize.Value, NinePointSize, "bTaught, rX, rY");
+                    Expect(table, recordSize.Value, NinePointSize, "rX, rY, XchannelNo, YchannelNo, rFovZ");
                     foreach (NinePointTeach s in LoadNinePoint())
-                        records.Add(Record(s.Station, NinePointSize, s.Taught, s.X, s.Y));
+                        records.Add(NinePointRecord(s));
                     break;
 
                 case CalibrationKind.NeedleModule:
@@ -403,6 +403,24 @@ namespace Nova.Wpf.App.Services.Twincat
                 throw new InvalidOperationException(table + "[1] is " + plcSize + " bytes in the PLC but " + size
                     + " in the HMI (" + members + ", pack_mode 1). The PLC type and the HMI must be changed together.");
             }
+        }
+
+        /// <summary>
+        /// One station's ST_TeachNinePoint (pack_mode 1, no bTaught): rX, rY (LREAL), XchannelNo,
+        /// YchannelNo (INT), rFovZ (LREAL) - 28 bytes. A channel of 0 is "not taught": the PLC refuses Start.
+        /// </summary>
+        private static KeyValuePair<int, byte[]> NinePointRecord(NinePointTeach teach)
+        {
+            if (teach.XChannel < 0 || teach.XChannel > short.MaxValue || teach.YChannel < 0 || teach.YChannel > short.MaxValue)
+                throw new InvalidOperationException("station " + teach.Station + ": the X / Y channel must be 0 or more.");
+
+            var bytes = new byte[NinePointSize];
+            Buffer.BlockCopy(BitConverter.GetBytes(teach.X), 0, bytes, 0, 8);
+            Buffer.BlockCopy(BitConverter.GetBytes(teach.Y), 0, bytes, 8, 8);
+            Buffer.BlockCopy(BitConverter.GetBytes((short)teach.XChannel), 0, bytes, 16, 2);
+            Buffer.BlockCopy(BitConverter.GetBytes((short)teach.YChannel), 0, bytes, 18, 2);
+            Buffer.BlockCopy(BitConverter.GetBytes(teach.FovZ), 0, bytes, 20, 8);
+            return new KeyValuePair<int, byte[]>(teach.Station, bytes);
         }
 
         /// <summary>One station's record: bTaught, then the LREALs in order; what is left of the record stays zero.</summary>
@@ -573,7 +591,7 @@ namespace Nova.Wpf.App.Services.Twincat
         /// <summary>Start button of the 5-Axis tab: runs Master.Sequences' FiveAxisCalibration on the station's saved table.</summary>
         private void StartFiveAxis(int station)
         {
-            RequireLive();
+            RequireLive(); //plc connection check
 
             FiveAxisTranslation translation = LoadFiveAxisTranslation().FirstOrDefault(s => s.Station == station);
             FiveAxisRotation rotation = LoadFiveAxisRotation().FirstOrDefault(s => s.Station == station);

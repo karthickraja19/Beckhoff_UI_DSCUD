@@ -16,17 +16,27 @@ namespace Nova.Abstractions.Services
         CameraNeedle = 4
     }
 
-    /// <summary>9 point calibration: the taught start position of one station (Data\Calibration\NinePoint.json).</summary>
+    /// <summary>
+    /// 9 point calibration: the taught start position of one station (Data\Calibration\NinePoint.json),
+    /// written to the PLC's ST_TeachNinePoint (rX, rY, XchannelNo, YchannelNo, rFovZ).
+    /// </summary>
     public sealed class NinePointTeach
     {
         public int Station { get; set; }
 
-        /// <summary>The PLC's bTaught: this station's position is real and may be used.</summary>
-        public bool Taught { get; set; }
-
+        /// <summary>Start position = point 1 of the grid, mm.</summary>
         public double X { get; set; }
 
         public double Y { get; set; }
+
+        /// <summary>CNC channel of the X axis (the camera Z is in the same channel); 0 = not taught, the PLC refuses Start.</summary>
+        public int XChannel { get; set; }
+
+        /// <summary>CNC channel of the Y axis; 0 = not taught.</summary>
+        public int YChannel { get; set; }
+
+        /// <summary>The camera Z (focus) height for all nine points, mm.</summary>
+        public double FovZ { get; set; }
     }
 
     /// <summary>Needle module calibration: the taught position of one station (Data\Calibration\NeedleModule.json).</summary>
