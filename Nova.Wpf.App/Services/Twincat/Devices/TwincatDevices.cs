@@ -17,6 +17,7 @@ using TealCylinder = Teal.Library.Contracts.ICylinder;
 using TealStepper = Teal.Library.Contracts.IStepper;
 using TealVacuum = Teal.Library.Contracts.IVacuum;
 using Nova.Alarm;
+using Nova.Wpf.App.Services.Twincat.Mapping;
 
 namespace Nova.Wpf.App.Services.Twincat
 {
@@ -44,16 +45,20 @@ namespace Nova.Wpf.App.Services.Twincat
         /// driven as an NC axis is a servo, created by <see cref="CreateAxes"/>.
         /// </summary>
         /// <param name="displayType">The struct App.config's IOStepperHmiDisplayType names; null when it names none that fits.</param>
+        /// <param name="members">The symbol map's Devices.IoStepper (the Enable switch's members).</param>
         public static List<NovaStepper> CreateSteppers(
             TwincatPlcConnection plc,
             PlcSubscriptions subscriptions,
             List<StepperConfiguration> configs,
             IReadOnlyDictionary<Steppers, TealStepper> created,
             Type displayType,
+            IoStepperSymbols members,
             ICollection<string> warnings)
         {
             var steppers = new List<NovaStepper>();
             var displays = new DisplayCheck("I/O steppers", plc, displayType);
+            var noEnable = new List<string>();
+            string noEnableReason = null;
 
             foreach (var (name, _, device) in Created(configs, c => c.EnumName, created))
             {
@@ -62,10 +67,20 @@ namespace Nova.Wpf.App.Services.Twincat
                     continue;
 
                 displays.Check(name.ToString(), stepper);
-                steppers.Add(new TwincatStepperAdapter(name.ToString(), stepper, plc, subscriptions, displayType));
+                var adapter = new TwincatStepperAdapter(name.ToString(), stepper, plc, subscriptions, displayType, members);
+                if (adapter.EnableUnavailableReason != null)
+                {
+                    noEnable.Add(name.ToString());
+                    noEnableReason = adapter.EnableUnavailableReason;
+                }
+
+                steppers.Add(adapter);
             }
 
             displays.Report(warnings);
+            if (noEnable.Count > 0)
+                warnings?.Add("Stepper tab: " + string.Join(", ", noEnable) + " cannot be enabled, so they cannot be jogged "
+                    + "(the PLC takes the HMI's jog only while enabled): " + noEnableReason);
             return steppers;
         }
 

@@ -136,9 +136,12 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             Recipe = Recipe ?? new RecipeSymbols();
             Calibration = Calibration ?? new CalibrationSymbols();
             Calibration.StaticDynamic = Calibration.StaticDynamic ?? new StaticDynamicSymbols();
-            Cnc =Cnc ?? new CncSymbols();
+            Cnc = Cnc ?? new CncSymbols();
+            Cnc.Members = Cnc.Members ?? new CncMemberSymbols();
+            Cnc.AxisCommand = Cnc.AxisCommand ?? new CncAxisCommandSymbols();
             Process = Process ?? new ProcessSymbols();
             Devices = Devices ?? new DeviceSymbols();
+            Devices.IoStepper = Devices.IoStepper ?? new IoStepperSymbols();
             UnitRecord = UnitRecord ?? new UnitRecordSymbols();
             Coordinates = Coordinates ?? new CoordinateSymbols();
             Glue = Glue ?? new GlueSymbols();
@@ -256,24 +259,51 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
             add("Cnc.AxisEnable", Cnc.AxisEnable);
 
-            // The members the 5 axis calibration's G-code moves use, for each mapped channel.
+            // The channel members the CNC tab and the 5 axis calibration use, for each mapped channel
+            // (the per-axis ones for axis 1, the M-code and VE ones for their first number).
             foreach (var channel in Cnc.Channels ?? new Dictionary<string, CncChannelSymbols>())
             {
                 if (channel.Value == null || channel.Value.PlcChannel < 1)
                     continue;
 
+                CncMemberSymbols m = Cnc.Members;
                 var members = new[]
                 {
-                    new KeyValuePair<string, string>("MdiModeRequest", Cnc.Members.MdiModeRequest),
-                    new KeyValuePair<string, string>("MdiProgram", Cnc.Members.MdiProgram),
-                    new KeyValuePair<string, string>("CycleStart", Cnc.Members.CycleStart),
-                    new KeyValuePair<string, string>("CycleStop", Cnc.Members.CycleStop),
-                    new KeyValuePair<string, string>("MdiModeActive", Cnc.Members.MdiModeActive),
-                    new KeyValuePair<string, string>("CycleRunning", Cnc.Members.CycleRunning),
-                    new KeyValuePair<string, string>("ErrorState", Cnc.Members.ErrorState),
+                    new KeyValuePair<string, string>("AutoModeRequest", m.AutoModeRequest),
+                    new KeyValuePair<string, string>("MdiModeRequest", m.MdiModeRequest),
+                    new KeyValuePair<string, string>("JogModeRequest", m.JogModeRequest),
+                    new KeyValuePair<string, string>("ReferenceModeRequest", m.ReferenceModeRequest),
+                    new KeyValuePair<string, string>("Reset", m.Reset),
+                    new KeyValuePair<string, string>("CycleStart", m.CycleStart),
+                    new KeyValuePair<string, string>("CycleStop", m.CycleStop),
+                    new KeyValuePair<string, string>("ProgramPath", m.ProgramPath),
+                    new KeyValuePair<string, string>("MdiProgram", m.MdiProgram),
+                    new KeyValuePair<string, string>("FeedOverride", m.FeedOverride),
+                    new KeyValuePair<string, string>("JogType", m.JogType),
+                    new KeyValuePair<string, string>("JogAxisIndex", m.JogAxisIndex),
+                    new KeyValuePair<string, string>("JogPlus", m.JogPlus),
+                    new KeyValuePair<string, string>("JogMinus", m.JogMinus),
+                    new KeyValuePair<string, string>("JogSpeed", m.JogSpeed),
+                    new KeyValuePair<string, string>("JogInchingValue", m.JogInchingValue),
+                    new KeyValuePair<string, string>("Status", m.Status),
+                    new KeyValuePair<string, string>("MdiModeActive", m.MdiModeActive),
+                    new KeyValuePair<string, string>("CycleRunning", m.CycleRunning),
+                    new KeyValuePair<string, string>("ErrorState", m.ErrorState),
                 };
                 foreach (KeyValuePair<string, string> member in members)
                     add("Cnc.Members." + member.Key + " (channel " + channel.Key + ")", Cnc.PathOf(channel.Value.PlcChannel, member.Value));
+
+                int first = 1;
+                add("Cnc.Members.MCodeAck (channel " + channel.Key + ")", Cnc.PathOf(channel.Value.PlcChannel, m.MCodeAck, 0, 31));
+                add("Cnc.Members.VeVariable (channel " + channel.Key + ")", Cnc.PathOf(channel.Value.PlcChannel, m.VeVariable, 0, first));
+                add("Cnc.Members.AxisSetReference (channel " + channel.Key + ")", Cnc.PathOf(channel.Value.PlcChannel, m.AxisSetReference, first));
+                add("Cnc.Members.AxisClearReference (channel " + channel.Key + ")", Cnc.PathOf(channel.Value.PlcChannel, m.AxisClearReference, first));
+                string abs = Cnc.PathOf(channel.Value.PlcChannel, m.AxisAbsCommand, first);
+                if (abs.Length > 0 && Has(Cnc.AxisCommand.Execute))
+                    add("Cnc.Members.AxisAbsCommand (channel " + channel.Key + ")", abs + "." + Cnc.AxisCommand.Execute.Trim());
+                string rel = Cnc.PathOf(channel.Value.PlcChannel, m.AxisRelCommand, first);
+                if (rel.Length > 0 && Has(Cnc.AxisCommand.Execute))
+                    add("Cnc.Members.AxisRelCommand (channel " + channel.Key + ")", rel + "." + Cnc.AxisCommand.Execute.Trim());
             }
 
             add("Process.GlueAlertLevel", Process.GlueAlertLevel);
@@ -622,17 +652,24 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         /// </summary>
         public double TaughtVelocity { get; set; } = 1.0;
 
+        /// <summary>The members of one ST_PLCOpenAxisCmd (Members.AxisAbsCommand / AxisRelCommand).</summary>
+        public CncAxisCommandSymbols AxisCommand { get; set; } = new CncAxisCommandSymbols();
+
         public bool IsMapped => PlcSymbolMap.Has(Channel);
 
-        /// <summary>The full path of a member of one channel, or empty when it is not mapped.</summary>
-        public string PathOf(int channel, string member, int axis = 0)
+        /// <summary>
+        /// The full path of a member of one channel, or empty when it is not mapped. {axis} takes
+        /// <paramref name="axis"/>, {index} takes <paramref name="index"/> (an M-code or VE variable number).
+        /// </summary>
+        public string PathOf(int channel, string member, int axis = 0, int index = 0)
         {
             if (!PlcSymbolMap.Has(Channel) || !PlcSymbolMap.Has(member))
                 return string.Empty;
 
             return (Channel.Trim() + "." + member.Trim())
                 .Replace("{channel}", channel.ToString())
-                .Replace("{axis}", axis.ToString());
+                .Replace("{axis}", axis.ToString())
+                .Replace("{index}", index.ToString());
         }
 
         public CncChannelSymbols ChannelMap(int channel)
@@ -640,6 +677,17 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             CncChannelSymbols symbols;
             return Channels != null && Channels.TryGetValue(channel.ToString(), out symbols) ? symbols : null;
         }
+    }
+
+    /// <summary>The members of the PLC's ST_PLCOpenAxisCmd.</summary>
+    public sealed class CncAxisCommandSymbols
+    {
+        public string Execute { get; set; } = string.Empty;        // BOOL
+        public string Position { get; set; } = string.Empty;       // LREAL
+        public string Velocity { get; set; } = string.Empty;       // LREAL
+        public string Acceleration { get; set; } = string.Empty;   // LREAL
+        public string Deceleration { get; set; } = string.Empty;   // LREAL
+        public string Jerk { get; set; } = string.Empty;           // LREAL
     }
 
     public sealed class CncChannelSymbols
@@ -673,6 +721,19 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         // HMI to PLC: Auto mode (FiveAxisSettings.CncMode = "Auto"): the channel runs the .nc program in ProgramPath
         public string AutoModeRequest { get; set; } = string.Empty;     // BOOL, rising edge selects Auto mode
         public string ProgramPath { get; set; } = string.Empty;         // STRING(299): the program to run
+
+        // HMI to PLC: the rest of ST_UI_To_PLC (Setting > CNC)
+        public string ReferenceModeRequest { get; set; } = string.Empty; // BOOL, rising edge selects reference (homing) mode
+        public string FeedOverride { get; set; } = string.Empty;        // UINT, 0..100 %
+        public string MCodeAck { get; set; } = string.Empty;            // BOOL, with {index} = the M-code
+        public string VeVariable { get; set; } = string.Empty;          // LREAL, with {index} = the VE variable
+        public string AxisAbsCommand { get; set; } = string.Empty;      // ST_PLCOpenAxisCmd, with {axis}
+        public string AxisRelCommand { get; set; } = string.Empty;      // ST_PLCOpenAxisCmd, with {axis}
+        public string AxisSetReference { get; set; } = string.Empty;    // BOOL, with {axis}; MDI mode only
+        public string AxisClearReference { get; set; } = string.Empty;  // BOOL, with {axis}; MDI mode only
+
+        // PLC to HMI: the whole ST_PLC_To_UI, one subscription per channel (HmiDisplay\ST_PLC_To_UI)
+        public string Status { get; set; } = string.Empty;
 
         // PLC to HMI
         public string AutoModeActive { get; set; } = string.Empty;      // BOOL
@@ -738,6 +799,23 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             string type;
             return HmiDisplayTypes != null && HmiDisplayTypes.TryGetValue(kind, out type) ? PlcSymbolMap.Of(type) : string.Empty;
         }
+
+        /// <summary>The I/O stepper block's members the library has no command for (the Stepper tab's Enable switch).</summary>
+        public IoStepperSymbols IoStepper { get; set; } = new IoStepperSymbols();
+    }
+
+    /// <summary>
+    /// Members of an I/O stepper's block (stepperdata[Id], ST_STEPPER), relative to it: the
+    /// adapter puts the block path the library gives in front. Not looked up by
+    /// <see cref="PlcSymbolCheck"/>, as they are not whole names.
+    /// </summary>
+    public sealed class IoStepperSymbols
+    {
+        /// <summary>BOOL held TRUE to enable the stepper for manual use (FB_StepperSD latches it).</summary>
+        public string Enable { get; set; } = string.Empty;
+
+        /// <summary>BOOL held TRUE to disable it; the PLC clears Enable every scan while it is TRUE.</summary>
+        public string Disable { get; set; } = string.Empty;
     }
 
     /// <summary>A PLC variable with its type: LREAL, REAL, DINT, INT, UDINT, UINT, BOOL or TIME.</summary>

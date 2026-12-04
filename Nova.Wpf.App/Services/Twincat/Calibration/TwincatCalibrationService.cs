@@ -74,14 +74,14 @@ namespace Nova.Wpf.App.Services.Twincat
 
         public TwincatCalibrationService(
             TwincatPlcConnection plc, PlcSubscriptions subscriptions, CalibrationSymbols map, string dataDirectory,
-            IAxisService axes, ICncAxisProvider cncAxes, CncSymbols cnc)
+            IAxisService axes, ICncAxisProvider cncAxes, ICncChannelService cncChannels, CncSymbols cnc)
         {
             _plc = plc ?? throw new ArgumentNullException(nameof(plc));
             _subscriptions = subscriptions ?? throw new ArgumentNullException(nameof(subscriptions));
             _manager = (map != null ? map.Manager : null) ?? new CalibrationManagerSymbols();
             _teach = (map != null ? map.Teach : null) ?? new CalibrationTeachSymbols();
             _directory = Path.Combine(dataDirectory ?? string.Empty, Folder);
-            _fiveAxisMotion = new TwincatFiveAxisMotion(plc, cnc);
+            _fiveAxisMotion = new TwincatFiveAxisMotion(cncChannels, cnc);
             _fiveAxis = new FiveAxisCalibration(axes, cncAxes, _fiveAxisMotion);
             _fiveAxis.ResultReady += (sender, result) => SaveFiveAxisResult(result);
 

@@ -71,6 +71,12 @@ namespace Master.Sequences.FiveAxis
         /// <summary>Path feed of the G-code moves, mm/min.</summary>
         public double FeedMmPerMin { get; set; } = 1000;
 
+        /// <summary>
+        /// The channel's feed override written before every move, 1 to 100 %. The PLC passes
+        /// nFeedOverride to the channel every scan and nothing else sets it: at 0 the channel does not move.
+        /// </summary>
+        public int FeedOverridePercent { get; set; } = 100;
+
         /// <summary>Wait after a move before the camera is triggered, ms.</summary>
         public int SettleMs { get; set; } = 500;
 
@@ -113,6 +119,8 @@ namespace Master.Sequences.FiveAxis
                 return "VisionIp / VisionPort are not set.";
             if (FeedMmPerMin <= 0)
                 return "FeedMmPerMin must be more than 0.";
+            if (FeedOverridePercent < 1 || FeedOverridePercent > 100)
+                return "FeedOverridePercent must be 1 to 100 (the CNC channel does not move at 0 %).";
             if (IsAuto && string.IsNullOrWhiteSpace(AutoProgramFile))
                 return "CncMode is Auto but AutoProgramFile (the .nc file the CNC runs) is not set.";
             return string.Empty;

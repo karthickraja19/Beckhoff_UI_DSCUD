@@ -14,7 +14,8 @@ using Nova.Abstractions.Services;
 namespace Nova.ViewModels.Pages.Recipe
 {
     /// <summary>
-    /// "CNC" tab of the Recipe screen. A CNC channel is selected (Data\CncRecipe.json), its
+    /// The Setting page's CNC tab, "Jog &amp; Teach" view (it was the Recipe page's CNC tab; hosted by
+    /// <see cref="Nova.ViewModels.Pages.Audio.CncTabViewModel"/>). A CNC channel is selected (Data\CncRecipe.json), its
     /// X1, Y1, Z1, X2, Z2 (linear) and A, R (rotational) axes jog while their buttons are
     /// held, their live positions are shown, and the channel's recipe - a table of the
     /// positions named in the JSON, one column per axis - is typed, or taught row by row
@@ -41,6 +42,9 @@ namespace Nova.ViewModels.Pages.Recipe
 
         /// <summary>The axis jogging now, set before the jog starts so a release during the start still stops it.</summary>
         private IAxis _joggingAxis;
+
+        /// <summary>Raised by every release: a press still enabling the axes when the key is let go does not jog.</summary>
+        private int _jogReleases;
 
         public string Title => "CNC";
 
@@ -161,6 +165,22 @@ namespace Nova.ViewModels.Pages.Recipe
             ShowChannel(value);
         }
 
+        /// <summary>The channel the CNC tab asked for (<see cref="SelectPlcChannel"/>); 0 = none asked, the first is shown.</summary>
+        private int _plcChannel;
+
+        /// <summary>Shows the channel whose "PlcChannel" in Data\CncRecipe.json is <paramref name="number"/> (the CNC tab's selector).</summary>
+        public void SelectPlcChannel(int number)
+        {
+            _plcChannel = number;
+
+            // No entry for that channel: show none - no rows, every jog key disabled - rather than
+            // leave the previous channel's axes under the new channel's name.
+            CncChannelRecipe channel = _channels.FirstOrDefault(c => c.PlcChannel == number);
+            string name = channel != null ? channel.Name : null;
+            if (!string.Equals(name, SelectedChannel, StringComparison.OrdinalIgnoreCase))
+                SelectedChannel = name;
+        }
+
         /// <summary>
         /// The tab came on screen: manual mode on - the PLC takes jog commands from the HMI
         /// only in MANUAL - and the channel's axes followed.
@@ -217,8 +237,10 @@ namespace Nova.ViewModels.Pages.Recipe
             foreach (CncChannelRecipe channel in _channels)
                 Channels.Add(channel.Name);
 
-            string next = Channels.FirstOrDefault(name => string.Equals(name, selected, StringComparison.OrdinalIgnoreCase))
-                ?? Channels.FirstOrDefault();
+            // Driven by the CNC tab: its channel, or none; otherwise the one shown before, or the first.
+            string next = _plcChannel >= 1
+                ? _channels.Where(c => c.PlcChannel == _plcChannel).Select(c => c.Name).FirstOrDefault()
+                : Channels.FirstOrDefault(name => string.Equals(name, selected, StringComparison.OrdinalIgnoreCase)) ?? Channels.FirstOrDefault();
 
             // The same channel again still reloads its positions, which the setter would skip.
             if (string.Equals(next, SelectedChannel, StringComparison.Ordinal))
@@ -308,7 +330,7 @@ namespace Nova.ViewModels.Pages.Recipe
         {
             if (FindChannel(SelectedChannel) == null)
             {
-                _dialogService.ShowInfo("No CNC channel is configured in Data\\CncRecipe.json.", "Recipe");
+                _dialogService.ShowInfo("No CNC channel is configured in Data\\CncRecipe.json.", "CNC");
                 return;
             }
 
@@ -325,21 +347,21 @@ namespace Nova.ViewModels.Pages.Recipe
         {
             if (FindChannel(SelectedChannel) == null)
             {
-                _dialogService.ShowInfo("No CNC channel is configured in Data\\CncRecipe.json.", "Recipe");
+                _dialogService.ShowInfo("No CNC channel is configured in Data\\CncRecipe.json.", "CNC");
                 return;
             }
 
             DynamicGridRow row = SelectedRow;
             if (row == null)
             {
-                _dialogService.ShowInfo("Select a position to teach.", "Recipe");
+                _dialogService.ShowInfo("Select a position to teach.", "CNC");
                 return;
             }
 
             List<CncAxisItem> mapped = Axes.Where(item => item.IsMapped).ToList();
             if (mapped.Count == 0)
             {
-                _dialogService.ShowInfo("No axis of " + SelectedChannel + " is mapped to a servo in Data\\CncRecipe.json.", "Recipe");
+                _dialogService.ShowInfo("No axis of " + SelectedChannel + " is mapped to a servo in Data\\CncRecipe.json.", "CNC");
                 return;
             }
 
@@ -357,7 +379,7 @@ namespace Nova.ViewModels.Pages.Recipe
 
             if (Rows.Any(r => r.HasErrors))
             {
-                _dialogService.ShowError("Please correct invalid values before saving.", "Recipe");
+                _dialogService.ShowError("Please correct invalid values before saving.", "CNC");
                 return;
             }
 
@@ -372,7 +394,7 @@ namespace Nova.ViewModels.Pages.Recipe
                     double value = 0d;
                     if (raw.Length > 0 && !TryParse(raw, out value))
                     {
-                        _dialogService.ShowError("Please enter a valid " + axis + " value for " + position.Name + ".", "Recipe");
+                        _dialogService.ShowError("Please enter a valid " + axis + " value for " + position.Name + ".", "CNC");
                         return;
                     }
 
@@ -398,13 +420,13 @@ namespace Nova.ViewModels.Pages.Recipe
             }
             catch (Exception ex)
             {
-                _dialogService.ShowError("The CNC recipe could not be saved: " + ex.Message, "Recipe");
+                _dialogService.ShowError("The CNC recipe could not be saved: " + ex.Message, "CNC");
                 return;
             }
 
             if (!result.IsSaved && !result.IsNoChanges)
             {
-                _dialogService.ShowInfo(result.Message, "Recipe");
+                _dialogService.ShowInfo(result.Message, "CNC");
                 return;
             }
 
@@ -417,11 +439,11 @@ namespace Nova.ViewModels.Pages.Recipe
             try
             {
                 await _plcRecipeService.WriteCncRecipeAsync(channelName);
-                _dialogService.ShowInfo(result.Message + "\nWritten to the PLC.", "Recipe");
+                _dialogService.ShowInfo(result.Message + "\nWritten to the PLC.", "CNC");
             }
             catch (Exception ex)
             {
-                _dialogService.ShowError(result.Message + "\nNot written to the PLC: " + ex.Message, "Recipe");
+                _dialogService.ShowError(result.Message + "\nNot written to the PLC: " + ex.Message, "CNC");
             }
         }
 
@@ -452,10 +474,21 @@ namespace Nova.ViewModels.Pages.Recipe
         [RelayCommand]
         private async Task StopJog()
         {
+            _jogReleases++;
             IAxis axis = _joggingAxis;
             _joggingAxis = null;
-            if (axis != null)
+            if (axis == null)
+                return;
+
+            try
+            {
+                // A CNC axis: keys off, then Cycle Stop and Reset (the PLC latches its jog key).
                 await axis.JogStopAsync();
+            }
+            catch (Exception ex)
+            {
+                _dialogService.ShowError("The jog could not be released - the axis may still be moving. Use the E-stop if it is: " + ex.Message, "CNC");
+            }
         }
 
         private async Task StartJogAsync(CncAxisItem item, bool forward)
@@ -466,16 +499,17 @@ namespace Nova.ViewModels.Pages.Recipe
             IAxis axis = item.IsMapped ? GetAxis(item.Servo) : null;
             if (axis == null)
             {
-                _dialogService.ShowError("Axis " + item.Name + " of " + SelectedChannel + " is not mapped to a servo.", "Recipe");
+                _dialogService.ShowError("Axis " + item.Name + " of " + SelectedChannel + " is not mapped to a servo.", "CNC");
                 return;
             }
 
             if (!TryParse(JogSpeed, out double speed) || speed <= 0d)
             {
-                _dialogService.ShowError("Please enter a valid speed.", "Recipe");
+                _dialogService.ShowError("Please enter a valid speed.", "CNC");
                 return;
             }
 
+            int releasesAtPress = _jogReleases;
             AxisStatusSnapshot status = axis.ReadStatus();
             if (status == null || !status.IsEnabled)
             {
@@ -483,17 +517,21 @@ namespace Nova.ViewModels.Pages.Recipe
                 // place that needs them, so it asks for them; a servo is enabled on its own tab.
                 if (!_cncAxisIds.Contains(axis.ComponentId) || !await axis.EnableAsync())
                 {
-                    _dialogService.ShowError("Servo is disabled for axis " + item.Servo + ".", "Recipe");
+                    _dialogService.ShowError("Servo is disabled for axis " + item.Servo + ".", "CNC");
                     return;
                 }
             }
 
-            if (status.SpeedLimit > 0d && speed > status.SpeedLimit)
+            if (status != null && status.SpeedLimit > 0d && speed > status.SpeedLimit)
             {
                 _dialogService.ShowError("Please enter speed greater than 0 and less than axis parameter speed ("
-                    + status.SpeedLimit.ToString("0.##", CultureInfo.InvariantCulture) + ").", "Recipe");
+                    + status.SpeedLimit.ToString("0.##", CultureInfo.InvariantCulture) + ").", "CNC");
                 return;
             }
+
+            // Let go while the axes were being enabled: no jog.
+            if (_jogReleases != releasesAtPress)
+                return;
 
             _joggingAxis = axis;
             try
@@ -505,7 +543,7 @@ namespace Nova.ViewModels.Pages.Recipe
                 // The PLC did not take the jog: say why, and leave no key held.
                 _joggingAxis = null;
                 try { await axis.JogStopAsync(); } catch (Exception) { }
-                _dialogService.ShowError("Axis " + item.Name + " could not be jogged: " + ex.Message, "Recipe");
+                _dialogService.ShowError("Axis " + item.Name + " could not be jogged: " + ex.Message, "CNC");
             }
         }
 

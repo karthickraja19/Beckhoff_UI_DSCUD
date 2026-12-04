@@ -97,25 +97,12 @@
           Height="{Binding ViewportHeight, RelativeSource={RelativeSource AncestorType=ScrollViewer}}">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
-            <!-- Channel selector -->
+            <!-- (the channel is chosen on the CNC tab above) -->
             <RowDefinition Height="*"/>
             <!-- Jog pad | live values + recipe -->
             <RowDefinition Height="Auto"/>
             <!-- Teach / Edit / Save -->
         </Grid.RowDefinitions>
-
-        <!-- ============ Channel ============ -->
-        <Border Grid.Row="0" Style="{StaticResource RecipeCard}">
-            <StackPanel Orientation="Horizontal">
-                <iconPacks:PackIconLucide Kind="Drill" Style="{StaticResource CardHeaderIcon}"/>
-                <TextBlock Text="{loc:Tr Txt_SELECTCHANNEL}" Style="{StaticResource Nova.FieldLabel}"
-                           VerticalAlignment="Center" Margin="0,0,12,0"/>
-                <ComboBox Width="280" Height="{DynamicResource Nova.Field.Height}" VerticalContentAlignment="Center"
-                          ItemsSource="{Binding Channels}"
-                          SelectedItem="{Binding SelectedChannel, Mode=TwoWay}"
-                          IsEnabled="{Binding CanEdit}"/>
-            </StackPanel>
-        </Border>
 
         <Grid Grid.Row="1">
             <Grid.ColumnDefinitions>
@@ -170,33 +157,33 @@
                         <Button Grid.Row="0" Grid.Column="1" Style="{StaticResource JogKey}" Margin="0,0,6,0" Content="X2-"
                                 Background="{DynamicResource DangerBrush}" Tag="{Binding X2}" IsEnabled="{Binding X2.IsMapped}"
                                 ToolTip="{loc:TrBinding X2.ServoText, StringFormat='Jog X2 - ({0})'}"
-                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
                         <Button Grid.Row="0" Grid.Column="2" Style="{StaticResource JogKey}" Content="X2+"
                                 Background="{DynamicResource DangerBrush}" Tag="{Binding X2}" IsEnabled="{Binding X2.IsMapped}"
                                 ToolTip="{loc:TrBinding X2.ServoText, StringFormat='Jog X2 + ({0})'}"
-                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
 
                         <TextBlock Grid.Row="0" Grid.Column="4" Text="Z2" Style="{StaticResource CardHeaderText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button Grid.Row="0" Grid.Column="5" Style="{StaticResource JogKey}" Margin="0,0,6,0" Content="Z2-"
                                 Background="{DynamicResource InfoBrush}" Tag="{Binding Z2}" IsEnabled="{Binding Z2.IsMapped}"
                                 ToolTip="{loc:TrBinding Z2.ServoText, StringFormat='Jog Z2 - ({0})'}"
-                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
                         <Button Grid.Row="0" Grid.Column="6" Style="{StaticResource JogKey}" Content="Z2+"
                                 Background="{DynamicResource InfoBrush}" Tag="{Binding Z2}" IsEnabled="{Binding Z2.IsMapped}"
                                 ToolTip="{loc:TrBinding Z2.ServoText, StringFormat='Jog Z2 + ({0})'}"
-                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
 
                         <TextBlock Grid.Row="2" Grid.Column="0" Text="A" Style="{StaticResource CardHeaderText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button Grid.Row="2" Grid.Column="1" Style="{StaticResource JogKey}" Margin="0,0,6,0"
                                 Background="{DynamicResource WarningBrush}" Tag="{Binding A}" IsEnabled="{Binding A.IsMapped}"
                                 ToolTip="{loc:TrBinding A.ServoText, StringFormat='Rotate A counter-clockwise ({0})'}"
-                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave">
+                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave">
                             <iconPacks:PackIconLucide Kind="RotateCcw" Width="16" Height="16"/>
                         </Button>
                         <Button Grid.Row="2" Grid.Column="2" Style="{StaticResource JogKey}"
                                 Background="{DynamicResource WarningBrush}" Tag="{Binding A}" IsEnabled="{Binding A.IsMapped}"
                                 ToolTip="{loc:TrBinding A.ServoText, StringFormat='Rotate A clockwise ({0})'}"
-                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave">
+                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave">
                             <iconPacks:PackIconLucide Kind="RotateCw" Width="16" Height="16"/>
                         </Button>
 
@@ -204,13 +191,13 @@
                         <Button Grid.Row="2" Grid.Column="5" Style="{StaticResource JogKey}" Margin="0,0,6,0"
                                 Tag="{Binding R}" IsEnabled="{Binding R.IsMapped}"
                                 ToolTip="{loc:TrBinding R.ServoText, StringFormat='Rotate R counter-clockwise ({0})'}"
-                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave">
+                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave">
                             <iconPacks:PackIconLucide Kind="RotateCcw" Width="16" Height="16"/>
                         </Button>
                         <Button Grid.Row="2" Grid.Column="6" Style="{StaticResource JogKey}"
                                 Tag="{Binding R}" IsEnabled="{Binding R.IsMapped}"
                                 ToolTip="{loc:TrBinding R.ServoText, StringFormat='Rotate R clockwise ({0})'}"
-                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave">
+                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave">
                             <iconPacks:PackIconLucide Kind="RotateCw" Width="16" Height="16"/>
                         </Button>
                     </Grid>
@@ -237,27 +224,27 @@
                         <Button Canvas.Left="122" Canvas.Top="27" Style="{StaticResource JogKey}" Content="Z1+"
                                 Background="{DynamicResource InfoBrush}" Tag="{Binding Z1}" IsEnabled="{Binding Z1.IsMapped}"
                                 ToolTip="{loc:TrBinding Z1.ServoText, StringFormat='Jog Z1 + ({0})'}"
-                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
                         <Button Canvas.Left="122" Canvas.Top="217" Style="{StaticResource JogKey}" Content="Z1-"
                                 Background="{DynamicResource InfoBrush}" Tag="{Binding Z1}" IsEnabled="{Binding Z1.IsMapped}"
                                 ToolTip="{loc:TrBinding Z1.ServoText, StringFormat='Jog Z1 - ({0})'}"
-                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
                         <Button Canvas.Left="52" Canvas.Top="192" Style="{StaticResource JogKey}" Content="X1+"
                                 Background="{DynamicResource DangerBrush}" Tag="{Binding X1}" IsEnabled="{Binding X1.IsMapped}"
                                 ToolTip="{loc:TrBinding X1.ServoText, StringFormat='Jog X1 + ({0})'}"
-                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
                         <Button Canvas.Left="192" Canvas.Top="52" Style="{StaticResource JogKey}" Content="X1-"
                                 Background="{DynamicResource DangerBrush}" Tag="{Binding X1}" IsEnabled="{Binding X1.IsMapped}"
                                 ToolTip="{loc:TrBinding X1.ServoText, StringFormat='Jog X1 - ({0})'}"
-                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
                         <Button Canvas.Left="234" Canvas.Top="122" Style="{StaticResource JogKey}" Content="Y1+"
                                 Background="{DynamicResource SuccessBrush}" Tag="{Binding Y1}" IsEnabled="{Binding Y1.IsMapped}"
                                 ToolTip="{loc:TrBinding Y1.ServoText, StringFormat='Jog Y1 + ({0})'}"
-                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
                         <Button Canvas.Left="10" Canvas.Top="122" Style="{StaticResource JogKey}" Content="Y1-"
                                 Background="{DynamicResource SuccessBrush}" Tag="{Binding Y1}" IsEnabled="{Binding Y1.IsMapped}"
                                 ToolTip="{loc:TrBinding Y1.ServoText, StringFormat='Jog Y1 - ({0})'}"
-                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave"/>
+                                PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
                     </Canvas>
                     </Viewbox>
                 </DockPanel>

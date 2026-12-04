@@ -8,8 +8,8 @@ using Nova.ViewModels.Common;
 namespace Nova.ViewModels.Pages.Recipe
 {
     /// <summary>
-    /// Taught gantry positions, robot values and CNC positions, hosted in the Config
-    /// page's "Machine Configs" area.
+    /// Taught gantry positions and robot values, hosted in the Config page's
+    /// "Machine Configs" area. The CNC positions moved to the Setting page's CNC tab.
     /// </summary>
     /// <remarks>
     /// Audio SW DFM v5.4 does not mention recipes anywhere - it is a concept this
@@ -41,7 +41,7 @@ namespace Nova.ViewModels.Pages.Recipe
             if (_revertingTab)
                 return;
 
-            // The Gantry and CNC tabs hold manual mode, which the PLC does not allow while
+            // The Gantry tab holds manual mode, which the PLC does not allow while
             // the auto sequence is running.
             if (HoldsManual(newValue) && IsAutoRunning)
             {
@@ -89,7 +89,7 @@ namespace Nova.ViewModels.Pages.Recipe
         }
 
         private const string ManualBlockedMessage =
-            "The Gantry and CNC tabs cannot be opened while the auto sequence is running. Stop the machine first.";
+            "The Gantry tab cannot be opened while the auto sequence is running. Stop the machine first.";
 
         private readonly IDialogService _dialogService;
         private readonly IMachineOrchestrator _orchestrator;
@@ -97,10 +97,10 @@ namespace Nova.ViewModels.Pages.Recipe
 
         private bool IsAutoRunning => _orchestrator != null && _orchestrator.IsAutoRunning;
 
-        /// <summary>The Gantry and CNC tabs take manual mode while on screen; the Robot tab does not.</summary>
+        /// <summary>The Gantry tab takes manual mode while on screen; the Robot tab does not.</summary>
         private static bool HoldsManual(TabItemViewModel tab)
         {
-            return tab != null && (tab.ViewModel is GantryRecipeViewModel || tab.ViewModel is CNCRecipeViewModel);
+            return tab != null && tab.ViewModel is GantryRecipeViewModel;
         }
 
         private TabItemViewModel FirstTabWithoutManual()
@@ -149,11 +149,7 @@ namespace Nova.ViewModels.Pages.Recipe
             IAxisMonitorService axisMonitor,
             ILoadCellMonitorService loadCellMonitor,
             IPlcRecipeService plcRecipeService,
-            IMachineOrchestrator orchestrator,
-            // The CNC tab: the axes of the CNC channels, jogged through their channel.
-            ICncAxisProvider cncAxes = null,
-            // The CNC tab's button that starts Beckhoff's CNC HMI.
-            ICncHmiLauncher cncHmi = null)
+            IMachineOrchestrator orchestrator)
         {
             if (recipeService == null) throw new System.ArgumentNullException(nameof(recipeService));
             if (dialogService == null) throw new System.ArgumentNullException(nameof(dialogService));
@@ -172,7 +168,6 @@ namespace Nova.ViewModels.Pages.Recipe
             {
                 new TabItemViewModel("Gantry", "LayoutGrid", new GantryRecipeViewModel(recipeService, dialogService, axisService, axisMonitor, loadCellMonitor, plcRecipeService, orchestrator)),
                 new TabItemViewModel("Robot", "Bot", new RobotRecipeViewModel(recipeService, dialogService, plcRecipeService)),
-                new TabItemViewModel("CNC", "Drill", new CNCRecipeViewModel(recipeService, dialogService, axisService, axisMonitor, plcRecipeService, orchestrator, cncAxes, cncHmi)),
             };
 
             SelectedTab = Tabs[0];

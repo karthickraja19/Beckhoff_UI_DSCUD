@@ -17,6 +17,7 @@
   "AutoProgramFile": "",
 
   "FeedMmPerMin": 1000,
+  "FeedOverridePercent": 100,
   "SettleMs": 500,
   "MoveTimeoutMs": 60000,
   "InPositionTolerance": 0.05,

@@ -26,6 +26,13 @@ namespace Nova.Abstractions.Hardware
         public double SpeedLimit { get; set; }
 
         public bool IsEnabled { get; set; }
+
+        /// <summary>
+        /// The drive itself reports ready (an I/O stepper: the EL7047's Ready bit). False where
+        /// the device does not report it.
+        /// </summary>
+        public bool IsDriveReady { get; set; }
+
         public bool IsInError { get; set; }
         public bool NegativeLimit { get; set; }
         public bool PositiveLimit { get; set; }

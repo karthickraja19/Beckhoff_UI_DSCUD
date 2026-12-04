@@ -339,6 +339,15 @@
         </Grid>
 
         <!-- ============================================================== -->
+        <!-- CNC. The PLC's CNC channel interface (GVL_Channel_Interface):    -->
+        <!-- mode, cycle, feed override, program, MDI, jog, axes, M-codes,    -->
+        <!-- VE variables and the channel's taught positions. Like Manual,   -->
+        <!-- the machine is in manual mode while this tab is on screen.       -->
+        <!-- ============================================================== -->
+        <local:CncTabView Grid.Row="1" DataContext="{Binding Cnc}"
+                          Visibility="{Binding DataContext.IsCncTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}"/>
+
+        <!-- ============================================================== -->
         <!-- ACCESS CONTROL (Access Control V5.1, S1.2.2 and S1.2.3)          -->
         <!-- The switch between MES and the local list, and the local list   -->
         <!-- itself: Import CSV, Edit, Save at Level 3.                       -->

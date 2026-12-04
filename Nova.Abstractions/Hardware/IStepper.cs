@@ -16,7 +16,14 @@ namespace Nova.Abstractions.Hardware
         /// <summary>True = motion-card axis; false = IO-driven conveyor.</summary>
         bool IsAxisBased { get; }
 
+        /// <summary>
+        /// Switches the stepper's drive on for manual use (an I/O stepper: the PLC's HMI enable).
+        /// False when the command could not be sent or the PLC has no variable for it.
+        /// </summary>
         Task<bool> EnableAsync();
+
+        /// <summary>Stops the stepper and switches its drive off; false when it could not be sent.</summary>
+        Task<bool> DisableAsync();
 
         /// <summary>
         /// Highest speed <see cref="ForwardAsync"/> / <see cref="ReverseAsync"/> take, in the

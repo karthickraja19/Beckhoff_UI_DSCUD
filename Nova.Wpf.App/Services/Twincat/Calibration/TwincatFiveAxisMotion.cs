@@ -1,47 +1,51 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Master.Sequences.FiveAxis;
+using Nova.Abstractions.Services;
 using Nova.Wpf.App.Services.Twincat.Mapping;
 using Teal.Library.Log;
 
 namespace Nova.Wpf.App.Services.Twincat
 {
     /// <summary>
-    /// <see cref="IFiveAxisMotion"/> over the PLC's CNC channel interface (ST_ChannelData, symbol map
-    /// section Cnc): a pose is one G-code block written to the channel's MDI string and started with
-    /// the channel's cycle start, so X, Y, Z, A and C move together.
+    /// <see cref="IFiveAxisMotion"/> over the PLC's CNC channel interface, through
+    /// <see cref="ICncChannelService"/> (the same service as the Setting page's CNC tab): a pose is
+    /// one G-code block written to the channel's MDI string and started with the channel's cycle
+    /// start, so X, Y, Z, A and C move together.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// One move: MDI mode (a rising edge on <c>bMDIMode</c>, waited for on <c>bMDIModeEnabled</c>), the
-    /// block into <c>sMDIProgram</c>, <c>bCycleStart</c> held TRUE for 200 ms (the PLC acts on the rising
-    /// edge). It is finished when <c>bCycleRunning</c> has been TRUE and is FALSE again, and every axis
-    /// is within <see cref="FiveAxisSettings.InPositionTolerance"/> of its target (its actual position,
-    /// <c>stAxisCmdStatus[n].rActPosACS</c>, so the program must not use a work offset).
-    /// A <c>bErrorState</c> on the channel ends the move with an error.
+    /// One move: the channel's status is followed (ST_PLC_To_UI, one ADS notification) for the
+    /// whole move. The feed override is written (FiveAxisSettings.FeedOverridePercent - the PLC
+    /// sends nFeedOverride to the channel every scan and nothing else sets it), MDI mode selected
+    /// and waited for, the block written into <c>sMDIProgram</c> and <c>bCycleStart</c> pulsed. It
+    /// is finished when the channel has reported running and then not running, and every axis is
+    /// within <see cref="FiveAxisSettings.InPositionTolerance"/> of its target (its machine
+    /// position, <c>rActPosACS</c>, so the program must not use a work offset). An error state on
+    /// the channel ends the move with an error.
     /// </para>
     /// <para>
-    /// The block uses the CNC program's own axis names (FiveAxisSettings.GCodeX ... GCodeC; the channel
-    /// of Seq_NC_Program.nc has Y1, B1, C1, X2, Z2). Stop pulses the channel's cycle stop and reset.
+    /// The block uses the CNC program's own axis names (FiveAxisSettings.GCodeX ... GCodeC). Stop
+    /// pulses the channel's cycle stop and reset.
     /// </para>
     /// </remarks>
     public sealed class TwincatFiveAxisMotion : IFiveAxisMotion
     {
-        private const int PulseMs = 200;
-        private const int PollMs = 10;
-        private static readonly TimeSpan ModeTimeout = TimeSpan.FromSeconds(2);
+        private static readonly TimeSpan ModeTimeout = TimeSpan.FromSeconds(3);
+        private static readonly TimeSpan StatusTimeout = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan StartTimeout = TimeSpan.FromSeconds(2);
         private static readonly TimeSpan InPositionTimeout = TimeSpan.FromSeconds(5);
 
-        private readonly TwincatPlcConnection _plc;
+        private readonly ICncChannelService _channels;
         private readonly CncSymbols _cnc;
 
-        public TwincatFiveAxisMotion(TwincatPlcConnection plc, CncSymbols cnc)
+        public TwincatFiveAxisMotion(ICncChannelService channels, CncSymbols cnc)
         {
-            _plc = plc ?? throw new ArgumentNullException(nameof(plc));
+            _channels = channels ?? throw new ArgumentNullException(nameof(channels));
             _cnc = cnc ?? new CncSymbols();
         }
 
@@ -51,19 +55,18 @@ namespace Nova.Wpf.App.Services.Twincat
         {
             get
             {
-                if (!_cnc.IsMapped)
-                    return "Cnc.Channel is blank in Data\\" + PlcSymbolMap.FileName + ": the CNC channel interface is not mapped.";
+                if (!_channels.IsAvailable)
+                    return _channels.UnavailableReason;
 
-                CncMemberSymbols m = _cnc.Members;
+                CncMemberSymbols m = _cnc.Members ?? new CncMemberSymbols();
                 var needed = new[]
                 {
                     new KeyValuePair<string, string>("MdiModeRequest", m.MdiModeRequest),
-                    new KeyValuePair<string, string>("MdiModeActive", m.MdiModeActive),
                     new KeyValuePair<string, string>("MdiProgram", m.MdiProgram),
                     new KeyValuePair<string, string>("CycleStart", m.CycleStart),
-                    new KeyValuePair<string, string>("CycleRunning", m.CycleRunning),
-                    new KeyValuePair<string, string>("ErrorState", m.ErrorState),
-                    new KeyValuePair<string, string>("AxisActualPosition", m.AxisActualPosition),
+                    new KeyValuePair<string, string>("CycleStop", m.CycleStop),
+                    new KeyValuePair<string, string>("Reset", m.Reset),
+                    new KeyValuePair<string, string>("FeedOverride", m.FeedOverride),
                 };
                 foreach (KeyValuePair<string, string> member in needed)
                 {
@@ -76,16 +79,19 @@ namespace Nova.Wpf.App.Services.Twincat
 
         public FiveAxisPose ReadPose(int station, FiveAxisSettings settings)
         {
-            RequireLive();
-            int channel = PlcChannel(station);
-            return new FiveAxisPose
+            int channel = Channel(station);
+            using (_channels.FollowStatus(channel))
             {
-                X = ReadPosition(channel, settings.AxisX),
-                Y = ReadPosition(channel, settings.AxisY),
-                Z = ReadPosition(channel, settings.AxisZ),
-                A = ReadPosition(channel, settings.AxisA),
-                C = ReadPosition(channel, settings.AxisC),
-            };
+                CncChannelStatus status = WaitForStatus(channel, CancellationToken.None);
+                return new FiveAxisPose
+                {
+                    X = Position(status, settings.AxisX),
+                    Y = Position(status, settings.AxisY),
+                    Z = Position(status, settings.AxisZ),
+                    A = Position(status, settings.AxisA),
+                    C = Position(status, settings.AxisC),
+                };
+            }
         }
 
         public Task MoveAsync(int station, FiveAxisPose target, FiveAxisSettings settings, CancellationToken token)
@@ -102,10 +108,10 @@ namespace Nova.Wpf.App.Services.Twincat
             {
                 try
                 {
-                    int channel = PlcChannel(station);
-                    Pulse(_cnc.PathOf(channel, _cnc.Members.CycleStop));
+                    int channel = Channel(station);
+                    _channels.CycleStopAsync(channel).GetAwaiter().GetResult();
                     if (reset)
-                        Pulse(_cnc.PathOf(channel, _cnc.Members.Reset));
+                        _channels.ResetAsync(channel).GetAwaiter().GetResult();
                 }
                 catch (Exception ex)
                 {
@@ -120,123 +126,78 @@ namespace Nova.Wpf.App.Services.Twincat
 
         private void Move(int station, FiveAxisPose target, FiveAxisSettings s, CancellationToken token)
         {
-            RequireLive();
-            int channel = PlcChannel(station);
-            CncMemberSymbols m = _cnc.Members;
+            int channel = Channel(station);
 
-            string running = _cnc.PathOf(channel, m.CycleRunning);
-            string error = _cnc.PathOf(channel, m.ErrorState);
-
-            if (ReadBool(running))
-                throw new InvalidOperationException("a CNC program is already running in channel " + channel);
-            if (ReadBool(error))
-                throw new InvalidOperationException("the CNC channel " + channel + " is in error: reset it first");
-
-            string block = Block(target, s);
-            if (s.IsAuto)
+            using (_channels.FollowStatus(channel))
             {
-                SelectAutoProgram(channel, block, s, token);
-            }
-            else
-            {
-                SelectMdiMode(channel, token);
-                _plc.WriteSymbol(_cnc.PathOf(channel, m.MdiProgram), block);
-            }
-            Logger.WriteLog(LogType.Info, "CNC", "FiveAxis", "Channel " + channel + " (" + (s.IsAuto ? "Auto" : "MDI") + "): " + block, string.Empty);
+                CncChannelStatus status = WaitForStatus(channel, token);
+                if (status.CycleRunning)
+                    throw new InvalidOperationException("a CNC program is already running in channel " + channel);
+                if (status.ErrorState)
+                    throw new InvalidOperationException("the CNC channel " + channel + " is in error: reset it first");
 
-            Pulse(_cnc.PathOf(channel, m.CycleStart));
+                // At 0 % the channel takes the block and never moves.
+                _channels.SetFeedOverrideAsync(channel, s.FeedOverridePercent).GetAwaiter().GetResult();
 
-            // The program is under way when the channel says it is running, and finished when it says it is not.
-            DateTime startDeadline = DateTime.UtcNow + StartTimeout;
-            bool started = false;
-            DateTime moveDeadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(Math.Max(1000, s.MoveTimeoutMs));
-
-            while (true)
-            {
-                Check(token, station);
-
-                if (ReadBool(error))
+                string block = Block(target, s);
+                if (s.IsAuto)
                 {
-                    StopNow(channel);
-                    throw new InvalidOperationException("the CNC channel " + channel + " went to error during the move to " + target);
+                    System.IO.File.WriteAllText(s.AutoProgramFile, block + "\r\nM30\r\n");
+
+                    // Cleared and set again so the CNC loads the new text.
+                    _channels.WriteProgramPathAsync(channel, string.Empty).GetAwaiter().GetResult();
+                    Thread.Sleep(100);
+                    _channels.WriteProgramPathAsync(channel, s.AutoProgramFile).GetAwaiter().GetResult();
+                    _channels.SelectModeAsync(channel, CncMode.Auto, ModeTimeout, token).GetAwaiter().GetResult();
+                }
+                else
+                {
+                    _channels.SelectModeAsync(channel, CncMode.Mdi, ModeTimeout, token).GetAwaiter().GetResult();
+                    _channels.WriteMdiProgramAsync(channel, block).GetAwaiter().GetResult();
                 }
 
-                bool isRunning = ReadBool(running);
-                if (isRunning)
-                    started = true;
-                else if (started)
-                    break;
-                else if (DateTime.UtcNow > startDeadline)
-                    break;   // a block that was over before the first look; the position check decides
+                Logger.WriteLog(LogType.Info, "CNC", "FiveAxis", "Channel " + channel + " (" + (s.IsAuto ? "Auto" : "MDI") + ", override "
+                    + s.FeedOverridePercent + " %): " + block, string.Empty);
 
-                if (DateTime.UtcNow > moveDeadline)
+                _channels.CycleStartAsync(channel).GetAwaiter().GetResult();
+
+                // The program is under way when the channel says it is running, and finished when it says it is not.
+                DateTime startDeadline = DateTime.UtcNow + StartTimeout;
+                bool started = false;
+                DateTime moveDeadline = DateTime.UtcNow + TimeSpan.FromMilliseconds(Math.Max(1000, s.MoveTimeoutMs));
+
+                while (true)
                 {
-                    StopNow(channel);
-                    throw new TimeoutException("the move to " + target + " took longer than " + s.MoveTimeoutMs + " ms");
+                    Check(token, station);
+
+                    status = _channels.ReadStatus(channel);
+                    if (status == null)
+                        throw new InvalidOperationException("the status of CNC channel " + channel + " was lost during the move: the PLC is not live");
+
+                    if (status.ErrorState)
+                    {
+                        StopNow(channel);
+                        throw new InvalidOperationException("the CNC channel " + channel + " went to error during the move to " + target);
+                    }
+
+                    if (status.CycleRunning)
+                        started = true;
+                    else if (started)
+                        break;
+                    else if (DateTime.UtcNow > startDeadline)
+                        break;   // a block that was over before the first look; the position check decides
+
+                    if (DateTime.UtcNow > moveDeadline)
+                    {
+                        StopNow(channel);
+                        throw new TimeoutException("the move to " + target + " took longer than " + s.MoveTimeoutMs + " ms");
+                    }
+
+                    Thread.Sleep(10);
                 }
 
-                Thread.Sleep(PollMs);
-            }
-
-            if (s.InPositionTolerance > 0)
-                WaitInPosition(channel, target, s, token, station);
-        }
-
-        private void SelectMdiMode(int channel, CancellationToken token)
-        {
-            string active = _cnc.PathOf(channel, _cnc.Members.MdiModeActive);
-            if (ReadBool(active))
-                return;
-
-            string request = _cnc.PathOf(channel, _cnc.Members.MdiModeRequest);
-            _plc.WriteSymbol(request, false);
-            _plc.WriteSymbol(request, true);
-
-            DateTime deadline = DateTime.UtcNow + ModeTimeout;
-            while (!ReadBool(active))
-            {
-                token.ThrowIfCancellationRequested();
-                if (DateTime.UtcNow > deadline)
-                    throw new TimeoutException("channel " + channel + " did not go to MDI mode");
-                Thread.Sleep(20);
-            }
-        }
-
-        /// <summary>
-        /// Auto mode: the block and an M30 are written to FiveAxisSettings.AutoProgramFile, the program path is
-        /// cleared and set again so the CNC loads the new text, and the channel is put in Auto mode.
-        /// </summary>
-        private void SelectAutoProgram(int channel, string block, FiveAxisSettings s, CancellationToken token)
-        {
-            CncMemberSymbols m = _cnc.Members;
-            string path = _cnc.PathOf(channel, m.ProgramPath);
-            string request = _cnc.PathOf(channel, m.AutoModeRequest);
-            string active = _cnc.PathOf(channel, m.AutoModeActive);
-            if (path.Length == 0 || request.Length == 0)
-                throw new InvalidOperationException("Cnc.Members.ProgramPath / AutoModeRequest are blank in Data\\" + PlcSymbolMap.FileName + ": Auto mode is not mapped.");
-
-            System.IO.File.WriteAllText(s.AutoProgramFile, block + "\r\nM30\r\n");
-
-            _plc.WriteSymbol(path, string.Empty);
-            Thread.Sleep(100);
-            _plc.WriteSymbol(path, s.AutoProgramFile);
-
-            if (active.Length > 0 && ReadBool(active))
-                return;
-
-            _plc.WriteSymbol(request, false);
-            _plc.WriteSymbol(request, true);
-
-            if (active.Length == 0)
-                return;
-
-            DateTime deadline = DateTime.UtcNow + ModeTimeout;
-            while (!ReadBool(active))
-            {
-                token.ThrowIfCancellationRequested();
-                if (DateTime.UtcNow > deadline)
-                    throw new TimeoutException("channel " + channel + " did not go to Auto mode");
-                Thread.Sleep(20);
+                if (s.InPositionTolerance > 0)
+                    WaitInPosition(channel, target, s, token, station);
             }
         }
 
@@ -258,14 +219,22 @@ namespace Nova.Wpf.App.Services.Twincat
                 Check(token, station);
 
                 worst = string.Empty;
-                foreach (KeyValuePair<string, double> axis in axes)
+                CncChannelStatus status = _channels.ReadStatus(channel);
+                if (status == null)
                 {
-                    double actual = ReadPosition(channel, axis.Key);
-                    if (Math.Abs(actual - axis.Value) > s.InPositionTolerance)
+                    worst = "no status from the channel";
+                }
+                else
+                {
+                    foreach (KeyValuePair<string, double> axis in axes)
                     {
-                        worst = axis.Key + " is at " + actual.ToString("0.###", CultureInfo.InvariantCulture)
-                            + " but should be at " + axis.Value.ToString("0.###", CultureInfo.InvariantCulture);
-                        break;
+                        double actual = Position(status, axis.Key);
+                        if (Math.Abs(actual - axis.Value) > s.InPositionTolerance)
+                        {
+                            worst = axis.Key + " is at " + actual.ToString("0.###", CultureInfo.InvariantCulture)
+                                + " but should be at " + axis.Value.ToString("0.###", CultureInfo.InvariantCulture);
+                            break;
+                        }
                     }
                 }
 
@@ -280,7 +249,7 @@ namespace Nova.Wpf.App.Services.Twincat
                 + " (tolerance " + s.InPositionTolerance.ToString(CultureInfo.InvariantCulture) + "). Check the CNC program's axis names and that no work offset is active.");
         }
 
-        /// <summary>G90 G01 X2=.. Y1=.. Z2=.. B1=.. C1=.. F..: the CNC program's own axis names, absolute, one block.</summary>
+        /// <summary>G90 G01 X1=.. Y1=.. Z1=.. B1=.. C1=.. F..: the CNC program's own axis names, absolute, one block.</summary>
         internal static string Block(FiveAxisPose pose, FiveAxisSettings s)
         {
             return "G90 G01"
@@ -298,54 +267,48 @@ namespace Nova.Wpf.App.Services.Twincat
         }
 
         // ==================================================================
-        // PLC access
+        // Helpers
         // ==================================================================
 
-        private int PlcChannel(int station)
+        /// <summary>The HMI channel of a station (Cnc.Channels is keyed by station).</summary>
+        private int Channel(int station)
         {
-            CncChannelSymbols channel = _cnc.ChannelMap(station);
-            if (channel == null || channel.PlcChannel < 1)
+            if (!_channels.Channels.Contains(station))
                 throw new InvalidOperationException("Station " + station + " has no CNC channel (Cnc.Channels in Data\\" + PlcSymbolMap.FileName + ").");
-            return channel.PlcChannel;
+            return station;
         }
 
-        private double ReadPosition(int channel, string axisName)
+        private CncChannelStatus WaitForStatus(int channel, CancellationToken token)
+        {
+            DateTime deadline = DateTime.UtcNow + StatusTimeout;
+            while (true)
+            {
+                CncChannelStatus status = _channels.ReadStatus(channel);
+                if (status != null)
+                    return status;
+
+                token.ThrowIfCancellationRequested();
+                if (DateTime.UtcNow > deadline)
+                    throw new TimeoutException("no status from CNC channel " + channel + ": the PLC is not reachable, not in Run, or "
+                        + "Cnc.Members.Status is not the channel's ST_PLC_To_UI (see the error log)");
+                Thread.Sleep(20);
+            }
+        }
+
+        private double Position(CncChannelStatus status, string axisName)
         {
             int index;
-            if (_cnc.AxisIndex == null || !_cnc.AxisIndex.TryGetValue(axisName ?? string.Empty, out index) || index < 1)
+            if (_cnc.AxisIndex == null || !_cnc.AxisIndex.TryGetValue(axisName ?? string.Empty, out index) || index < 1 || index > status.Axes.Count)
                 throw new InvalidOperationException("The CNC axis '" + axisName + "' has no number (Cnc.AxisIndex in Data\\" + PlcSymbolMap.FileName + ").");
 
-            string symbol = _cnc.PathOf(channel, _cnc.Members.AxisActualPosition, index);
-            return Convert.ToDouble(_plc.ReadSymbol(symbol), CultureInfo.InvariantCulture);
-        }
-
-        private bool ReadBool(string symbol)
-        {
-            return symbol.Length > 0 && Convert.ToBoolean(_plc.ReadSymbol(symbol));
-        }
-
-        /// <summary>The channel acts on the rising edge, so the bit is held TRUE for 200 ms.</summary>
-        private void Pulse(string symbol)
-        {
-            if (string.IsNullOrEmpty(symbol))
-                return;
-
-            _plc.WriteSymbol(symbol, true);
-            try
-            {
-                Thread.Sleep(PulseMs);
-            }
-            finally
-            {
-                _plc.WriteSymbol(symbol, false);
-            }
+            return status.Axes[index - 1].ActualPositionAcs;
         }
 
         private void StopNow(int channel)
         {
             try
             {
-                Pulse(_cnc.PathOf(channel, _cnc.Members.CycleStop));
+                _channels.CycleStopAsync(channel).GetAwaiter().GetResult();
             }
             catch (Exception ex)
             {
@@ -360,12 +323,6 @@ namespace Nova.Wpf.App.Services.Twincat
 
             StopAsync(station, reset: true).Wait(TimeSpan.FromSeconds(2));
             token.ThrowIfCancellationRequested();
-        }
-
-        private void RequireLive()
-        {
-            if (!_plc.IsConnected)
-                throw new InvalidOperationException("the PLC at " + _plc.Address + " is not reachable or not in Run");
         }
     }
 }

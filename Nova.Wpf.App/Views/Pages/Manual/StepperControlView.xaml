@@ -79,6 +79,16 @@
                         <TextBlock Text="{loc:Tr Txt_MotionControl}" Style="{StaticResource CardHeaderText}"/>
                     </StackPanel>
 
+                    <!-- The PLC's HMI enable (stepperdata[n].hmicmd.benable / bdisable): FB_StepperSD
+                         takes Forward / Reverse / Stop only while it is on. The switch shows what
+                         the PLC reports (status.benable) and is put back to it after a click. -->
+                    <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                        <TextBlock Text="{loc:Tr Txt_Enable}" FontSize="{DynamicResource Nova.FontSize.Body}" VerticalAlignment="Center"
+                                   Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                        <ToggleButton Style="{StaticResource ToggleButtonSwitch}"
+                                      IsChecked="{Binding IsEnabled, Mode=TwoWay}"/>
+                    </StackPanel>
+
                     <!-- Manual jog velocity, % of the EL7047's speed range: the PLC's
                          stepperdata[n].par.fMvelocity. Filled from the PLC when the motor is
                          shown and written to it on Forward / Reverse (a running stepper takes a
@@ -114,7 +124,10 @@
                 </StackPanel>
             </Border>
 
-            <!-- Device Status -->
+            <!-- Device Status: what the PLC reports in stepperdata[n].status, pushed while the
+                 tab follows the selected stepper. (The Live Values card that was here sat in a
+                 third column the grid does not have and covered this one; its state text is
+                 now the first line of this card.) -->
             <Border Grid.Column="1" Style="{StaticResource ManualCard}">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
@@ -122,6 +135,17 @@
                                                   Margin="0,0,8,0" Foreground="{DynamicResource PrimaryBrush}"/>
                         <TextBlock Text="{loc:Tr Txt_DeviceStatus}" Style="{StaticResource CardHeaderText}"/>
                     </StackPanel>
+
+                    <Grid Margin="0,2,0,6">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{loc:Tr Txt_ConveyorStatus}" FontSize="{DynamicResource Nova.FontSize.Body}" VerticalAlignment="Center"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        <TextBlock Grid.Column="1" Text="{loc:TrBinding StatusText}" FontSize="{DynamicResource Nova.FontSize.Body}"
+                                   FontWeight="Bold" VerticalAlignment="Center" Foreground="{DynamicResource PrimaryBrush}"/>
+                    </Grid>
 
                     <ItemsControl ItemsSource="{Binding DeviceStatus}">
                         <ItemsControl.ItemTemplate>
@@ -138,26 +162,6 @@
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
                     </ItemsControl>
-                </StackPanel>
-            </Border>
-
-            <!-- Live Values -->
-            <Border Grid.Column="2" Style="{StaticResource ManualCard}">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal" Margin="0,0,0,4">
-                        <iconPacks:PackIconLucide Kind="CircleDot" Width="16" Height="16" VerticalAlignment="Center"
-                                                  Margin="0,0,8,0" Foreground="{DynamicResource PrimaryBrush}"/>
-                        <TextBlock Text="{loc:Tr Txt_LiveValues}" Style="{StaticResource CardHeaderText}"/>
-                    </StackPanel>
-
-                    <TextBlock Text="{loc:Tr Txt_ConveyorStatus}" Style="{StaticResource FieldLabel}" Margin="0,16,0,4"/>
-                    <TextBlock Text="{loc:TrBinding StatusText}" FontSize="{DynamicResource Nova.FontSize.Body}" FontWeight="Bold"
-                               Foreground="{DynamicResource PrimaryBrush}"/>
-
-                    <!-- Actual Speed readout removed by request: an IO stepper has no
-                         velocity feedback, so the figure was only ever the commanded
-                         value echoed back. -->
-
                 </StackPanel>
             </Border>
         </Grid>

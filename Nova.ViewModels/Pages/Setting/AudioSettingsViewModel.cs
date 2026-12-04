@@ -388,16 +388,19 @@ namespace Nova.ViewModels.Pages.Audio
         {
             base.OnNavigatedTo();
 
-            // The machine started while the operator was elsewhere: do not go back into Manual.
-            if (IsManualTab && ManualBlocked)
+            // The machine started while the operator was elsewhere: do not go back into Manual or CNC.
+            if (HoldsManual(SelectedTab) && ManualBlocked)
             {
+                string title = SelectedTab;
                 SelectedTab = GeneralTab;
                 if (_dialog != null)
-                    _dialog.ShowWarning(ManualBlockedMessage, "Manual");
+                    _dialog.ShowWarning(ManualBlockedText(title), title);
             }
 
             if (IsManualTab)
                 Manual.OnShown();
+            else if (IsCncTab)
+                Cnc.OnShown();
         }
 
         /// <summary>Leaving the page abandons an open Hardware Setting dialog.</summary>
@@ -412,7 +415,7 @@ namespace Nova.ViewModels.Pages.Audio
 
 
         // ==================================================================
-        // Tabs: General, Manual, Access Control, Valve Model, HIVE Control, Picture Qty.
+        // Tabs: General, Manual, CNC, Access Control, Valve Model, HIVE Control, Picture Qty.
         // Check, PDATA Mapping (Level 3) and Hash Key. Which are offered depends on the level (and, for Hash
         // Key, on the HIVE state), so the list is rebuilt when either changes.
         // ==================================================================
@@ -424,13 +427,14 @@ namespace Nova.ViewModels.Pages.Audio
         public ObservableCollection<string> Tabs { get; } = new ObservableCollection<string>();
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(IsGeneralTab), nameof(IsManualTab), nameof(IsAccessControlTab), nameof(IsValveModelTab),
+        [NotifyPropertyChangedFor(nameof(IsGeneralTab), nameof(IsManualTab), nameof(IsCncTab), nameof(IsAccessControlTab), nameof(IsValveModelTab),
             nameof(IsHiveControlTab), nameof(IsPictureQtyTab), nameof(IsHashKeyTab), nameof(IsPdataMappingTab), nameof(IsLocalizationTab), nameof(IsConfigDescriptionTab),
             nameof(IsEarlyWarningTab), nameof(IsMaintenanceTab))]
         private string _selectedTab = GeneralTab;
 
         public bool IsGeneralTab => SelectedTab == GeneralTab;
         public bool IsManualTab => Manual != null && SelectedTab == Manual.Title;
+        public bool IsCncTab => Cnc != null && SelectedTab == Cnc.Title;
         public bool IsAccessControlTab => AccessControl != null && SelectedTab == AccessControl.Title;
         public bool IsValveModelTab => ValveModel != null && SelectedTab == ValveModel.Title;
         public bool IsHiveControlTab => HiveControl != null && SelectedTab == HiveControl.Title;
@@ -444,6 +448,9 @@ namespace Nova.ViewModels.Pages.Audio
 
         /// <summary>The manual-operation GUI, with the Homing button and the running log.</summary>
         public ManualTabViewModel Manual { get; }
+
+        /// <summary>The PLC's CNC channel interface and the channel's positions; null without a CNC service.</summary>
+        public CncTabViewModel Cnc { get; }
 
         public AccessControlTabViewModel AccessControl { get; }
         public ValveModelTabViewModel ValveModel { get; }
@@ -475,13 +482,21 @@ namespace Nova.ViewModels.Pages.Audio
             (Manual != null && Manual.IsHoming)
             || (_orchestrator != null && _orchestrator.CurrentStatus == Nova.Abstractions.Machine.Enums.MachineStatus.Homing);
 
-        private const string ManualBlockedMessage =
-            "The Manual screen cannot be opened while the auto sequence is running. Stop the machine first.";
+        private static string ManualBlockedText(string title)
+        {
+            return "The " + title + " screen cannot be opened while the auto sequence is running. Stop the machine first.";
+        }
 
-        /// <summary>The auto sequence started while the Manual tab was open: leave it, which releases manual mode.</summary>
+        /// <summary>The Manual and CNC tabs hold the machine in manual mode while they are on screen.</summary>
+        private bool HoldsManual(string title)
+        {
+            return title != null && ((Manual != null && title == Manual.Title) || (Cnc != null && title == Cnc.Title));
+        }
+
+        /// <summary>The auto sequence started while the Manual or CNC tab was open: leave it, which releases manual mode.</summary>
         private void OnMachineStatusChanged(Nova.Abstractions.Machine.Enums.MachineStatus status)
         {
-            if (IsManualTab && ManualBlocked)
+            if (HoldsManual(SelectedTab) && ManualBlocked)
                 SelectedTab = GeneralTab;
         }
 
@@ -510,7 +525,7 @@ namespace Nova.ViewModels.Pages.Audio
                 return;
             }
 
-            if (Manual != null && newValue == Manual.Title && ManualBlocked)
+            if (HoldsManual(newValue) && ManualBlocked)
             {
                 _revertingTab = true;
                 try
@@ -523,7 +538,7 @@ namespace Nova.ViewModels.Pages.Audio
                 }
 
                 if (_dialog != null)
-                    _dialog.ShowWarning(ManualBlockedMessage, "Manual");
+                    _dialog.ShowWarning(ManualBlockedText(newValue), newValue);
                 return;
             }
 
@@ -546,6 +561,7 @@ namespace Nova.ViewModels.Pages.Audio
             if (title == null || AccessControl == null)
                 return null;
             if (title == Manual.Title) return Manual;
+            if (Cnc != null && title == Cnc.Title) return Cnc;
             if (title == AccessControl.Title) return AccessControl;
             if (title == ValveModel.Title) return ValveModel;
             if (title == HiveControl.Title) return HiveControl;
@@ -562,6 +578,8 @@ namespace Nova.ViewModels.Pages.Audio
         private void ApplyLevelToTabs()
         {
             Manual.Level = AccessLevel;
+            if (Cnc != null)
+                Cnc.Level = AccessLevel;
             AccessControl.Level = AccessLevel;
             ValveModel.Level = AccessLevel;
             HiveControl.Level = AccessLevel;
@@ -583,6 +601,12 @@ namespace Nova.ViewModels.Pages.Audio
         private void BuildTabs()
         {
             var wanted = new List<string> { GeneralTab, Manual.Title };
+            // Beside Manual, Level 3 only: the Setting page opens at any level once signed in,
+            // and the CNC tab starts programs, writes MDI blocks and teaches positions (Level 3
+            // under Recipe before). A level that drops while it is open goes back to General,
+            // which releases any jog and manual mode.
+            if (Cnc != null && CanEditCritical)
+                wanted.Add(Cnc.Title);
             if (IsLoggedIn)
                 wanted.Add(AccessControl.Title);
             wanted.Add(ValveModel.Title);
@@ -654,7 +678,9 @@ namespace Nova.ViewModels.Pages.Audio
             // The Early Warning tab (S17) and the Maintenance tab (S11.3).
             IEarlyWarning earlyWarning = null,
             IMaintenanceStore maintenance = null,
-            ICsvExportService csvExport = null)
+            ICsvExportService csvExport = null,
+            // The CNC tab beside Manual: the PLC's CNC channel interface and the channels' positions.
+            CncTabViewModel cnc = null)
             : base(session, AccessBypass.ConfigAndSettings)
         {
             _profile = profile;
@@ -664,6 +690,7 @@ namespace Nova.ViewModels.Pages.Audio
             _orchestrator = orchestrator;
 
             Manual = new ManualTabViewModel(manual, homing, orchestrator, dialog, session, accessLog);
+            Cnc = cnc;
             AccessControl = new AccessControlTabViewModel(accessAdmin, access, files, dialog, session, accessLog);
             ValveModel = new ValveModelTabViewModel(consumables, dialog, session, accessLog);
             HiveControl = new HiveControlTabViewModel(hive, badges, dialog, session, accessLog);

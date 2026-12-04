@@ -1,0 +1,461 @@
+﻿<UserControl x:Class="Nova.Wpf.App.Views.Pages.Audio.CncTabView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:converters="clr-namespace:Nova.Wpf.App.Converters"
+             xmlns:behaviors="clr-namespace:Nova.Wpf.UI.Behaviors;assembly=Nova.Wpf.UI"
+             xmlns:recipeVm="clr-namespace:Nova.ViewModels.Pages.Recipe;assembly=Nova.ViewModels"
+             xmlns:recipeViews="clr-namespace:Nova.Wpf.App.Views.Pages.Recipe"
+             x:Name="Root"
+             FontFamily="{DynamicResource Audio.FontFamily}"
+             Background="Transparent">
+
+    <!-- ================================================================== -->
+    <!-- SETTING > CNC. The PLC's CNC channel interface                      -->
+    <!-- (GVL_Channel_Interface.CNCData.CNC_Ch[n]): every UiToPlc command     -->
+    <!-- and everything PlcToUi reports, for the channel chosen on top.      -->
+    <!-- The machine is in manual mode while this tab is on screen.          -->
+    <!-- ================================================================== -->
+
+    <UserControl.Resources>
+        <converters:AudioBoolToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <DataTemplate DataType="{x:Type recipeVm:CNCRecipeViewModel}">
+            <recipeViews:CNCRecipeView/>
+        </DataTemplate>
+
+        <!-- A status lamp: grey when off, green (or red for faults) when the bool in Tag is on. -->
+        <Style x:Key="Lamp" TargetType="Border">
+            <Setter Property="CornerRadius" Value="10"/>
+            <Setter Property="Padding" Value="10,3"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Background" Value="{DynamicResource Audio.Surface.RecessedBrush}"/>
+            <Setter Property="TextElement.Foreground" Value="{DynamicResource Audio.Text.SecondaryBrush}"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Audio.System.GreenBrush}"/>
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Audio.Text.OnAccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="FaultLamp" TargetType="Border" BasedOn="{StaticResource Lamp}">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource Self}}" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource Audio.System.RedBrush}"/>
+                    <Setter Property="TextElement.Foreground" Value="{DynamicResource Audio.Text.OnAccentBrush}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="Row" TargetType="Grid">
+            <Setter Property="Margin" Value="0,0,0,10"/>
+        </Style>
+
+        <Style x:Key="JogButton" TargetType="Button" BasedOn="{StaticResource Audio.FilledButton}">
+            <Setter Property="Width" Value="96"/>
+            <Setter Property="Height" Value="56"/>
+            <Setter Property="FontSize" Value="22"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>   <!-- channel, view, state -->
+            <RowDefinition Height="*"/>      <!-- the chosen view -->
+        </Grid.RowDefinitions>
+
+        <!-- ============================================================== -->
+        <!-- Channel selector, view selector, channel state                  -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="0" Style="{StaticResource Audio.Card}" Padding="16,8">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Channel" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                    <ComboBox Style="{StaticResource Audio.ComboBox}" Width="200"
+                              ItemsSource="{Binding ChannelOptions}"
+                              SelectedItem="{Binding SelectedChannel, Mode=TwoWay}"
+                              DisplayMemberPath="Name"
+                              IsEnabled="{Binding Positions.CanEdit, FallbackValue=True}"
+                              ToolTip="Locked while the channel's positions are being edited (Save or leave the tab first)."
+                              AutomationProperties.Name="CNC channel"/>
+                </StackPanel>
+
+                <ListBox Grid.Column="1" Style="{StaticResource Audio.SegmentedControl}" ItemTemplate="{StaticResource Loc.ItemText}"
+                         Margin="16,0,0,0"
+                         ItemsSource="{Binding Views}"
+                         SelectedItem="{Binding SelectedView, Mode=TwoWay}"
+                         AutomationProperties.Name="CNC view"/>
+
+                <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
+                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Mode" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Style="{StaticResource Audio.Headline}" Text="{Binding Channel.ActiveModeText}" VerticalAlignment="Center" Margin="0,0,16,0"/>
+                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="State" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBlock Style="{StaticResource Audio.Headline}" Text="{Binding Channel.StatusText}" VerticalAlignment="Center"
+                               MaxWidth="520" TextTrimming="CharacterEllipsis" ToolTip="{Binding Channel.StatusText}"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================== -->
+        <!-- CONTROL: mode, axes enable, Ready / Error, feed override,        -->
+        <!-- program path, jog                                                -->
+        <!-- ============================================================== -->
+        <Grid Grid.Row="1" Visibility="{Binding IsControlView, Converter={StaticResource BoolToVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <!-- Left: mode, axes enable, Ready / Error -->
+            <Border Grid.Column="0" Style="{StaticResource Audio.Card}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="16,12">
+                        <TextBlock Style="{StaticResource Audio.Title3}" Text="Channel" Margin="0,0,0,12"/>
+
+                        <Grid Style="{StaticResource Row}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Operation mode" VerticalAlignment="Center"/>
+                            <!-- Shows the mode the PLC reports; choosing another asks the PLC for it. -->
+                            <ComboBox Grid.Column="1" Style="{StaticResource Audio.ComboBox}"
+                                      ItemsSource="{Binding Channel.Modes}"
+                                      SelectedItem="{Binding Channel.SelectedMode, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"
+                                      ToolTip="Auto, MDI, Jog or Reference: the request is pulsed and the PLC's active mode is shown."/>
+                        </Grid>
+
+                        <Grid Style="{StaticResource Row}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="CNC axes enable" VerticalAlignment="Center"/>
+                            <!-- GVL_Channel_Interface.CNCData.bEnable: one switch for every CNC axis of both channels. -->
+                            <ToggleButton Grid.Column="1" Style="{StaticResource ToggleButtonSwitch}" VerticalAlignment="Center"
+                                          IsChecked="{Binding Channel.AxesEnabled, Mode=TwoWay}"
+                                          ToolTip="Enables or disables every CNC axis of both channels (CNCData.bEnable)."/>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource Audio.Headline}" Text="Status" Margin="0,8,0,6"/>
+                        <WrapPanel>
+                            <Border Style="{StaticResource Lamp}" Tag="{Binding Channel.Status.Ready}"><TextBlock Style="{StaticResource Audio.Caption1}" Text="Ready"/></Border>
+                            <Border Style="{StaticResource FaultLamp}" Tag="{Binding Channel.Status.ErrorState}"><TextBlock Style="{StaticResource Audio.Caption1}" Text="Error"/></Border>
+                        </WrapPanel>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+
+            <!-- Right: feed override, program path, jog -->
+            <Border Grid.Column="1" Style="{StaticResource Audio.Card}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <StackPanel Margin="16,12">
+                        <TextBlock Style="{StaticResource Audio.Title3}" Text="Program" Margin="0,0,0,12"/>
+
+                        <Grid Style="{StaticResource Row}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="60"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Feed override %" VerticalAlignment="Center"/>
+                            <Slider Grid.Column="1" Minimum="0" Maximum="100" TickFrequency="5" IsSnapToTickEnabled="True" VerticalAlignment="Center"
+                                    Value="{Binding Channel.FeedOverride, Mode=TwoWay}"/>
+                            <TextBlock Grid.Column="2" Style="{StaticResource Audio.CalloutMono}" Text="{Binding Channel.FeedOverride, StringFormat={}{0} %}"
+                                       VerticalAlignment="Center" HorizontalAlignment="Right" Margin="0,0,8,0"/>
+                            <Button Grid.Column="3" Style="{StaticResource Audio.Button}" Content="Apply"
+                                    Command="{Binding Channel.ApplyFeedOverrideCommand}"
+                                    ToolTip="Writes nFeedOverride. At 0 % nothing moves."/>
+                        </Grid>
+
+                        <Grid Style="{StaticResource Row}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Program path (Auto)" VerticalAlignment="Center"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBoxMono}"
+                                     Text="{Binding Channel.ProgramPath, UpdateSourceTrigger=PropertyChanged}"/>
+                            <Button Grid.Column="2" Style="{StaticResource Audio.Button}" Content="Write" Margin="8,0,0,0"
+                                    Command="{Binding Channel.WriteProgramPathCommand}"/>
+                        </Grid>
+
+                        <TextBlock Style="{StaticResource Audio.Title3}" Text="Jog" Margin="0,16,0,12"/>
+
+                        <Grid Style="{StaticResource Row}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Axis" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="1" Style="{StaticResource Audio.ComboBox}"
+                                      ItemsSource="{Binding Channel.Axes}"
+                                      SelectedItem="{Binding Channel.SelectedJogAxis, Mode=TwoWay}"
+                                      DisplayMemberPath="Title"/>
+                        </Grid>
+
+                        <Grid Style="{StaticResource Row}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Jog type" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="1" Style="{StaticResource Audio.ComboBox}"
+                                      ItemsSource="{Binding Channel.JogTypes}"
+                                      SelectedItem="{Binding Channel.SelectedJogType, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"/>
+                        </Grid>
+
+                        <Grid Style="{StaticResource Row}" Visibility="{Binding Channel.UsesSpeed, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Speed (mm/min)" VerticalAlignment="Center"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBoxMono}" behaviors:NumericInput.Mode="Decimal"
+                                     Text="{Binding Channel.JogSpeed, UpdateSourceTrigger=PropertyChanged}"/>
+                        </Grid>
+
+                        <Grid Style="{StaticResource Row}" Visibility="{Binding Channel.IsInching, Converter={StaticResource BoolToVisibility}}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Inching step" VerticalAlignment="Center"/>
+                            <ComboBox Grid.Column="1" Style="{StaticResource Audio.ComboBox}"
+                                      ItemsSource="{Binding Channel.InchingSteps}"
+                                      SelectedItem="{Binding Channel.SelectedInchingStep, Mode=TwoWay}"
+                                      DisplayMemberPath="Name"/>
+                        </Grid>
+
+                        <!-- Hold to jog. Released (or the pointer lost): keys off, Cycle Stop, Reset. -->
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,4,0,8">
+                            <Button Style="{StaticResource JogButton}" Content="−" Margin="0,0,16,0"
+                                    ToolTip="Hold to jog the axis in the minus direction"
+                                    PreviewMouseDown="JogMinus_PreviewMouseDown" PreviewMouseUp="Jog_Release"
+                                    MouseLeave="Jog_Release" LostMouseCapture="Jog_Release"/>
+                            <StackPanel VerticalAlignment="Center" MinWidth="140">
+                                <TextBlock Style="{StaticResource Audio.Caption1}" HorizontalAlignment="Center"
+                                           Text="{Binding Channel.SelectedJogAxis.Title}"/>
+                                <TextBlock Style="{StaticResource Audio.CalloutMono}" HorizontalAlignment="Center" FontSize="20"
+                                           Text="{Binding Channel.SelectedJogAxis.ActualPositionAcs, StringFormat={}{0:0.000}}"/>
+                            </StackPanel>
+                            <Button Style="{StaticResource JogButton}" Content="+" Margin="16,0,0,0"
+                                    ToolTip="Hold to jog the axis in the plus direction"
+                                    PreviewMouseDown="JogPlus_PreviewMouseDown" PreviewMouseUp="Jog_Release"
+                                    MouseLeave="Jog_Release" LostMouseCapture="Jog_Release"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Audio.Footnote}" TextWrapping="Wrap"
+                                   Text="The PLC latches the jog key: letting go releases it and pulses Cycle Stop and Reset. If the HMI stops responding during a jog, use the E-stop."/>
+                    </StackPanel>
+                </ScrollViewer>
+            </Border>
+        </Grid>
+
+        <!-- ============================================================== -->
+        <!-- AXES: what each axis reports, and its single-axis move           -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="1" Style="{StaticResource Audio.Card}"
+                Visibility="{Binding IsAxesView, Converter={StaticResource BoolToVisibility}}">
+            <Grid Margin="16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <DataGrid x:Name="AxesGrid" Style="{StaticResource Audio.DataGrid}"
+                          ItemsSource="{Binding Channel.Axes}"
+                          AutoGenerateColumns="False" IsReadOnly="True" CanUserSortColumns="False"
+                          SelectionMode="Single">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Axis" Binding="{Binding Title, Mode=OneWay}" Width="80"/>
+                        <DataGridTextColumn Header="State" Binding="{Binding StateText, Mode=OneWay}" Width="70"/>
+                        <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding Enabled, Mode=OneWay}" Width="64"/>
+                        <DataGridCheckBoxColumn Header="Homed" Binding="{Binding HomingDone, Mode=OneWay}" Width="64"/>
+                        <DataGridCheckBoxColumn Header="Ref." Binding="{Binding ReferenceDone, Mode=OneWay}" Width="48"/>
+                        <DataGridCheckBoxColumn Header="In pos." Binding="{Binding InPosition, Mode=OneWay}" Width="56"/>
+                        <DataGridCheckBoxColumn Header="Window" Binding="{Binding InPositionWindow, Mode=OneWay}" Width="60"/>
+                        <DataGridCheckBoxColumn Header="Moving" Binding="{Binding Moving, Mode=OneWay}" Width="60"/>
+                        <DataGridCheckBoxColumn Header="Error" Binding="{Binding Error, Mode=OneWay}" Width="52"/>
+                        <DataGridTextColumn Header="Actual ACS" Binding="{Binding ActualPositionAcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
+                        <DataGridTextColumn Header="Command ACS" Binding="{Binding CommandPositionAcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
+                        <DataGridTextColumn Header="Target ACS" Binding="{Binding TargetPositionAcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
+                        <DataGridTextColumn Header="Actual PCS" Binding="{Binding ActualPositionPcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
+                        <DataGridTextColumn Header="Command PCS" Binding="{Binding CommandPositionPcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
+                        <DataGridTextColumn Header="Target PCS" Binding="{Binding TargetPositionPcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
+                        <DataGridTextColumn Header="To go" Binding="{Binding DistanceToGo, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
+                        <DataGridTextColumn Header="Velocity" Binding="{Binding ActualVelocity, Mode=OneWay, StringFormat={}{0:0.###}}" Width="*"/>
+                        <DataGridTextColumn Header="Cmd vel." Binding="{Binding CommandVelocity, Mode=OneWay, StringFormat={}{0:0.###}}" Width="*"/>
+                        <DataGridTextColumn Header="Foll. error" Binding="{Binding FollowingError, Mode=OneWay, StringFormat={}{0:0.0000}}" Width="*"/>
+                        <DataGridTextColumn Header="Offset" Binding="{Binding PositionOffset, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
+                        <DataGridTextColumn Header="Abs. move" Binding="{Binding AbsoluteStatus, Mode=OneWay}" Width="80"/>
+                        <DataGridTextColumn Header="Rel. move" Binding="{Binding RelativeStatus, Mode=OneWay}" Width="80"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- The selected axis's move: ST_PLCOpenAxisCmd (stAbsCmd / stRelCmd), and its reference. -->
+                <Border Grid.Row="1" Margin="0,12,0,0" Padding="12" CornerRadius="{DynamicResource Audio.Radius.Card}"
+                        Background="{DynamicResource Audio.Surface.GroupedBrush}"
+                        DataContext="{Binding SelectedItem, ElementName=AxesGrid}">
+                    <Grid>
+                        <TextBlock Text="Select an axis above to move it or set its reference.">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Audio.Footnote}">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                        <StackPanel x:Name="MovePanel">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{Binding Title, StringFormat='Move {0}'}" Margin="0,0,0,8"/>
+                            <WrapPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Position / distance"/>
+                                    <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="120" behaviors:NumericInput.Mode="SignedDecimal"
+                                             Text="{Binding MovePosition, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Velocity"/>
+                                    <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="100" behaviors:NumericInput.Mode="Decimal"
+                                             Text="{Binding MoveVelocity, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Acceleration"/>
+                                    <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="100" behaviors:NumericInput.Mode="Decimal"
+                                             Text="{Binding MoveAcceleration, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,12,0">
+                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Deceleration"/>
+                                    <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="100" behaviors:NumericInput.Mode="Decimal"
+                                             Text="{Binding MoveDeceleration, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <StackPanel Margin="0,0,24,0">
+                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Jerk"/>
+                                    <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="100" behaviors:NumericInput.Mode="Decimal"
+                                             Text="{Binding MoveJerk, UpdateSourceTrigger=PropertyChanged}"/>
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
+                                    <Button Style="{StaticResource Audio.FilledButton}" Content="Move absolute" Margin="0,0,8,0"
+                                            Command="{Binding DataContext.Channel.MoveAbsoluteCommand, ElementName=Root}" CommandParameter="{Binding}"/>
+                                    <Button Style="{StaticResource Audio.Button}" Content="Move relative" Margin="0,0,24,0"
+                                            Command="{Binding DataContext.Channel.MoveRelativeCommand, ElementName=Root}" CommandParameter="{Binding}"/>
+                                    <Button Style="{StaticResource Audio.Button}" Content="Set reference" Margin="0,0,8,0"
+                                            Command="{Binding DataContext.Channel.SetReferenceCommand, ElementName=Root}" CommandParameter="{Binding}"
+                                            ToolTip="bSetReference: the channel must be in MDI mode."/>
+                                    <Button Style="{StaticResource Audio.Button}" Content="Clear reference"
+                                            Command="{Binding DataContext.Channel.ClearReferenceCommand, ElementName=Root}" CommandParameter="{Binding}"
+                                            ToolTip="bClearReference: the channel must be in MDI mode."/>
+                                </StackPanel>
+                            </WrapPanel>
+                            <TextBlock Style="{StaticResource Audio.Footnote}" TextWrapping="Wrap" Margin="0,8,0,0" Text="{Binding LastResult}"/>
+                        </StackPanel>
+                    </Grid>
+                </Border>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================== -->
+        <!-- M-CODES: MCodeOn[31..99] from the PLC, MCodeAck pulsed           -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="1" Style="{StaticResource Audio.Card}"
+                Visibility="{Binding IsMCodesView, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel Margin="16,12">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Audio.Footnote}" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Text="Green: the CNC has output the M-code and waits for its acknowledge. Ack pulses MCodeAck for 200 ms."/>
+                <ScrollViewer VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Channel.MCodes}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel/>
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Style="{StaticResource Lamp}" Tag="{Binding IsOn}" Width="120" Padding="10,4" CornerRadius="8">
+                                    <DockPanel>
+                                        <Button DockPanel.Dock="Right" Style="{StaticResource Audio.PlainButton}" Content="Ack" Padding="6,0"
+                                                Command="{Binding DataContext.Channel.AcknowledgeMCodeCommand, ElementName=Root}" CommandParameter="{Binding}"/>
+                                        <TextBlock Style="{StaticResource Audio.Headline}" Text="{Binding Name}" VerticalAlignment="Center"
+                                                   Foreground="{Binding (TextElement.Foreground), RelativeSource={RelativeSource AncestorType=Border}}"/>
+                                    </DockPanel>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </DockPanel>
+        </Border>
+
+        <!-- ============================================================== -->
+        <!-- VE VARIABLES: the CNC's value, and a value to write               -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="1" Style="{StaticResource Audio.Card}"
+                Visibility="{Binding IsVeView, Converter={StaticResource BoolToVisibility}}">
+            <DockPanel Margin="16,12">
+                <TextBlock DockPanel.Dock="Top" Style="{StaticResource Audio.Footnote}" TextWrapping="Wrap" Margin="0,0,0,8"
+                           Text="Value is what the PLC reports (PlcToUi.stVEVar). Write sends New value to UiToPlc.stVEVar."/>
+                <DataGrid Style="{StaticResource Audio.DataGrid}"
+                          ItemsSource="{Binding Channel.VeVariables}"
+                          AutoGenerateColumns="False" CanUserSortColumns="False" CanUserAddRows="False" CanUserDeleteRows="False">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="VE" Binding="{Binding Index, Mode=OneWay}" IsReadOnly="True" Width="60"/>
+                        <DataGridTextColumn Header="Value" Binding="{Binding Value, Mode=OneWay, StringFormat={}{0:0.######}}" IsReadOnly="True" Width="*"/>
+                        <DataGridTemplateColumn Header="New value" Width="*">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <TextBox Style="{StaticResource Audio.TextBoxMono}" behaviors:NumericInput.Mode="SignedDecimal"
+                                             Text="{Binding NewValue, UpdateSourceTrigger=PropertyChanged}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="" Width="90">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Button Style="{StaticResource Audio.Button}" Content="Write"
+                                            Command="{Binding DataContext.Channel.WriteVeCommand, ElementName=Root}" CommandParameter="{Binding}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                    </DataGrid.Columns>
+                </DataGrid>
+            </DockPanel>
+        </Border>
+
+        <!-- ============================================================== -->
+        <!-- JOG & TEACH: the channel's positions (the former Recipe > CNC)    -->
+        <!-- ============================================================== -->
+        <Grid Grid.Row="1" Visibility="{Binding IsTeachView, Converter={StaticResource BoolToVisibility}}">
+            <Border Style="{StaticResource Audio.Card}"
+                    Visibility="{Binding HasPositions, Converter={StaticResource BoolToVisibility}, ConverterParameter=invert}">
+                <TextBlock Style="{StaticResource Audio.EmptyState}" VerticalAlignment="Center" HorizontalAlignment="Center"
+                           Text="The CNC positions are not available on this machine."/>
+            </Border>
+            <ContentControl Content="{Binding Positions}" Focusable="False"
+                            Visibility="{Binding HasPositions, Converter={StaticResource BoolToVisibility}}"/>
+        </Grid>
+    </Grid>
+</UserControl>
