@@ -1,3 +1,4 @@
+CREATE DATABASE TEAL_Master;
 USE [TEAL_Master]
 GO
 
@@ -87,4 +88,27 @@ CREATE TABLE [dbo].[ShiftData](
 ) ON [PRIMARY]
 GO
 
-
+SET QUOTED_IDENTIFIER ON
+GO
+CREATE TABLE [dbo].[Alarms](
+	[ID] [int] IDENTITY(1,1) NOT NULL,
+	[AlarmCode] [varchar](50) NULL,
+	[AlarmDescription] [varchar](max) NULL,
+	[AlarmType] [varchar](1000) NULL,
+	[Shift] [varchar](50) NULL,
+	[StartTime] [datetime] NULL,
+	[EndTime] [datetime] NULL) ON [PRIMARY]
+GO
+SET QUOTED_IDENTIFIER ON
+GO
+CREATE TABLE [dbo].[Shift](
+	[Shift] [varchar](15) NULL,
+	[StartTime] [time](0) NULL,
+	[EndTime] [time](0) NULL
+) ON [PRIMARY]
+GO
+GO
+INSERT [dbo].[Shift] ([Shift], [StartTime], [EndTime]) VALUES (N'A', CAST(N'06:00:00' AS Time), CAST(N'14:00:00' AS Time))
+INSERT [dbo].[Shift] ([Shift], [StartTime], [EndTime]) VALUES (N'B', CAST(N'14:00:00' AS Time), CAST(N'22:00:00' AS Time))
+INSERT [dbo].[Shift] ([Shift], [StartTime], [EndTime]) VALUES (N'C', CAST(N'22:00:00' AS Time), CAST(N'06:00:00' AS Time))
+GO
