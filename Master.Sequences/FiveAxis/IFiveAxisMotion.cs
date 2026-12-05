@@ -1,12 +1,12 @@
-﻿using System.Threading;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace Master.Sequences.FiveAxis
 {
     /// <summary>
-    /// Coordinated moves of the five axes. The CNC channel's axes cannot be positioned one by one
-    /// (the HMI only jogs them), so a pose is sent to the channel as a G-code block and the five axes
-    /// move together. Implemented in Nova.Wpf.App over the PLC's CNC interface (ADS).
+    /// Coordinated moves of the five axes: a pose is one G-code block the station's CNC channel runs
+    /// in Auto mode, so the five axes move together. Implemented in Nova.Wpf.App by the Setting page's
+    /// CNC tab Move (ICncChannelService.MoveInAutoAsync), with the machine in Manual.
     /// </summary>
     public interface IFiveAxisMotion
     {

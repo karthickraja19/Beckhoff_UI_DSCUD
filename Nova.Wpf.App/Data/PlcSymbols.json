@@ -248,11 +248,15 @@
   },
 
   // ---------------------------------------------------------------------------------
-  // CNC  -  the two dispensing stations (Recipe > CNC: jog, teach, positions)
+  // CNC  -  the two dispensing stations: GVL_Channel_Interface (Setting > CNC: modes, cycle,
+  // feed override, program / MDI, jog, axis moves, M-codes, VE variables, jog and teach of the
+  // CNC positions; and the 5 axis calibration's G-code moves)
   // ---------------------------------------------------------------------------------
   "Cnc": {
-    // One ST_ChannelData per channel; {channel} is the PLC channel number.
-    "Channel": "GVL_Channel_Interface.CNCData.Ch[{channel}]",
+    // One ST_ChannelData per channel; {channel} is the PLC channel number. The PLC's ST_CNCData
+    // names the array CNC_Ch (it was Ch). PLC TODO: Dispensing_Stn_A_Auto still writes
+    // CNCData.Ch[ch] - it must say CNCData.CNC_Ch[ch] to compile against this struct.
+    "Channel": "GVL_Channel_Interface.CNCData.CNC_Ch[{channel}]",
     "AxisEnable": "GVL_Channel_Interface.CNCData.bEnable",
     "AxesPerChannel": 7,
     // HMI channel ("PlcChannel" in Data\CncRecipe.json) -> PLC channel and the FB_Recipe
@@ -262,26 +266,69 @@
       "1": { "PlcChannel": 1, "RecipeGantry": 4 },
       "2": { "PlcChannel": 2, "RecipeGantry": 5 }
     },
-    // Number of each HMI axis inside its channel: its place in stAxisCmdStatus[] and its
-    // column in the recipe table (Dispensing_Stn_A_Auto.Load_Pos reads Step[position, axis]).
+    // Number of each HMI axis inside its channel: its place in stAxisCmdStatus[] / stAxisCmd[]
+    // and the jog axis index (nJogAxisIndex).
+    // This is the channel's axis order in the CNC configuration (DSCUD3_1.tsproj,
+    // gruppe[0].achse[0..6] = X, Y, Z, B, C, X2, Z2 = S1_X1, S1_Y1, S1_Z1, S1_B1, S1_C1,
+    // S1_X2, S1_Z2), which F_ReadChannelData (stAxisCmdStatus[i] = coord_r[i-1]),
+    // FB_PLCOpenFunctions and FB_WriteCNCData's jog (coord_r[nJogAxisIndex-1]) all follow.
+    // A = B, R = C.
+    "AxisIndex": { "X1": 1, "Y1": 2, "Z1": 3, "A": 4, "R": 5, "X2": 6, "Z2": 7 },
+    // Column of each HMI axis in the channel's recipe table: Load_Pos copies Step[pos, col]
+    // into VE variable (col - 1) * 10 + pos for the CNC program. Blank = AxisIndex.
     // PLC TODO - NOT CONFIRMED: taken from the order assumed in NinePointCalibration_StationN
-    // (vision X, vision Z, dispensing X, dispensing Z, working Y, A, R) with X2 / Z2 as the
-    // vision gantry, as Seq_NC_Program.nc uses them. Jog one axis and watch which moves
-    // before trusting this - a wrong number jogs the wrong axis.
-    "AxisIndex": { "X2": 1, "Z2": 2, "X1": 3, "Z1": 4, "Y1": 5, "A": 6, "R": 7 },
+    // (vision X, vision Z, dispensing X, dispensing Z, working Y, A, R); the CNC program that
+    // reads the VE variables is not in the PLC backup. Check it before trusting this.
+    "RecipeColumn": { "X2": 1, "Z2": 2, "X1": 3, "Z1": 4, "Y1": 5, "A": 6, "R": 7 },
+    // The Setting > CNC tab's Move: the axis names in a G-code block (gruppe[0].achse[n].bezeichnung),
+    // one axis word ({axis}, {value}; "=" is needed after X2 / Z2 - NOT CONFIRMED that the CNC takes it after Y),
+    // and the program file it writes and runs in Auto mode
+    // ({channel} = PLC channel), handed to the PLC as sProgramPath. The CNC reads it by this
+    // path: PLC TODO - NOT CONFIRMED on the machine that the CNC takes an absolute path
+    // (its only program path is pfad[0].prg[0] "sub").
+    "GCodeAxis": { "X1": "X", "Y1": "Y", "Z1": "Z", "A": "B", "R": "C", "X2": "X2", "Z2": "Z2" },
+    "MoveAxisWord": "{axis}={value}",
+    "MoveProgramFile": "C:\\TEAL\\Data\\Cnc\\HmiMove_Ch{channel}.nc",
     // Written as the speed of every taught position: FB_Recipe.Ok() takes speed 0 as
     // "not taught". The feed itself is in the CNC program.
     "TaughtVelocity": 1.0,
-    // Members of one channel, relative to "Channel"; {axis} is the axis number 1..7.
+    // Members of one channel, relative to "Channel"; {axis} is the axis number 1..7, {index}
+    // an M-code (31..99) or VE variable (1..100) number. Every bit the PLC takes on a rising
+    // edge (FB_WriteCNCData's R_TRIGs) is pulsed by the HMI for 200 ms.
     "Members": {
+      // ST_UI_To_PLC
+      "AutoModeRequest": "UiToPlc.bAutoMode",
+      "MdiModeRequest": "UiToPlc.bMDIMode",
       "JogModeRequest": "UiToPlc.bJogMode",
+      "ReferenceModeRequest": "UiToPlc.bReferenceMode",
+      "Reset": "UiToPlc.bReset",
+      "CycleStart": "UiToPlc.bCycleStart",
+      "CycleStop": "UiToPlc.bCycleStop",
+      "ProgramPath": "UiToPlc.sProgramPath",
+      "MdiProgram": "UiToPlc.sMDIProgram",
+      // UINT %, sent to the channel x10 every scan. Nothing in the PLC sets it: at 0 the channel does not move.
+      "FeedOverride": "UiToPlc.nFeedOverride",
       "JogType": "UiToPlc.nJogMode",
       "JogAxisIndex": "UiToPlc.nJogAxisIndex",
+      // PLC TODO: FB_WriteCNCData latches bKeyPos / bKeyNeg on the rising edge and never clears
+      // them when the key is let go; the HMI releases a jog with Cycle Stop then Reset.
       "JogPlus": "UiToPlc.bJogPlus",
       "JogMinus": "UiToPlc.bJogMinus",
       "JogSpeed": "UiToPlc.nJogUserDefinedSpeed",
       "JogInchingValue": "UiToPlc.nJogInchingValue",
-      "Reset": "UiToPlc.bReset",
+      "MCodeAck": "UiToPlc.MCodeAck[{index}]",
+      "VeVariable": "UiToPlc.stVEVar[{index}]",
+      // PLC TODO: FB_PLCOpenAxisControl passes rDeAccelration as Acceleration and rAccelration
+      // as Deceleration.
+      "AxisAbsCommand": "UiToPlc.stAxisCmd[{axis}].stAbsCmd",
+      "AxisRelCommand": "UiToPlc.stAxisCmd[{axis}].stRelCmd",
+      "AxisSetReference": "UiToPlc.stAxisCmd[{axis}].bSetReference",
+      "AxisClearReference": "UiToPlc.stAxisCmd[{axis}].bClearReference",
+
+      // ST_PLC_To_UI, whole (HmiDisplay\ST_PLC_To_UI.cs, 1488 bytes)
+      "Status": "PlcToUi",
+      "AutoModeActive": "PlcToUi.bAutoModeEnabled",
+      "MdiModeActive": "PlcToUi.bMDIModeEnabled",
       "JogModeActive": "PlcToUi.bJogModeEnabled",
       "ErrorState": "PlcToUi.bErrorState",
       "CycleRunning": "PlcToUi.bCycleRunning",
@@ -290,6 +337,15 @@
       "AxisHomed": "PlcToUi.stAxisCmdStatus[{axis}].bHomingDone",
       "AxisMoving": "PlcToUi.stAxisCmdStatus[{axis}].bMoving",
       "AxisError": "PlcToUi.stAxisCmdStatus[{axis}].bError"
+    },
+    // The members of ST_PLCOpenAxisCmd (AxisAbsCommand / AxisRelCommand).
+    "AxisCommand": {
+      "Execute": "bExecute",
+      "Position": "rPosition",
+      "Velocity": "rVelocity",
+      "Acceleration": "rAccelration",
+      "Deceleration": "rDeAccelration",
+      "Jerk": "rJerk"
     }
   },
 
@@ -325,6 +381,15 @@
       "Vacuum": "typeVacFB",
       "Vision": "typeVisionFBstatus",
       "Scanner": "typeScnFBstatus"
+    },
+    // Members of an I/O stepper's block (MAIN.steppercall.stepperdata[Id], ST_STEPPER) the
+    // library has no command for yet: the Stepper tab's Enable switch. FB_StepperSD latches
+    // its HMI enable on benable and drops it on bdisable (which also clears benable every
+    // scan while TRUE); jog, stop and reset from the HMI are taken only while it is enabled.
+    // Blank = the switch reports itself as not available.
+    "IoStepper": {
+      "Enable": "hmicmd.benable",    // BOOL held TRUE to enable
+      "Disable": "hmicmd.bdisable"   // BOOL held TRUE to disable
     }
   },
 

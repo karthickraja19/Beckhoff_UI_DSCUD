@@ -23,10 +23,11 @@ namespace Nova.Wpf.App.Services.Twincat.HmiDisplay
     /// the sensors at 214-216, the LREALs at 224 and 232, bfwd/brev at 240 - 248 bytes.
     /// </summary>
     /// <remarks>
-    /// For an I/O stepper the PLC sets bbusy (its run latch, not brunning), berror and bfwd/brev
-    /// (its direction outputs); the HMI has no on or off for it, so benable is not shown, and the
-    /// homing, limit, position and velocity members are for a stepper run as an NC axis, which
-    /// this HMI drives as a servo.
+    /// For an I/O stepper the PLC (FB_StepperSD, FB_StepperMapping) sets bpoweron (the EL7047's
+    /// Ready), benable (HMI enable OR auto enable), bbusy (its run latch), brunning (the EL7047's
+    /// moving positive / negative), berror and bfwd/brev (its direction outputs). bready, bhomed,
+    /// the limit, position and velocity members are never set for it (they are for a stepper run
+    /// as an NC axis, which this HMI drives as a servo), so they are not shown.
     /// </remarks>
     [StructLayout(LayoutKind.Sequential, Pack = 8, CharSet = CharSet.Ansi)]
     public struct ST_STEPPER_STATUS : IAxisHmiDisplay
@@ -55,10 +56,12 @@ namespace Nova.Wpf.App.Services.Twincat.HmiDisplay
             bool moving = bbusy || brunning;
 
             snapshot.IsInError = berror;
+            snapshot.IsEnabled = benable;
+            snapshot.IsDriveReady = bpoweron;
             snapshot.IsMoving = moving;
             snapshot.DirectionForward = bfwd;
             snapshot.DirectionReverse = brev;
-            snapshot.State = berror ? "Error" : (moving ? "Running" : "Ready");
+            snapshot.State = berror ? "Error" : (moving ? "Running" : (benable ? "Enabled" : "Disabled"));
         }
     }
 }

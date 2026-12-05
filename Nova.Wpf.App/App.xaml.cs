@@ -1,4 +1,4 @@
-using Microsoft.Extensions.DependencyInjection;
+﻿using Microsoft.Extensions.DependencyInjection;
 using Nova.Abstractions.Data;
 using Nova.Abstractions.Data.Repositories;
 using Nova.Abstractions.Hardware;
@@ -696,7 +696,8 @@ namespace Nova.Wpf.App
             // The Stepper tab drives the steppers, all of them I/O steppers; a stepper driven as
             // an NC axis is a servo in Data\Servos.json, on the Axis tab.
             var steppers = TwincatDevices.CreateSteppers(
-                plc, subscriptions, stepperConfigs, StepperObjects.StepperMotorObj, ioStepperDisplay, _startupWarnings);
+                plc, subscriptions, stepperConfigs, StepperObjects.StepperMotorObj, ioStepperDisplay,
+                plcMap.Devices.IoStepper, _startupWarnings);
             services.AddSingleton<IStepperService>(new StepperService(steppers));
 
             var cylinders = TwincatDevices.CreateCylinders(
@@ -732,9 +733,14 @@ namespace Nova.Wpf.App
             services.AddSingleton<IAxisService>(new AxisService(axes));
 
             // Axes and steppers publish when the PLC pushes one of their values.
-            // The CNC channels' axes (the two dispensing stations): jogged and taught on the
-            // Recipe page's CNC tab, through the channel interface named in the symbol map.
-            var cncAxes = new TwincatCncAxisProvider(plc, subscriptions, plcMap.Cnc, Nova.Abstractions.Data.Models.CncChannelRecipe.AxisNames);
+            // The CNC channels (the two dispensing stations): GVL_Channel_Interface, every member
+            // of ST_UI_To_PLC written and ST_PLC_To_UI followed - the Setting page's CNC tab and the
+            // 5 axis calibration's moves. Their axes are jogged and taught on that tab too.
+            var cncChannels = new TwincatCncChannelService(plc, subscriptions, plcMap.Cnc);
+            services.AddSingleton<ICncChannelService>(cncChannels);
+            if (!cncChannels.IsAvailable)
+                _startupWarnings.Add("CNC: " + cncChannels.UnavailableReason);
+            var cncAxes = new TwincatCncAxisProvider(plc, subscriptions, plcMap.Cnc, cncChannels, Nova.Abstractions.Data.Models.CncChannelRecipe.AxisNames);
             services.AddSingleton<ICncAxisProvider>(cncAxes);
 
             services.AddSingleton<IAxisMonitorService>(new TwincatAxisMonitorService(subscriptions, axes.Concat(cncAxes.Axes), steppers));
@@ -789,7 +795,9 @@ namespace Nova.Wpf.App
                 dataDirectory,
                 sp.GetRequiredService<IAxisService>(),
                 sp.GetRequiredService<ICncAxisProvider>(),
-                plcMap.Cnc));
+                sp.GetRequiredService<ICncChannelService>(),
+                plcMap.Cnc,
+                sp.GetRequiredService<IMachineOrchestrator>()));
             services.AddSingleton<ICalibrationService>(sp => sp.GetRequiredService<TwincatCalibrationService>());
 
             // Calibration > Static & Dynamic: the PLC's Static_Seq / Dynamic_Seq (GVL_StaticDynamic). The
@@ -1210,6 +1218,10 @@ namespace Nova.Wpf.App
             //    The Setting page's Manual tab hosts the manual-operation GUI, with the
             //    Homing button and the running log beside it, and holds the machine in
             //    manual mode while it is on screen.
+            //    Its CNC tab, beside Manual: the PLC's CNC channel interface and the
+            //    channels' taught positions (formerly the Recipe page's CNC tab).
+            services.AddSingleton<Nova.ViewModels.Pages.Recipe.CNCRecipeViewModel>();
+            services.AddSingleton<Nova.ViewModels.Pages.Audio.CncTabViewModel>();
             services.AddSingleton<AudioSettingsViewModel>();
 
             //    Home: the manual GUI is on the Setting page's Manual tab.

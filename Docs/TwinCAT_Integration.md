@@ -46,7 +46,7 @@ Rename or implement a PLC variable and only this file changes.
 | `CustomLog` | PLC to HMI | One CSV row per struct the PLC logs (production, calibration, ...) | `PlcCustomLogBridge` (`FB_CustomLog`) |
 | `Recipe` | HMI to PLC | Gantry and CNC positions | `TwincatRecipeService` |
 | `Calibration` | both | Config > Calibration: teach tables and the calibration manager | `TwincatCalibrationService` |
-| `Cnc` | both | Recipe > CNC jog, teach, positions | `TwincatCncAxisAdapter`, `TwincatRecipeService` |
+| `Cnc` | both | Setting > CNC: the CNC channel interface (`GVL_Channel_Interface.CNCData.CNC_Ch[n]`), jog, teach, positions; the 5 axis calibration's moves | `TwincatCncChannelService`, `TwincatCncAxisAdapter`, `TwincatFiveAxisMotion`, `TwincatRecipeService` |
 | `Io` | both | I/O Diagnostics, sensor dashboard | `TwincatDeviceIOService` |
 | `Process` | HMI to PLC | Glue alert level, buzzer mute, picture-check stop | `GlueWarningMonitor`, `PictureQuantityCheck` |
 | `Devices` | - | PLC type names of the device status structs | `HmiDisplays` |
@@ -75,7 +75,7 @@ Not in that file, because the prebuilt Beckhoff library owns them:
 | Digital I/O | Library names (`GVL.Inputs`), which this PLC does not declare | Through the library card: `GVL_Inputs.Inputs` / `GVL_Outputs.Outputs` named in `CardsConfiguration.json` (`InputArray`, `OutputArray`, `IOFirstIndex` 1, 225 / 188 points) |
 | Device Settings | Saved in HMI memory only | Written to `MAIN.runmode.eRequest`, door bypass and `BypassVariables.Maintenance_Station_n`, read back; the tab follows the PLC |
 | Calibration | `MAIN.calibcall` command/status structs that do not exist; then the 9 point programs `NinePointCalibration_StationN` | The calibration manager `GVL_Calibration` (select, station, Start / Abort / Reset) and the teach tables `GVL_CalTeach`, written from `Data\Calibration\*.json` |
-| CNC tab | Axes unmapped; `ST_CncRecipe` that does not exist | Jog through `GVL_Channel_Interface.CNCData.Ch[n]`; positions into `MAIN.recipe.Recipe[4/5]` |
+| CNC tab | Axes unmapped; `ST_CncRecipe` that does not exist; then `CNCData.Ch[n]`, which the PLC does not declare | Setting > CNC: every `UiToPlc` member of `GVL_Channel_Interface.CNCData.CNC_Ch[n]`, the whole `PlcToUi` as one notification; positions into `MAIN.recipe.Recipe[4/5]` (section 4b) |
 | HIVE unit counting | Never called | `PlcUnitDoneWatcher` on `Status.UnitDoneCount` (blank until the PLC has it) |
 | HIVE unit data (machine_data) | Not sent | One payload per finished unit: `HiveUnitDataBuilder` reads `Status.UnitDoneSerial`, `UnitRecord` and every `Parameters` entry while the PLC holds them; `HiveService.SendUnit` posts it (multipart, 2 s x 3; no 200/201 = downtime `X03IPOO-01`) |
 | Production history | Nothing wrote [ProductionData] | One row per finished unit from `UnitRecord`, on `Status.UnitDoneCount` |
@@ -115,17 +115,20 @@ Save, a station box, the station's **Taught** flag, and the PLC's Start / Abort 
   with its own Start / Stop, no pause; SOP "Kinematic calibration SOP", slides 4 to 12). The PLC's `FB_Cal_FiveAxis`
   is not used for it; the 5 axis tables (translation point1..9, rotation point10..34, stations 1 and 2) are HMI-only
   files (`FiveAxisTranslation.json`, `FiveAxisRotation.json`) and are not written to the PLC.
-  - **Moves**: the five axes move together as one G-code block in the CNC channel's MDI mode
-    (`GVL_Channel_Interface.CNCData.Ch[n].UiToPlc`: `bMDIMode` rising edge, `sMDIProgram` = `G90 G01 X1=.. Y1=.. Z1=.. B1=.. C1=.. F..`,
-    `bCycleStart` rising edge; done when `PlcToUi.bCycleRunning` has been TRUE and is FALSE, `bErrorState` = error), then each
-    axis's `stAxisCmdStatus[n].rActPosACS` must be within `InPositionTolerance` of its target. Stop pulses `bCycleStop` and `bReset`.
-    Symbol map: `Cnc.Members.MdiModeRequest / MdiProgram / CycleStart / CycleStop / MdiModeActive`. **PLC TODO to confirm**: that the
-    channel runs an MDI block while the machine is in MANUAL (the Calibration section holds manual mode), the axis names in the CNC
-    channel (the block uses `X1`, `Y1`, `Z1`, `B1`, `C1`; `Seq_NC_Program.nc` itself uses `Y1`, `B1`, `C1`, `X2`, `Z2`), and that no work offset is active (the position check reads ACS).
+  - **Moves**: every pose is the Setting > CNC tab's Move (`ICncChannelService.MoveInAutoAsync`, section 4b): one
+    `G90 G01` block to all five axes (`Cnc.GCodeAxis` names, targets in program coordinates) written to `Cnc.MoveProgramFile`,
+    `sProgramPath` set, `bAutoMode` pulsed, Auto and Ready waited for, `bCycleStart` pulsed, done when `bCycleRunning` has gone
+    TRUE and FALSE and every axis's PCS position is within `InPositionTolerance` (0 = 0.05). Refused unless the PLC reports the
+    machine in MANUAL (switch manual mode on in the Calibration section), the channel is not running or in error, and
+    `nFeedOverride` is above 0 (set it on the CNC tab: the HMI no longer writes it for the calibration). The pose read at Start
+    (Z0) is PCS too. Stop pulses `bCycleStop` and `bReset`. Until 2026-12-05 the calibration had its own MDI / Auto move
+    (`CncMode`, `AutoProgramFile`, `FeedOverridePercent`, `GCodeX`..`GCodeC` = X1 Y1 Z1 B1 C1, in-position check on ACS) - removed.
+    **To confirm**: the channel's axis names. `DSCUD3_1.tsproj` names them X, Y, Z, B, C, X2, Z2, but the older
+    `D:\TwincatStandardDSCUD-master\BeckhoffSTD\CNC\Seq_NC_Program.nc` writes `Y1=`, `B1=`, `C1=` (and `X100 Y100 B90` in its test lines).
   - **Vision**: `C5A,index` (1 to 34) over TCP to `127.0.0.1:8000` (`Five-Axis Calibration.xlsx`); the answer carries the 49 dots' pixels.
     The protocol sheet names no command terminator: `VisionTerminator` in the settings is empty.
   - **Settings** `Data\Calibration\FiveAxisSettings.json` (copied to the data folder only if missing - copy it by hand to a machine that has
-    the old folder): `PlateSpacingMm`, `ImageWidth` and `ImageHeight` have no source: they are edited on the 5-Axis tab (Setup row) and Start refuses while they are 0. `CncMode` "Auto" runs the block as a one-line `.nc` file (`AutoProgramFile`) in Auto mode instead of MDI; the PLC today only uses Auto mode inside AUTO_RUNNING with `Seq_NC_Program.nc` and M-codes, and its V.E. variables are disabled (`VE_VAR_ENABLED` FALSE).
+    the old folder): `PlateSpacingMm`, `ImageWidth` and `ImageHeight` have no source: they are edited on the 5-Axis tab (Setup row) and Start refuses while they are 0. Motion settings left: `FeedMmPerMin`, `SettleMs`, `MoveTimeoutMs`, `InPositionTolerance` and the HMI axis names `AxisX`..`AxisC`.
   - **Result** `Data\Calibration\FiveAxisResult_Station{n}.json`: K, D, M_hand_eye, Y_C0, rx, ry, X_A, Z_A, Lx, Lz, E per validation image,
     E max / average and warnings. The SOP gives no limit for E. Nothing is written to the PLC or to the CNC kinematics.
 - **Start** (the other calibrations) writes `GVL_Calibration.nSelect` and `nStation`, then pulses `bStart` (200 ms).
@@ -207,6 +210,9 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
 | 21 | The vision software's glue path AOI state code of each dispensing pose, a DINT of seven digits held with the unit (S16). | No `poseN_aoi_inspection_state` key goes to HIVE. | `UnitRecord.AoiStates` |
 | 22 | The valve SN the dispenser controller reports, as a STRING member of the dispenser block (S3.1 point 4). | The 5 minute valve SN check is not available for a valve model with an internal SN. | `ThirdPartyDevices.Dispenser.Members.SerialNumber` |
 | 23 | CCD repeatability captures: a counter per capture, with the capture's X and Y, its station and the SN under the CCD, held until the next capture (S3.4). | PD-13 only changes the HIVE state: no delta is uploaded. | `Calibration.Repeatability` |
+| 25 | CNC jog keys (`FB_WriteCNCData`): `bJogPlus` / `bJogMinus` are latched on their rising edge and cleared only by a reset, resetting or an error; there is no watchdog on the HMI. | The HMI holds a key TRUE while pressed and on release writes both FALSE, then pulses `bCycleStop` and `bReset`. A lost HMI does not stop a jog: only the E-stop or a soft limit. | `Cnc.Members.JogPlus/JogMinus` |
+| 26 | `FB_PLCOpenAxisControl` passes `rAccelration` as deceleration and `rDeAccelration` as acceleration. | A single-axis move on Setting > CNC > Axes ramps with the two swapped. | `Cnc.AxisCommand` |
+| 27 | The dispensing POU addresses `GVL_Channel_Interface.CNCData.Ch[ch]`; the array is `CNC_Ch`. | Nothing in the HMI: the map names `CNC_Ch`. The PLC project does not build as it is. | - |
 | 24 | Pose calibration: the flatness and pose routines, a counter raised when a whole calibration has finished, and every result held (S3.5 P-12). The pop-up to change the laser module's mounting between flatness and pose is the routine's own operator prompt. | PD-14 only changes the HIVE state: nothing is checked or uploaded. | `Calibration.Pose` |
 
 ### What the HMI does with rows 18 to 24
@@ -227,9 +233,22 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
 
 ## 5. To confirm on the machine
 
-- **CNC axis numbers** (`Cnc.AxisIndex`). They are taken from the order assumed in the
-  PLC's own calibration program, which is itself marked unconfirmed. Jog one axis and
-  watch which moves. A wrong number jogs the wrong axis.
+- **CNC axis numbers.** `Cnc.AxisIndex` is the channel's axis order in the CNC configuration
+  (`DSCUD3_1.tsproj`, `gruppe[0].achse[0..6]` = X, Y, Z, B, C, X2, Z2 = `S1_X1` ... `S1_Z2`):
+  X1 = 1, Y1 = 2, Z1 = 3, A = 4, R = 5, X2 = 6, Z2 = 7. `F_ReadChannelData`
+  (`stAxisCmdStatus[i]` = `coord_r[i-1]`), `FB_PLCOpenFunctions` and the jog
+  (`coord_r[nJogAxisIndex-1]`) all follow it. Before 2026-12-05 it held the recipe column order,
+  so status, jog and the 5 axis in-position check used the wrong axis. Jog one axis once and
+  watch which moves. The recipe column is `Cnc.RecipeColumn` (X2 1, Z2 2, X1 3, Z1 4, Y1 5, A 6,
+  R 7), still taken from `NinePointCalibration_StationN` and unconfirmed (see CNC positions below).
+- **CNC Move program file.** The CNC tab's Move gives the CNC an absolute path,
+  `C:\TEAL\Data\Cnc\HmiMove_Ch{channel}.nc` (`Cnc.MoveProgramFile`). The channel's only program
+  path is `pfad[0].prg[0]` "sub". If the CNC does not start the file, Move says so (with the
+  program the PLC reports running): put the file where the CNC reads programs instead.
+- **G-code axis names.** The channel names its axes X, Y, Z, B, C, X2, Z2 (`Cnc.GCodeAxis`); a Move
+  block is `G90 G01 Y=12.5 F1000` (`Cnc.MoveAxisWord` = `{axis}={value}`; "=" is needed after X2 / Z2, not confirmed that the CNC takes it after a single letter - no NC program of this machine was available to check). B, C, X2 and Z2 are not
+  default feed axes (`default_feed_axis 0`): check the feed of a Move of one of them alone. The
+  5 axis calibration's `FiveAxisSettings.json` still names X1, Y1, Z1, B1, C1 in its blocks.
 - **I/O order.** A point's `Id` in `Data\Config.csv` is taken as its place in
   `GVL_Inputs.Inputs` / `GVL_Outputs.Outputs` (`E_Input` / `E_Outputs` order), counted
   from the card's `IOFirstIndex`. Config.csv
@@ -263,8 +282,54 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
   `Gantry.json` still describe the earlier pressing/inspection machine. The PLC
   has five PTP servos (loading X/Z, unloading X/Z, weighing) in gantries 1-3, three
   steppers, one vacuum, one scanner, two CCDs and no robot.
+- **I/O stepper enable.** FB_StepperSD takes the HMI's jog, stop and reset only while
+  `stepperdata[n].hmicmd.benable` has latched its HMI enable (`hmicmd.bdisable` drops it).
+  The Stepper tab's Enable switch writes them, named in the symbol map's `Devices.IoStepper`
+  relative to the stepper's block, because the library has no enable command yet. The
+  latch holds in every mode (the mode check is commented out), so a stepper left enabled
+  from the HMI keeps `status.benable` TRUE in auto and a `FUN_AuxStepperDisable` then waits
+  forever: the HMI disables what it enabled when it closes. PLC TODO: `FB_StepperMapping`
+  sets the default velocities only `IF check`, which nothing sets, so `par.fMvelocity` is 0
+  after a start (the first scan, with `bBlockEnable` still FALSE, zeroes it).
 - **Struct sizes.** `ST_SeqLog`, `ST_NinePointStatus` and `ST_NinePointPoints` are laid
   out by hand to match the PLC; a mismatch is reported when the symbol is subscribed.
+
+## 4b. CNC channel interface (Setting > CNC)
+
+`GVL_Channel_Interface.CNCData.CNC_Ch[1..2]` (`ST_ChannelData`), symbol map `Cnc`: `Channel` is the
+channel's path, `Members` every `UiToPlc` member (and the `PlcToUi` members the CNC axis adapters
+read), `Status` = `PlcToUi`, `AxisCommand` the members of `ST_PLCOpenAxisCmd`. `{channel}`, `{axis}`
+and `{index}` are filled in; `Cnc.Channels` gives each HMI channel (= station) its PLC channel and recipe
+table. `PlcSymbolCheck` looks every member up for every channel.
+
+- **Status**: one ADS notification of the whole `PlcToUi` per channel (C# mirror `ST_PLC_To_UI`,
+  1488 bytes: nine flags, `MCodeOn[31..99]`, feeds, stop condition, the running program,
+  `stAxisCmdStatus[1..7]` of 72 bytes, `stVEVar[1..100]`), followed only while the tab (or a Move,
+  a 5 axis move, or a jog start) needs it.
+- **Commands** (every `UiToPlc` member: the four mode requests, reset, cycle start / stop, feed
+  override, program path, jog, M-code acks, VE variables, the axis commands; `sMDIProgram` is mapped but nothing writes it now) are written
+  member by member. Every request bit - mode requests, cycle start / stop, reset, M-code acks, reference
+  set / clear - is a 200 ms pulse: `FB_WriteCNCData` acts on rising edges. A mode request waits for its
+  `b...ModeActive`. Single block, optional stop, feed hold and resume are status only: `UiToPlc` has no
+  command for them.
+- **Jog** (Control view, and the Jog & Teach keys): jog mode, `nJogMode` (1 rapid, 2 user speed in
+  mm/min, 3 inching of `nJogInchingValue` x 0.001 mm), the axis, then - once Ready and in jog mode - the
+  key held TRUE. Release: both keys FALSE, `bCycleStop` pulse, `bReset` pulse (row 25). The whole start
+  runs under a per-channel lock and a stop counter: a release during the start means the key is never set.
+- **Single-axis moves** (Axes view): `stAxisCmd[axis].stAbsCmd` / `stRelCmd` - `bExecute` FALSE, wait for
+  done / aborted / error to clear, the parameters, `bExecute` TRUE, wait for `stAxisCmdStatus[axis]`'s
+  done / aborted / error (60 s), `bExecute` FALSE. Reference set / clear need MDI mode.
+- **Axes enable** is `CNCData.bEnable`, one BOOL for every CNC axis of both channels.
+- **Move** (Control view, Motion Control; also every move of the 5 axis calibration, all five axes in one block): the selected axis to a typed target at a typed feed, run by
+  the CNC in Auto mode. Refused unless the PLC reports the machine in MANUAL, the axes are enabled, no
+  program runs, the channel is not in error, no jog key is held and `nFeedOverride` is above 0. The HMI
+  writes `G90 G01 {axis}={target} F{feed}` and `M30` to `Cnc.MoveProgramFile`, clears and sets
+  `sProgramPath` to it, pulses `bAutoMode` and waits for `bAutoModeEnabled` and `bReadyState`, pulses
+  `bCycleStart`, and waits for `bCycleRunning` TRUE then FALSE (a move too short to be seen running counts
+  when the axis is already at the target) and the axis's PCS position within 0.05 of the target. An
+  error, the timeout (twice the move's time at the feed and override, plus 15 s) or leaving the tab or
+  channel pulses `bCycleStop`. Stop pulses `bCycleStop`; Clear Error pulses `bReset`. The channel is left
+  in Auto mode; a jog selects jog mode again itself.
 
 ## 5a. Third-party devices (Manual > Dispenser, Weighing, Vibration)
 

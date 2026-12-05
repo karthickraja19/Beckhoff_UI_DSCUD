@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -12,34 +12,30 @@ using Teal.Library.Log;
 namespace Nova.Wpf.App.Services.Twincat
 {
     /// <summary>
-    /// One axis of a CNC channel, behind <see cref="IAxis"/> so the Recipe page's CNC tab can
+    /// One axis of a CNC channel, behind <see cref="IAxis"/> so the Setting page's CNC tab can
     /// jog it and teach from its position. Everything goes through the PLC's CNC channel
     /// interface (ST_ChannelData); every variable name comes from the symbol map, section Cnc.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Jog: the channel is put in jog (manual) mode with a rising edge on its jog-mode
-    /// request, the axis index, jog type "user speed" and the speed are written, and the
-    /// plus or minus key is held TRUE until <see cref="JogStopAsync"/> clears it. The PLC
-    /// moves the axis only while the key is TRUE, so a lost HMI stops the move the moment
-    /// the PLC's own watchdog or the operator clears it - the HMI never commands a distance.
+    /// Jog goes through <see cref="ICncChannelService"/>: jog mode, the axis index, jog type
+    /// "user speed" and the speed, then the plus or minus key. The PLC latches the key on its
+    /// rising edge and does not clear it when the key is let go (FB_WriteCNCData), so
+    /// <see cref="JogStopAsync"/> releases the key and then pulses Cycle Stop and Reset. A lost
+    /// HMI therefore does not stop a jog: only the E-stop or the soft limit does.
     /// </para>
     /// <para>
-    /// Positioning and homing are not offered: the channel interface has no single-axis
-    /// home, and a positioning move belongs to the CNC program. <see cref="SupportsPositioning"/>
-    /// is false and those calls return false.
+    /// Positioning and homing are not offered here (<see cref="SupportsPositioning"/> is false):
+    /// the single-axis moves and the reference commands are on the Setting page's CNC tab.
     /// </para>
     /// </remarks>
     public sealed class TwincatCncAxisAdapter : IAxis, ITwincatStatusSource, ILiveStatus
     {
-        /// <summary>The channel's jog type for "user defined speed" (ST_UI_To_PLC.nJogMode).</summary>
-        private const ushort JogTypeUserSpeed = 2;
-
-        private static readonly TimeSpan JogModeTimeout = TimeSpan.FromSeconds(2);
-
         private readonly TwincatPlcConnection _plc;
         private readonly PlcSubscriptions _subscriptions;
         private readonly CncSymbols _cnc;
+        private readonly ICncChannelService _channels;
+        private readonly int _hmiChannel;
         private readonly int _plcChannel;
         private readonly int _axisIndex;
         private readonly string _position;
@@ -50,12 +46,14 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly List<KeyValuePair<string, Type>> _watched = new List<KeyValuePair<string, Type>>();
 
         public TwincatCncAxisAdapter(
-            TwincatPlcConnection plc, PlcSubscriptions subscriptions, CncSymbols cnc,
+            TwincatPlcConnection plc, PlcSubscriptions subscriptions, CncSymbols cnc, ICncChannelService channels,
             int hmiChannel, int plcChannel, string axisName, int axisIndex)
         {
             _plc = plc ?? throw new ArgumentNullException(nameof(plc));
             _subscriptions = subscriptions ?? throw new ArgumentNullException(nameof(subscriptions));
             _cnc = cnc ?? throw new ArgumentNullException(nameof(cnc));
+            _channels = channels ?? throw new ArgumentNullException(nameof(channels));
+            _hmiChannel = hmiChannel;
             _plcChannel = plcChannel;
             _axisIndex = axisIndex;
             ComponentId = IdOf(hmiChannel, axisName);
@@ -116,35 +114,18 @@ namespace Nova.Wpf.App.Services.Twincat
         /// <summary>The CNC axes are enabled together: one BOOL for every channel.</summary>
         public Task<bool> EnableAsync()
         {
-            return WriteEnable(true);
+            return Run("Enable", () => _channels.SetAxesEnabledAsync(true).GetAwaiter().GetResult());
         }
 
         public Task<bool> DisableAsync()
         {
-            return WriteEnable(false);
-        }
-
-        private Task<bool> WriteEnable(bool on)
-        {
-            string symbol = PlcSymbolMap.Of(_cnc.AxisEnable);
-            return Run("Enable", () =>
-            {
-                Require(symbol, "Cnc.AxisEnable");
-                _plc.WriteSymbol(symbol, on);
-            });
+            return Run("Disable", () => _channels.SetAxesEnabledAsync(false).GetAwaiter().GetResult());
         }
 
         /// <summary>The channel's reset, pulsed: the PLC acts on the rising edge.</summary>
         public Task ResetAsync()
         {
-            string symbol = Channel(_cnc.Members.Reset);
-            return Run("Reset", () =>
-            {
-                Require(symbol, "Cnc.Members.Reset");
-                _plc.WriteSymbol(symbol, true);
-                Thread.Sleep(200);
-                _plc.WriteSymbol(symbol, false);
-            });
+            return Run("Reset", () => _channels.ResetAsync(_hmiChannel).GetAwaiter().GetResult());
         }
 
         public Task StopAsync()
@@ -170,83 +151,30 @@ namespace Nova.Wpf.App.Services.Twincat
         private Task<bool> NotOffered(string what)
         {
             Logger.WriteLog(LogType.Error, "CNC", ComponentId,
-                what + " is not offered for a CNC axis: the channel interface only jogs.", string.Empty);
+                what + " is not offered for a CNC axis here: use Setting > CNC.", string.Empty);
             return Task.FromResult(false);
         }
 
         /// <param name="speed">mm/s (deg/s for a rotary axis); the PLC takes mm/min.</param>
         public Task JogStartAsync(bool forward, double speed)
         {
-            string jogMode = Channel(_cnc.Members.JogModeRequest);
-            string jogActive = Channel(_cnc.Members.JogModeActive);
-            string jogType = Channel(_cnc.Members.JogType);
-            string jogAxis = Channel(_cnc.Members.JogAxisIndex);
-            string jogSpeed = Channel(_cnc.Members.JogSpeed);
-            string plus = Channel(_cnc.Members.JogPlus);
-            string minus = Channel(_cnc.Members.JogMinus);
-            string running = Channel(_cnc.Members.CycleRunning);
+            if (_axisIndex < 1)
+                return Task.FromException(new InvalidOperationException(ComponentId + " has no axis number (Cnc.AxisIndex in " + PlcSymbolMap.FileName + ")"));
 
-            return RunOrThrow(() =>
+            return _channels.JogStartAsync(_hmiChannel, new CncJogRequest
             {
-                Require(jogMode, "Cnc.Members.JogModeRequest");
-                Require(jogAxis, "Cnc.Members.JogAxisIndex");
-                Require(plus, "Cnc.Members.JogPlus");
-                Require(minus, "Cnc.Members.JogMinus");
-                if (_axisIndex < 1)
-                    throw new InvalidOperationException(ComponentId + " has no axis number (Cnc.AxisIndex in " + PlcSymbolMap.FileName + ")");
-
-                // A running CNC program owns the axes.
-                if (running.Length > 0 && Convert.ToBoolean(_plc.ReadSymbol(running)))
-                    throw new InvalidOperationException("a CNC program is running in channel " + _plcChannel);
-
-                // Jog mode is selected on a rising edge; wait for the channel to say it is in it.
-                if (jogActive.Length == 0 || !Convert.ToBoolean(_plc.ReadSymbol(jogActive)))
-                {
-                    _plc.WriteSymbol(jogMode, false);
-                    _plc.WriteSymbol(jogMode, true);
-
-                    if (jogActive.Length > 0)
-                    {
-                        DateTime deadline = DateTime.UtcNow + JogModeTimeout;
-                        while (!Convert.ToBoolean(_plc.ReadSymbol(jogActive)))
-                        {
-                            if (DateTime.UtcNow > deadline)
-                                throw new TimeoutException("channel " + _plcChannel + " did not go to jog mode");
-
-                            Thread.Sleep(20);
-                        }
-                    }
-                }
-
-                _plc.WriteSymbol(plus, false);
-                _plc.WriteSymbol(minus, false);
-                _plc.WriteSymbol(jogAxis, (ushort)_axisIndex);
-                if (jogType.Length > 0)
-                    _plc.WriteSymbol(jogType, JogTypeUserSpeed);
-                if (jogSpeed.Length > 0)
-                    _plc.WriteSymbol(jogSpeed, (ushort)Math.Max(1, Math.Min(ushort.MaxValue, Math.Round(speed * 60d))));
-
-                _plc.WriteSymbol(forward ? plus : minus, true);
+                AxisIndex = _axisIndex,
+                Forward = forward,
+                Type = CncJogType.UserSpeed,
+                SpeedMmPerMin = Math.Max(1d, speed * 60d),
             });
         }
 
+        /// <summary>Keys off, then Cycle Stop and Reset: the PLC clears its latched jog key only on a reset.</summary>
         public Task JogStopAsync()
         {
-            string plus = Channel(_cnc.Members.JogPlus);
-            string minus = Channel(_cnc.Members.JogMinus);
-            return Run("Jog stop", () =>
-            {
-                if (plus.Length > 0)
-                    _plc.WriteSymbol(plus, false);
-                if (minus.Length > 0)
-                    _plc.WriteSymbol(minus, false);
-            });
-        }
-
-        private static void Require(string symbol, string mapEntry)
-        {
-            if (symbol.Length == 0)
-                throw new InvalidOperationException(mapEntry + " is blank in Data\\" + PlcSymbolMap.FileName);
+            // Not swallowed: a jog that could not be released must be said on screen.
+            return _channels.JogStopAsync(_hmiChannel);
         }
 
         /// <summary>A write whose failure is logged and reported as false.</summary>
@@ -269,32 +197,12 @@ namespace Nova.Wpf.App.Services.Twincat
                 }
             });
         }
-
-        /// <summary>A write whose failure the caller is told: a jog that did not start must be said.</summary>
-        private Task RunOrThrow(Action write)
-        {
-            return Task.Run(() =>
-            {
-                if (!_plc.IsConnected)
-                    throw new InvalidOperationException("the PLC at " + _plc.Address + " is not reachable or not in Run");
-
-                try
-                {
-                    write();
-                }
-                catch (Exception ex)
-                {
-                    Logger.WriteLog(LogType.Error, "CNC", ComponentId, "Jog could not be started: " + ex.Message, ex.ToString());
-                    throw;
-                }
-            });
-        }
     }
 
     /// <summary>The CNC axes the symbol map describes: every axis of every mapped channel.</summary>
     public sealed class TwincatCncAxisProvider : ICncAxisProvider
     {
-        public TwincatCncAxisProvider(TwincatPlcConnection plc, PlcSubscriptions subscriptions, CncSymbols cnc, IEnumerable<string> axisNames)
+        public TwincatCncAxisProvider(TwincatPlcConnection plc, PlcSubscriptions subscriptions, CncSymbols cnc, ICncChannelService channels, IEnumerable<string> axisNames)
         {
             var axes = new List<IAxis>();
             if (cnc != null && cnc.IsMapped)
@@ -309,7 +217,7 @@ namespace Nova.Wpf.App.Services.Twincat
                     {
                         int index;
                         if (cnc.AxisIndex != null && cnc.AxisIndex.TryGetValue(name, out index) && index >= 1 && index <= cnc.AxesPerChannel)
-                            axes.Add(new TwincatCncAxisAdapter(plc, subscriptions, cnc, hmiChannel, channel.Value.PlcChannel, name, index));
+                            axes.Add(new TwincatCncAxisAdapter(plc, subscriptions, cnc, channels, hmiChannel, channel.Value.PlcChannel, name, index));
                     }
                 }
             }

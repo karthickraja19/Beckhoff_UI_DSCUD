@@ -12,8 +12,9 @@ using Nova.ViewModels.Common;
 namespace Nova.ViewModels.Pages.Manual
 {
     /// <summary>
-    /// ViewModel backing the "Stepper" tab of the Manual screen. Mirrors the V3
-    /// conveyor-stepper behaviour (motor select + Forward/Reverse/Stop): commands
+    /// ViewModel backing the "Stepper" tab of the Manual screen: motor select, an Enable
+    /// switch (the PLC's HMI enable, without which it takes no jog), Forward/Reverse/Stop, and
+    /// the stepper's status (drive ready, enabled, running, direction, alarm): commands
     /// delegate to the selected <see cref="IStepper"/> via
     /// <see cref="IStepperService"/>, and live read-back arrives through
     /// <see cref="IAxisMonitorService"/> events (steppers share the axis snapshot) - for
@@ -50,16 +51,34 @@ namespace Nova.ViewModels.Pages.Manual
         [ObservableProperty]
         private double _actualSpeed;
 
-        // Short, human-readable rollup of the device state ("Ready" / "Alarm" / "Running").
+        // Short, human-readable rollup of the device state ("Alarm" / "Running" / "Enabled" / "Disabled").
         [ObservableProperty]
-        private string _statusText = "Ready";
+        private string _statusText = UnknownState;
+
+        private const string UnknownState = "-";
+
+        // ---- Enable switch ------------------------------------------------
+        // The PLC's HMI enable (FB_StepperSD takes jog, stop and reset only while it is on).
+        // Shows what the PLC reports; a click commands it, then the switch is put back to what
+        // the PLC reports, as the Axis tab's Enable does.
+        [ObservableProperty]
+        private bool _isEnabled;
+
+        /// <summary>True while the switch is set from read-back, so it does not send a command.</summary>
+        private bool _syncingFromHardware;
+
+        private const int EnableConfirmMs = 1000;
 
         // ---- Device status (data-driven indicator list) -------------------
         public ObservableCollection<AxisStatusItem> DeviceStatus { get; }
 
-        // An I/O stepper reports two things: whether it is running and whether it is in error.
-        private readonly AxisStatusItem _alarmStatus;
+        // What the PLC reports for an I/O stepper (stepperdata[n].status).
+        private readonly AxisStatusItem _readyStatus;
+        private readonly AxisStatusItem _enableStatus;
         private readonly AxisStatusItem _runningStatus;
+        private readonly AxisStatusItem _forwardStatus;
+        private readonly AxisStatusItem _reverseStatus;
+        private readonly AxisStatusItem _alarmStatus;
 
         public StepperControlViewModel(IStepperService stepperService, IAxisMonitorService monitor,
             IDialogService dialog = null)
@@ -82,13 +101,21 @@ namespace Nova.ViewModels.Pages.Manual
 
             _selectedMotor = Motors.Count > 0 ? Motors[0] : null;
 
-            _alarmStatus = new AxisStatusItem("In Alarm", isAlarm: true);
+            _readyStatus = new AxisStatusItem("Drive Ready");
+            _enableStatus = new AxisStatusItem("Enabled");
             _runningStatus = new AxisStatusItem("Running");
+            _forwardStatus = new AxisStatusItem("Forward");
+            _reverseStatus = new AxisStatusItem("Reverse");
+            _alarmStatus = new AxisStatusItem("In Alarm", isAlarm: true);
 
             DeviceStatus = new ObservableCollection<AxisStatusItem>
             {
-                _alarmStatus,
+                _readyStatus,
+                _enableStatus,
                 _runningStatus,
+                _forwardStatus,
+                _reverseStatus,
+                _alarmStatus,
             };
 
             if (_monitor != null)
@@ -106,26 +133,77 @@ namespace Nova.ViewModels.Pages.Manual
         // MasterStepperAdapter had nothing to report; the adapter now latches the
         // commanded direction and speed and reports them, so there is one source of
         // truth here whichever kind of stepper is selected.
-        private void OnStatusUpdated(object sender, AxisStatusSnapshot s)
+        private void OnStatusUpdated(object sender, AxisStatusSnapshot s) => ShowStatus(s);
+
+        private void ShowStatus(AxisStatusSnapshot s)
         {
-            if (s.ComponentId != SelectedMotor)
+            if (s == null || s.ComponentId != SelectedMotor)
                 return;
 
             ActualSpeed = s.ActualSpeed;
-            _alarmStatus.IsActive = s.IsInError;
-            _runningStatus.IsActive = s.IsMoving;
 
-            StatusText = s.IsInError ? "Alarm" : (s.IsMoving ? "Running" : "Ready");
+            _syncingFromHardware = true;
+            IsEnabled = s.IsEnabled;
+            _syncingFromHardware = false;
+
+            _readyStatus.IsActive = s.IsDriveReady;
+            _enableStatus.IsActive = s.IsEnabled;
+            _runningStatus.IsActive = s.IsMoving;
+            _forwardStatus.IsActive = s.DirectionForward;
+            _reverseStatus.IsActive = s.DirectionReverse;
+            _alarmStatus.IsActive = s.IsInError;
+
+            StatusText = s.IsInError ? "Alarm"
+                : s.IsMoving ? "Running"
+                : s.IsEnabled ? "Enabled"
+                : "Disabled";
         }
 
         /// <summary>Blanks the readouts on a motor change so the previous motor's state
-        /// is not shown against the new one for the poll or two before it reports.</summary>
+        /// is not shown against the new one before it reports. Never commands anything.</summary>
         private void ClearMotionIndicators()
         {
-            _alarmStatus.IsActive = false;
-            _runningStatus.IsActive = false;
+            foreach (var item in DeviceStatus)
+                item.IsActive = false;
+
+            _syncingFromHardware = true;
+            IsEnabled = false;
+            _syncingFromHardware = false;
+
             ActualSpeed = 0;
-            StatusText = "Ready";
+            StatusText = UnknownState;
+        }
+
+        /// <summary>Enable switch: commands the stepper unless the change came from read-back.</summary>
+        partial void OnIsEnabledChanged(bool value)
+        {
+            if (_syncingFromHardware)
+                return;
+
+            var stepper = CurrentStepper;
+            if (stepper == null)
+                return;
+
+            _ = CommandEnableAsync(stepper, value);
+        }
+
+        /// <summary>
+        /// Sends Enable or Disable, then puts the switch and the lamps back to what the PLC
+        /// reports: it only pushes a status that changed, so a command that could not be sent
+        /// would otherwise leave the switch showing what was clicked.
+        /// </summary>
+        private async Task CommandEnableAsync(IStepper stepper, bool enable)
+        {
+            bool sent = await (enable ? stepper.EnableAsync() : stepper.DisableAsync());
+            if (sent)
+                await Task.Delay(EnableConfirmMs);
+            else
+                _dialog?.ShowError(enable
+                        ? "The stepper was not enabled: the PLC is not connected, or the symbol map has no enable for it."
+                        : "The stepper was not disabled: the PLC is not connected, or the symbol map has no disable for it.",
+                    "Manual Screen");
+
+            ShowStatus(stepper.ReadStatus());
         }
 
         partial void OnSelectedMotorChanged(string value)
@@ -212,8 +290,8 @@ namespace Nova.ViewModels.Pages.Manual
         {
             var stepper = CurrentStepper;
             if (stepper == null) return;
+            if (!CheckEnabled(stepper)) return;
             if (!TryReadSpeed(stepper, out double speed)) return;
-            await stepper.EnableAsync();
             ReportIfNotStarted(await stepper.ForwardAsync(speed), speed);
         }
 
@@ -222,9 +300,22 @@ namespace Nova.ViewModels.Pages.Manual
         {
             var stepper = CurrentStepper;
             if (stepper == null) return;
+            if (!CheckEnabled(stepper)) return;
             if (!TryReadSpeed(stepper, out double speed)) return;
-            await stepper.EnableAsync();
             ReportIfNotStarted(await stepper.ReverseAsync(speed), speed);
+        }
+
+        /// <summary>
+        /// The PLC ignores a jog while the stepper is disabled but keeps the key, and starts the
+        /// stepper the moment it is enabled - so nothing is written until the PLC reports it enabled.
+        /// </summary>
+        private bool CheckEnabled(IStepper stepper)
+        {
+            if (stepper.ReadStatus().IsEnabled)
+                return true;
+
+            _dialog?.ShowError("Enable the stepper first (the Enable switch).", "Manual Screen");
+            return false;
         }
 
         private void ReportIfNotStarted(bool started, double speed)
@@ -244,7 +335,8 @@ namespace Nova.ViewModels.Pages.Manual
             var stepper = CurrentStepper;
             if (stepper == null) return;
             await stepper.StopAsync();
-            ClearMotionIndicators();
+            // The lamps follow the PLC; blanking them here would hide the Enabled lamp until
+            // something else in the status changes.
         }
 
         /// <summary>
