@@ -132,6 +132,22 @@ namespace Nova.ViewModels.Pages.Audio
         }
     }
 
+    /// <summary>One chip of the CNC tab's Device Status card: grey off, green on, red on for an alarm.</summary>
+    public sealed partial class CncStatusChip : ObservableObject
+    {
+        public CncStatusChip(string label, bool isAlarm = false)
+        {
+            Label = label;
+            IsAlarm = isAlarm;
+        }
+
+        public string Label { get; }
+
+        public bool IsAlarm { get; }
+
+        [ObservableProperty] private bool _isActive;
+    }
+
     /// <summary>One M-code of the selected channel: on (the CNC waits for its acknowledge) or not.</summary>
     public sealed partial class CncMCodeRow : ObservableObject
     {

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 
 namespace Master.Sequences.FiveAxis
@@ -61,21 +61,12 @@ namespace Master.Sequences.FiveAxis
 
         public double? C0 { get; set; }
 
-        // ---- Motion
-        /// <summary>"MDI" (default): each pose is one G-code block in the CNC channel's MDI mode. "Auto": the block is written to <see cref="AutoProgramFile"/> and the channel runs that program in Auto mode.</summary>
-        public string CncMode { get; set; } = "MDI";
+        // ---- Motion: every pose is the Setting > CNC tab's Move (ICncChannelService.MoveInAutoAsync):
+        // one G90 G01 block to all five axes, run by the station's CNC channel in Auto mode, with the
+        // machine in Manual. The G-code axis names and the program file are the symbol map's (Cnc).
 
-        /// <summary>Auto mode only: the full path of the .nc program the CNC channel runs (the HMI rewrites it before every move). Must be a path the HMI can write and the CNC can read.</summary>
-        public string AutoProgramFile { get; set; } = string.Empty;
-
-        /// <summary>Path feed of the G-code moves, mm/min.</summary>
+        /// <summary>Path feed of the moves, mm/min.</summary>
         public double FeedMmPerMin { get; set; } = 1000;
-
-        /// <summary>
-        /// The channel's feed override written before every move, 1 to 100 %. The PLC passes
-        /// nFeedOverride to the channel every scan and nothing else sets it: at 0 the channel does not move.
-        /// </summary>
-        public int FeedOverridePercent { get; set; } = 100;
 
         /// <summary>Wait after a move before the camera is triggered, ms.</summary>
         public int SettleMs { get; set; } = 500;
@@ -83,11 +74,11 @@ namespace Master.Sequences.FiveAxis
         /// <summary>One move may take this long, ms.</summary>
         public int MoveTimeoutMs { get; set; } = 60000;
 
-        /// <summary>After a move every axis must be within this of its target (mm, deg). 0 = not checked.</summary>
+        /// <summary>After a move every axis must be within this of its target (mm, deg, program coordinates). 0 = the CNC tab's 0.05.</summary>
         public double InPositionTolerance { get; set; } = 0.05;
 
-        // ---- Axes. The SOP's X / Y / Z / A / C, as the HMI names the channel's axes (Data\CncRecipe.json:
-        // X1, Y1, Z1, A, R) and as the CNC program names them in the G-code block (X1, Y1, Z1, B1, C1).
+        // ---- Axes. The SOP's X / Y / Z / A / C as the HMI names the channel's axes (Data\CncRecipe.json:
+        // X1, Y1, Z1, A, R); their numbers are the symbol map's Cnc.AxisIndex.
         public string AxisX { get; set; } = "X1";
 
         public string AxisY { get; set; } = "Y1";
@@ -97,16 +88,6 @@ namespace Master.Sequences.FiveAxis
         public string AxisA { get; set; } = "A";
 
         public string AxisC { get; set; } = "R";
-
-        public string GCodeX { get; set; } = "X1";
-
-        public string GCodeY { get; set; } = "Y1";
-
-        public string GCodeZ { get; set; } = "Z1";
-
-        public string GCodeA { get; set; } = "B1";
-
-        public string GCodeC { get; set; } = "C1";
 
         /// <summary>Why the calibration cannot start, or an empty string when the settings are complete.</summary>
         public string Problem()
@@ -119,19 +100,9 @@ namespace Master.Sequences.FiveAxis
                 return "VisionIp / VisionPort are not set.";
             if (FeedMmPerMin <= 0)
                 return "FeedMmPerMin must be more than 0.";
-            if (FeedOverridePercent < 1 || FeedOverridePercent > 100)
-                return "FeedOverridePercent must be 1 to 100 (the CNC channel does not move at 0 %).";
-            if (IsAuto && string.IsNullOrWhiteSpace(AutoProgramFile))
-                return "CncMode is Auto but AutoProgramFile (the .nc file the CNC runs) is not set.";
             return string.Empty;
         }
-
-        public bool IsAuto
-        {
-            get { return string.Equals(CncMode, "Auto", StringComparison.OrdinalIgnoreCase); }
-        }
     }
-
     /// <summary>The vision system's answer to one C5A command.</summary>
     public sealed class VisionCapture
     {

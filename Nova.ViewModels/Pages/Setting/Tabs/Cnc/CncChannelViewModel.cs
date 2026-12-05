@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -7,15 +7,17 @@ using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Nova.Abstractions.Machine.Enums;
+using Nova.Abstractions.Machine.Interfaces;
 using Nova.Abstractions.Services;
 
 namespace Nova.ViewModels.Pages.Audio
 {
     /// <summary>
     /// The Setting page's CNC tab, channel part, for the selected channel: the mode drop-down,
-    /// the axes enable switch, feed override, program path, jog with its type, M-code
-    /// acknowledges, VE variables, single-axis moves and the reference commands; of the
-    /// channel's status the screen shows Ready and Error (and the axes' own status).
+    /// the axes enable switch, the selected axis's Move (Auto mode, machine in Manual), Stop and
+    /// Clear Error, feed override, program path, jog with its type, M-code acknowledges, VE
+    /// variables, single-axis PLCopen moves and the reference commands, and the Device Status chips.
     /// </summary>
     /// <remarks>
     /// The drop-down always shows the mode the PLC reports; choosing another asks the PLC for it.
@@ -26,18 +28,45 @@ namespace Nova.ViewModels.Pages.Audio
         private static readonly TimeSpan ModeTimeout = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan MoveTimeout = TimeSpan.FromSeconds(60);
 
+        /// <summary>A Move is given at least this long, plus twice the time it should take at its feed.</summary>
+        private static readonly TimeSpan AutoMoveMinTimeout = TimeSpan.FromSeconds(15);
+        private static readonly TimeSpan AutoMoveMaxTimeout = TimeSpan.FromMinutes(10);
+
         private readonly ICncChannelService _service;
         private readonly IDialogService _dialog;
+        private readonly IMachineOrchestrator _orchestrator;
         private readonly SynchronizationContext _ui = SynchronizationContext.Current;
         private IDisposable _following;
         private int _updateQueued;
         private bool _showingPlcMode;
         private bool _jogging;
+        private CancellationTokenSource _moveCancel;
 
-        public CncChannelViewModel(ICncChannelService service, IDialogService dialog)
+        public CncChannelViewModel(ICncChannelService service, IDialogService dialog, IMachineOrchestrator orchestrator = null)
         {
             _service = service;
             _dialog = dialog;
+            _orchestrator = orchestrator;
+
+            ChipMachineManual = new CncStatusChip("Machine manual");
+            ChipReady = new CncStatusChip("CNC ready");
+            ChipAutoMode = new CncStatusChip("Auto mode");
+            ChipRunning = new CncStatusChip("Program running");
+            ChipAxesEnabled = new CncStatusChip("Axes enabled");
+            ChipAxisEnabled = new CncStatusChip("Axis enabled");
+            ChipHomed = new CncStatusChip("Homed");
+            ChipMoving = new CncStatusChip("Moving");
+            ChipInPosition = new CncStatusChip("In position");
+            ChipCncError = new CncStatusChip("CNC error", true);
+            ChipAxisError = new CncStatusChip("Axis error", true);
+            DeviceStatus = new[]
+            {
+                ChipMachineManual, ChipReady, ChipAutoMode, ChipRunning, ChipAxesEnabled,
+                ChipAxisEnabled, ChipHomed, ChipMoving, ChipInPosition, ChipCncError, ChipAxisError,
+            };
+
+            if (_orchestrator != null)
+                _orchestrator.OnMachineStatusChanged += OnMachineStatusChanged;
 
             Modes = new[]
             {
@@ -70,9 +99,11 @@ namespace Nova.ViewModels.Pages.Audio
                     MCodes.Add(new CncMCodeRow(m));
                 for (int v = _service.VeFirst; v <= _service.VeLast; v++)
                     VeVariables.Add(new CncVeRow(v));
-                _selectedJogAxis = Axes.FirstOrDefault();
+                _selectedAxis = Axes.FirstOrDefault();
                 _service.StatusChanged += OnStatusChanged;
             }
+
+            ShowMachineState();
         }
 
         public bool IsAvailable => _service != null && _service.IsAvailable;
@@ -122,6 +153,12 @@ namespace Nova.ViewModels.Pages.Audio
         {
             if (_showingPlcMode || value == null || Channel < 1)
                 return;
+            if (IsMoving)
+            {
+                _dialog?.ShowWarning("A Move is running: Stop it before changing the mode.", "CNC");
+                ShowPlcMode();
+                return;
+            }
             if (Status != null && Status.ActiveMode == value.Value)
                 return;
 
@@ -186,6 +223,7 @@ namespace Nova.ViewModels.Pages.Audio
                 return;
 
             ReleaseJog();
+            StopMoveOnLeave();
             Channel = channel;
             OnPropertyChanged(nameof(Channel));
             Status = null;
@@ -213,6 +251,7 @@ namespace Nova.ViewModels.Pages.Audio
         public void Deactivate()
         {
             ReleaseJog();
+            StopMoveOnLeave();
             _following?.Dispose();
             _following = null;
         }
@@ -271,7 +310,10 @@ namespace Nova.ViewModels.Pages.Audio
             ShowPlcMode();
 
             if (status == null)
+            {
+                ShowChips();
                 return;
+            }
 
             foreach (CncAxisRow row in Axes)
             {
@@ -290,6 +332,219 @@ namespace Nova.ViewModels.Pages.Audio
                 double value;
                 row.Value = status.VeValues.TryGetValue(row.Index, out value) ? value : 0d;
             }
+
+            ShowChips();
+        }
+
+        // ==================================================================
+        // Device status (the chips), machine state
+        // ==================================================================
+
+        public IReadOnlyList<CncStatusChip> DeviceStatus { get; }
+
+        public CncStatusChip ChipMachineManual { get; }
+        public CncStatusChip ChipReady { get; }
+        public CncStatusChip ChipAutoMode { get; }
+        public CncStatusChip ChipRunning { get; }
+        public CncStatusChip ChipAxesEnabled { get; }
+        public CncStatusChip ChipAxisEnabled { get; }
+        public CncStatusChip ChipHomed { get; }
+        public CncStatusChip ChipMoving { get; }
+        public CncStatusChip ChipInPosition { get; }
+        public CncStatusChip ChipCncError { get; }
+        public CncStatusChip ChipAxisError { get; }
+
+        /// <summary>The PLC's machine state (E_MachineState) as the orchestrator reports it.</summary>
+        [ObservableProperty]
+        private string _machineStateText = "-";
+
+        /// <summary>True while the PLC reports the machine in MANUAL: the only state a Move is sent in.</summary>
+        public bool IsMachineManual => _orchestrator != null && _orchestrator.CurrentStatus == MachineStatus.Manual;
+
+        private void OnMachineStatusChanged(MachineStatus status)
+        {
+            if (_ui == null)
+                ShowMachineState();
+            else
+                _ui.Post(_ => ShowMachineState(), null);
+        }
+
+        private void ShowMachineState()
+        {
+            MachineStateText = _orchestrator == null ? "-" : _orchestrator.CurrentStatus.ToString();
+            OnPropertyChanged(nameof(IsMachineManual));
+            ShowChips();
+        }
+
+        private void ShowChips()
+        {
+            if (DeviceStatus == null)
+                return;
+
+            CncChannelStatus s = Status;
+            CncAxisRow axis = s == null ? null : SelectedAxis;
+            ChipMachineManual.IsActive = IsMachineManual;
+            ChipReady.IsActive = s != null && s.Ready;
+            ChipAutoMode.IsActive = s != null && s.AutoModeActive;
+            ChipRunning.IsActive = s != null && s.CycleRunning;
+            ChipAxesEnabled.IsActive = AxesEnabled;
+            ChipCncError.IsActive = s != null && s.ErrorState;
+            ChipAxisEnabled.IsActive = axis != null && axis.Enabled;
+            ChipHomed.IsActive = axis != null && axis.HomingDone;
+            ChipMoving.IsActive = axis != null && axis.Moving;
+            ChipInPosition.IsActive = axis != null && axis.InPosition;
+            ChipAxisError.IsActive = axis != null && axis.Error;
+        }
+
+        partial void OnSelectedAxisChanged(CncAxisRow value)
+        {
+            ShowChips();
+        }
+
+        // ==================================================================
+        // Move (Auto mode), Stop, Clear Error
+        // ==================================================================
+
+        /// <summary>Target of the selected axis, mm (deg for A and R), program coordinates.</summary>
+        [ObservableProperty]
+        private string _movePosition = string.Empty;
+
+        /// <summary>mm/min (deg/min for A and R).</summary>
+        [ObservableProperty]
+        private string _moveFeed = "1000";
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanChangeAxis))]
+        private bool _isMoving;
+
+        /// <summary>The last Move's outcome, or why it was not sent.</summary>
+        [ObservableProperty]
+        private string _moveResult = string.Empty;
+
+        /// <summary>The axis drop-down is locked while a Move runs: one axis at a time.</summary>
+        public bool CanChangeAxis => !IsMoving;
+
+        public string MoveUnavailableReason => _service == null ? UnavailableReason : _service.MoveUnavailableReason;
+
+        /// <summary>
+        /// Moves the selected axis to the typed target: the machine must be in Manual; the CNC is
+        /// put in Auto mode (bAutoMode) and runs a one-block program the HMI writes.
+        /// </summary>
+        [RelayCommand]
+        private async Task Move()
+        {
+            if (_service == null || Channel < 1 || IsMoving)
+                return;
+
+            string refusal = MoveRefusal();
+            if (refusal != null)
+            {
+                MoveResult = refusal;
+                _dialog?.ShowWarning(refusal, "CNC");
+                return;
+            }
+
+            double target, feed;
+            if (!Parse(MovePosition, out target))
+            {
+                _dialog?.ShowError("Please enter the target position of " + SelectedAxis.Name + ".", "CNC");
+                return;
+            }
+
+            if (!Parse(MoveFeed, out feed) || feed <= 0d)
+            {
+                _dialog?.ShowError("Please enter a feed above 0 mm/min.", "CNC");
+                return;
+            }
+
+            CncAxisRow axis = SelectedAxis;
+            string what = "Move " + axis.Name + " to " + Format(target) + " at F" + Format(feed) + " on CNC channel " + Channel;
+            if (_dialog != null && !_dialog.Confirm(what + "?\n\nThe CNC is put in Auto mode and runs this one move.", "CNC"))
+                return;
+
+            // Twice the time it should take at the feed (with the override as last written), within limits.
+            double distance = Math.Abs(target - axis.ActualPositionPcs);
+            double minutes = distance / (feed * Math.Max(1, FeedOverride) / 100d);
+            TimeSpan timeout = TimeSpan.FromMinutes(Math.Min(AutoMoveMaxTimeout.TotalMinutes, minutes * 2)) + AutoMoveMinTimeout;
+
+            var cancel = new CancellationTokenSource();
+            _moveCancel = cancel;
+            IsMoving = true;
+            MoveResult = "Moving " + axis.Name + "...";
+            try
+            {
+                var move = new CncAutoMove { FeedMmPerMin = feed };
+                move.Targets[axis.Index] = target;
+                string block = await _service.MoveInAutoAsync(Channel, move, timeout, cancel.Token);
+                MoveResult = "Done: " + block;
+            }
+            catch (OperationCanceledException)
+            {
+                MoveResult = "Stopped";
+            }
+            catch (Exception ex)
+            {
+                MoveResult = "Failed: " + ex.Message;
+                _dialog?.ShowError(what + " failed: " + ex.Message, "CNC");
+            }
+            finally
+            {
+                if (ReferenceEquals(_moveCancel, cancel))
+                    _moveCancel = null;
+                cancel.Dispose();
+                IsMoving = false;
+            }
+        }
+
+        /// <summary>Why a Move may not be sent now, or null.</summary>
+        private string MoveRefusal()
+        {
+            string reason = MoveUnavailableReason;
+            if (!string.IsNullOrEmpty(reason))
+                return reason;
+            if (SelectedAxis == null)
+                return "Select the axis to move.";
+            if (!_service.CanMoveInAuto(SelectedAxis.Index))
+                return SelectedAxis.Name + " has no G-code name (Cnc.GCodeAxis in the symbol map): it cannot be moved here.";
+            if (_orchestrator == null)
+                return "The machine state is not known: a Move needs the machine in Manual.";
+            if (!IsMachineManual)
+                return "The machine is " + MachineStateText + ": a Move needs it in Manual (the PLC's MANUAL state).";
+            if (_jogging)
+                return "Let go of the jog key first.";
+            if (Status == null)
+                return "There is no status from CNC channel " + Channel + ".";
+            if (Status.ErrorState)
+                return "CNC channel " + Channel + " is in error: Clear Error first.";
+            if (Status.CycleRunning)
+                return "A program is running on CNC channel " + Channel + ".";
+            if (!AxesEnabled)
+                return "The CNC axes are not enabled: switch Axes enable on first.";
+            return null;
+        }
+
+        /// <summary>Cycle Stop: ends a running Move (or any program on the channel).</summary>
+        [RelayCommand]
+        private async Task Stop()
+        {
+            if (_service == null || Channel < 1)
+                return;
+
+            _moveCancel?.Cancel();
+            await Run("Cycle stop", () => _service.CycleStopAsync(Channel));
+        }
+
+        /// <summary>Reset: clears the channel's error (and the jog keys the PLC latched).</summary>
+        [RelayCommand]
+        private Task ClearError() => Run("Reset", () => _service.ResetAsync(Channel));
+
+        private void StopMoveOnLeave()
+        {
+            if (_moveCancel == null)
+                return;
+
+            // Leaving the tab releases manual mode: the Move must not run on without a screen.
+            _moveCancel.Cancel();
         }
 
         // ==================================================================
@@ -308,6 +563,7 @@ namespace Nova.ViewModels.Pages.Audio
 
         partial void OnAxesEnabledChanged(bool value)
         {
+            ShowChips();
             if (!_showingAxesEnabled)
                 _ = WriteAxesEnabledAsync(value);
         }
@@ -370,7 +626,7 @@ namespace Nova.ViewModels.Pages.Audio
         public bool UsesSpeed => SelectedJogType != null && SelectedJogType.Value != CncJogType.Rapid;
 
         [ObservableProperty]
-        private CncAxisRow _selectedJogAxis;
+        private CncAxisRow _selectedAxis;
 
         /// <summary>mm/min (deg/min for A and R).</summary>
         [ObservableProperty]
@@ -384,10 +640,10 @@ namespace Nova.ViewModels.Pages.Audio
         /// <summary>A jog key was pressed: jog mode, the settings, then the key (held until released).</summary>
         public async Task JogPressAsync(bool forward)
         {
-            if (Channel < 1 || _jogging)
+            if (Channel < 1 || _jogging || IsMoving)
                 return;
 
-            if (SelectedJogAxis == null)
+            if (SelectedAxis == null)
             {
                 _dialog?.ShowInfo("Select the axis to jog.", "CNC");
                 return;
@@ -405,7 +661,7 @@ namespace Nova.ViewModels.Pages.Audio
             {
                 await _service.JogStartAsync(Channel, new CncJogRequest
                 {
-                    AxisIndex = SelectedJogAxis.Index,
+                    AxisIndex = SelectedAxis.Index,
                     Forward = forward,
                     Type = SelectedJogType != null ? SelectedJogType.Value : CncJogType.UserSpeed,
                     SpeedMmPerMin = speed,
@@ -415,7 +671,7 @@ namespace Nova.ViewModels.Pages.Audio
             catch (Exception ex)
             {
                 await ReleaseJogAsync();
-                _dialog?.ShowError("Axis " + SelectedJogAxis.Name + " could not be jogged: " + ex.Message, "CNC");
+                _dialog?.ShowError("Axis " + SelectedAxis.Name + " could not be jogged: " + ex.Message, "CNC");
             }
         }
 
@@ -458,6 +714,11 @@ namespace Nova.ViewModels.Pages.Audio
         {
             if (row == null || Channel < 1 || row.IsBusy)
                 return;
+            if (IsMoving)
+            {
+                _dialog?.ShowWarning("A Move is running: Stop it first.", "CNC");
+                return;
+            }
 
             double position, velocity, acc, dec, jerk;
             if (!Parse(row.MovePosition, out position) || !Parse(row.MoveVelocity, out velocity) || velocity <= 0

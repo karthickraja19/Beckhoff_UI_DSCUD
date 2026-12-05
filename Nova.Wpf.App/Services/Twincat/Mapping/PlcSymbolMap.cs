@@ -139,6 +139,11 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             Cnc = Cnc ?? new CncSymbols();
             Cnc.Members = Cnc.Members ?? new CncMemberSymbols();
             Cnc.AxisCommand = Cnc.AxisCommand ?? new CncAxisCommandSymbols();
+            Cnc.AxisIndex = new Dictionary<string, int>(Cnc.AxisIndex ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase);
+            Cnc.RecipeColumn = new Dictionary<string, int>(Cnc.RecipeColumn ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase);
+            Cnc.GCodeAxis = new Dictionary<string, string>(Cnc.GCodeAxis ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+            if (string.IsNullOrWhiteSpace(Cnc.MoveAxisWord))
+                Cnc.MoveAxisWord = "{axis}={value}";
             Process = Process ?? new ProcessSymbols();
             Devices = Devices ?? new DeviceSymbols();
             Devices.IoStepper = Devices.IoStepper ?? new IoStepperSymbols();
@@ -641,10 +646,45 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         /// <summary>
         /// The number of each HMI axis (X1, Y1, Z1, A, R, X2, Z2) inside its channel, 1 to
-        /// <see cref="AxesPerChannel"/>: its place in the PLC's per-axis arrays and its
-        /// column in the channel's recipe table. An axis left out is not offered.
+        /// <see cref="AxesPerChannel"/>: the channel's axis order (the CNC's gruppe[0].achse[n-1]),
+        /// which is the PLC's place for it in stAxisCmdStatus[] / stAxisCmd[] and nJogAxisIndex.
+        /// An axis left out is not offered.
         /// </summary>
         public Dictionary<string, int> AxisIndex { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The column of each HMI axis in the channel's recipe table (FB_Recipe Step[position, column]),
+        /// which Load_Pos turns into VE variable (column - 1) * 10 + position for the CNC program.
+        /// Empty = <see cref="AxisIndex"/>.
+        /// </summary>
+        public Dictionary<string, int> RecipeColumn { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The name of each HMI axis in a G-code block (the channel's gruppe[0].achse[n].bezeichnung),
+        /// for the CNC tab's Move. An axis left out cannot be moved there.
+        /// </summary>
+        public Dictionary<string, string> GCodeAxis { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// One axis word of the Move block: {axis} = the G-code name, {value} = the target.
+        /// "=" because a name that ends in a digit (X2) needs it; NOT CONFIRMED on the machine that
+        /// the CNC also takes it after a single letter (Y=10) - change this if it refuses the block.
+        /// </summary>
+        public string MoveAxisWord { get; set; } = "{axis}={value}";
+
+        /// <summary>
+        /// The program file the CNC tab's Move writes and runs in Auto mode ({channel} = the PLC channel),
+        /// handed to the PLC as sProgramPath. The CNC must be able to read it. Blank = Move not available.
+        /// </summary>
+        public string MoveProgramFile { get; set; } = string.Empty;
+
+        /// <summary>The recipe column of an axis, or 0 when it has none.</summary>
+        public int RecipeColumnOf(string axis)
+        {
+            int column;
+            Dictionary<string, int> map = RecipeColumn != null && RecipeColumn.Count > 0 ? RecipeColumn : AxisIndex;
+            return map != null && map.TryGetValue(axis ?? string.Empty, out column) && column >= 1 ? column : 0;
+        }
 
         /// <summary>
         /// The speed written beside every taught CNC position. The PLC's FB_Recipe treats a
@@ -712,13 +752,13 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         public string JogInchingValue { get; set; } = string.Empty;     // UDINT, 1 = 0.001 mm
         public string Reset { get; set; } = string.Empty;               // BOOL, rising edge
 
-        // HMI to PLC: the MDI block the 5 axis calibration moves with (Master.Sequences, TwincatFiveAxisMotion)
+        // HMI to PLC: MDI mode and its block (the CNC tab's mode drop-down), cycle start / stop
         public string MdiModeRequest { get; set; } = string.Empty;      // BOOL, rising edge selects MDI mode
         public string MdiProgram { get; set; } = string.Empty;          // STRING(299): the G-code block
         public string CycleStart { get; set; } = string.Empty;          // BOOL, rising edge starts the block
         public string CycleStop { get; set; } = string.Empty;           // BOOL, rising edge
 
-        // HMI to PLC: Auto mode (FiveAxisSettings.CncMode = "Auto"): the channel runs the .nc program in ProgramPath
+        // HMI to PLC: Auto mode: the channel runs the .nc program in ProgramPath (the CNC tab's Move and the 5 axis calibration)
         public string AutoModeRequest { get; set; } = string.Empty;     // BOOL, rising edge selects Auto mode
         public string ProgramPath { get; set; } = string.Empty;         // STRING(299): the program to run
 

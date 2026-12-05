@@ -65,7 +65,7 @@ namespace Nova.ViewModels.Pages.Audio
             IRecipeService recipes = null)
         {
             _orchestrator = orchestrator;
-            Channel = new CncChannelViewModel(service, dialog);
+            Channel = new CncChannelViewModel(service, dialog, orchestrator);
             Positions = positions;
 
             // The channels the symbol map gives, named as Data\CncRecipe.json names them.

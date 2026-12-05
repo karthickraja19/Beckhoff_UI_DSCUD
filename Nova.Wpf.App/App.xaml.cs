@@ -796,7 +796,8 @@ namespace Nova.Wpf.App
                 sp.GetRequiredService<IAxisService>(),
                 sp.GetRequiredService<ICncAxisProvider>(),
                 sp.GetRequiredService<ICncChannelService>(),
-                plcMap.Cnc));
+                plcMap.Cnc,
+                sp.GetRequiredService<IMachineOrchestrator>()));
             services.AddSingleton<ICalibrationService>(sp => sp.GetRequiredService<TwincatCalibrationService>());
 
             // Calibration > Static & Dynamic: the PLC's Static_Seq / Dynamic_Seq (GVL_StaticDynamic). The

@@ -74,7 +74,7 @@ namespace Nova.Wpf.App.Services.Twincat
     /// A CNC channel's named positions (Data\CncRecipe.json) go to the same kind of table:
     /// the FB_Recipe the symbol map gives the channel (Cnc.Channels.n.RecipeGantry), which
     /// is where the station's sequence reads them from. Row = position; the column of each
-    /// axis is its number in the channel (Cnc.AxisIndex). Only rPos carries a value; rVel,
+    /// axis is Cnc.RecipeColumn (Cnc.AxisIndex when that is empty). Only rPos carries a value; rVel,
     /// rAcc and rDec are the map's TaughtVelocity, because the PLC takes speed 0 as "not
     /// taught" and the feed itself is in the CNC program. So a CNC cell reads
     /// (position, TaughtVelocity, TaughtVelocity, TaughtVelocity) - 0, 1, 1, 1 for a position
@@ -456,17 +456,17 @@ namespace Nova.Wpf.App.Services.Twincat
             if (rows.Count == 0)
                 throw new InvalidOperationException("the " + channel.Name + " CNC recipe has no positions.");
 
-            // The column of each axis is its number in the channel.
+            // The column of each axis is Cnc.RecipeColumn (the VE variables the CNC program reads).
             var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
             foreach (string axis in CncChannelRecipe.AxisNames)
             {
-                int index;
-                if (_cnc.AxisIndex != null && _cnc.AxisIndex.TryGetValue(axis, out index) && index >= 1)
+                int index = _cnc.RecipeColumnOf(axis);
+                if (index >= 1)
                     columns[axis] = index;
             }
 
             if (columns.Count == 0)
-                throw new InvalidOperationException("no CNC axis has a number (Cnc.AxisIndex in Data\\" + PlcSymbolMap.FileName + ").");
+                throw new InvalidOperationException("no CNC axis has a recipe column (Cnc.RecipeColumn in Data\\" + PlcSymbolMap.FileName + ").");
 
             int axesUsed = columns.Values.Max();
             int maxPositions;

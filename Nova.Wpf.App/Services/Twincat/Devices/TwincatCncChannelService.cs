@@ -466,7 +466,7 @@ namespace Nova.Wpf.App.Services.Twincat
                         _plc.WriteSymbol(inching, request.InchingValue);
 
                         // FB_WriteCNCData acts on the key's rising edge in a scan where the channel is in jog mode and Ready.
-                        WaitReady(channel, TimeSpan.FromSeconds(2));
+                        WaitReady(channel, CncMode.Jog, TimeSpan.FromSeconds(2), CancellationToken.None);
                         if (Released(channel, stopsAtStart))
                             return;
 
@@ -491,16 +491,18 @@ namespace Nova.Wpf.App.Services.Twincat
             return true;
         }
 
-        private void WaitReady(int channel, TimeSpan timeout)
+        /// <summary>Waits for bReadyState with <paramref name="mode"/> active.</summary>
+        private void WaitReady(int channel, CncMode mode, TimeSpan timeout, CancellationToken token)
         {
             DateTime deadline = DateTime.UtcNow + timeout;
             while (true)
             {
+                token.ThrowIfCancellationRequested();
                 CncChannelStatus status = ReadStatus(channel);
-                if (status != null && status.Ready && status.JogModeActive)
+                if (status != null && status.Ready && IsActive(status, mode))
                     return;
                 if (DateTime.UtcNow > deadline)
-                    throw new TimeoutException("CNC channel " + channel + " is not ready for a jog");
+                    throw new TimeoutException("CNC channel " + channel + " is not ready in " + ModeText(mode) + " mode");
                 Thread.Sleep(20);
             }
         }
@@ -668,6 +670,258 @@ namespace Nova.Wpf.App.Services.Twincat
                 string member = set ? _cnc.Members.AxisSetReference : _cnc.Members.AxisClearReference;
                 Pulse(Path(channel, member, set ? "Cnc.Members.AxisSetReference" : "Cnc.Members.AxisClearReference", axisIndex));
             });
+        }
+
+        // ==================================================================
+        // Move in Auto mode (the CNC tab's Move)
+        // ==================================================================
+
+        public string MoveUnavailableReason
+        {
+            get
+            {
+                string reason = UnavailableReason;
+                if (reason.Length > 0)
+                    return reason;
+                if (!PlcSymbolMap.Has(_cnc.MoveProgramFile))
+                    return "Cnc.MoveProgramFile is blank in Data\\" + PlcSymbolMap.FileName + ": there is no program file to run a Move from.";
+                if (!PlcSymbolMap.Has(_cnc.Members.ProgramPath))
+                    return "Cnc.Members.ProgramPath is blank in Data\\" + PlcSymbolMap.FileName + ".";
+                if (!PlcSymbolMap.Has(_cnc.Members.AutoModeRequest))
+                    return "Cnc.Members.AutoModeRequest is blank in Data\\" + PlcSymbolMap.FileName + ".";
+                if (!PlcSymbolMap.Has(_cnc.Members.CycleStart) || !PlcSymbolMap.Has(_cnc.Members.CycleStop))
+                    return "Cnc.Members.CycleStart / CycleStop is blank in Data\\" + PlcSymbolMap.FileName + ".";
+                if (_cnc.GCodeAxis == null || _cnc.GCodeAxis.Count == 0)
+                    return "Cnc.GCodeAxis is empty in Data\\" + PlcSymbolMap.FileName + ": no axis has a G-code name.";
+                return string.Empty;
+            }
+        }
+
+        public bool CanMoveInAuto(int axisIndex)
+        {
+            return GCodeName(axisIndex).Length > 0;
+        }
+
+        /// <summary>The axis's name in a G-code block, or empty when it has none.</summary>
+        private string GCodeName(int axisIndex)
+        {
+            string hmiName = AxisNames.Where(a => a.Key == axisIndex).Select(a => a.Value).FirstOrDefault();
+            string name;
+            return hmiName != null && _cnc.GCodeAxis != null && _cnc.GCodeAxis.TryGetValue(hmiName, out name) && PlcSymbolMap.Has(name)
+                ? name.Trim()
+                : string.Empty;
+        }
+
+        private string MoveBlock(CncAutoMove move)
+        {
+            var words = new List<string> { "G90", "G01" };
+            foreach (KeyValuePair<int, double> target in move.Targets.OrderBy(t => t.Key))
+            {
+                string name = GCodeName(target.Key);
+                if (name.Length == 0)
+                {
+                    string hmiName = AxisNames.Where(a => a.Key == target.Key).Select(a => a.Value).FirstOrDefault() ?? ("axis " + target.Key);
+                    throw new InvalidOperationException(hmiName + " has no G-code name (Cnc.GCodeAxis in Data\\" + PlcSymbolMap.FileName + ").");
+                }
+
+                words.Add(_cnc.MoveAxisWord
+                    .Replace("{axis}", name)
+                    .Replace("{value}", target.Value.ToString("0.#####", CultureInfo.InvariantCulture)));
+            }
+
+            words.Add("F" + move.FeedMmPerMin.ToString("0.###", CultureInfo.InvariantCulture));
+            return string.Join(" ", words);
+        }
+
+        private string MoveFile(int channel)
+        {
+            string file = Environment.ExpandEnvironmentVariables(_cnc.MoveProgramFile.Trim().Replace("{channel}", PlcChannel(channel).ToString()));
+            if (!System.IO.Path.IsPathRooted(file))
+                throw new InvalidOperationException("Cnc.MoveProgramFile must be a full path: " + file);
+            return file;
+        }
+
+        public Task<string> MoveInAutoAsync(int channel, CncAutoMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken))
+        {
+            if (move == null || move.Targets == null || move.Targets.Count == 0)
+                throw new ArgumentException("A move needs at least one axis target.", nameof(move));
+            if (!(move.FeedMmPerMin > 0) || double.IsInfinity(move.FeedMmPerMin))
+                throw new ArgumentOutOfRangeException(nameof(move), "The feed must be above 0 mm/min.");
+            if (move.Targets.Values.Any(v => double.IsNaN(v) || double.IsInfinity(v)))
+                throw new ArgumentOutOfRangeException(nameof(move), "A target is not a number.");
+
+            return Task.Run(() =>
+            {
+                string block = null;
+                try
+                {
+                    RequireLive();
+                    string reason = MoveUnavailableReason;
+                    if (reason.Length > 0)
+                        throw new InvalidOperationException(reason);
+
+                    block = MoveBlock(move);
+                    string file = MoveFile(channel);
+                    string programPath = Path(channel, _cnc.Members.ProgramPath, "Cnc.Members.ProgramPath");
+                    string cycleStart = Path(channel, _cnc.Members.CycleStart, "Cnc.Members.CycleStart");
+                    string feedOverride = PlcSymbolMap.Has(_cnc.Members.FeedOverride)
+                        ? Path(channel, _cnc.Members.FeedOverride, "Cnc.Members.FeedOverride")
+                        : string.Empty;
+
+                    using (FollowStatus(channel))
+                    {
+                        CncChannelStatus status = WaitForStatus(channel, TimeSpan.FromSeconds(3), token);
+                        if (status.CycleRunning)
+                            throw new InvalidOperationException("a CNC program is running in channel " + channel);
+                        if (status.ErrorState)
+                            throw new InvalidOperationException("CNC channel " + channel + " is in error: Clear Error first");
+
+                        // At 0 % the CNC starts the program and nothing moves; the PLC never sets it.
+                        if (feedOverride.Length > 0 && System.Convert.ToInt32(_plc.ReadSymbol(feedOverride), CultureInfo.InvariantCulture) <= 0)
+                            throw new InvalidOperationException("the feed override of CNC channel " + channel + " is 0 %: set it above 0 first");
+
+                        // The jog keys must be off: the PLC acts on a latched key again when jog mode comes back.
+                        _plc.WriteSymbol(Path(channel, _cnc.Members.JogPlus, "Cnc.Members.JogPlus"), false);
+                        _plc.WriteSymbol(Path(channel, _cnc.Members.JogMinus, "Cnc.Members.JogMinus"), false);
+
+                        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file));
+                        System.IO.File.WriteAllText(file, block + "\r\nM30\r\n", System.Text.Encoding.ASCII);
+
+                        // FB_WriteCNCData copies sProgramPath into the channel every scan; cleared
+                        // first so the same name as the last Move is still taken.
+                        _plc.WriteSymbol(programPath, string.Empty);
+                        Thread.Sleep(100);
+                        _plc.WriteSymbol(programPath, file);
+
+                        SelectMode(channel, CncMode.Auto, TimeSpan.FromSeconds(5), token);
+                        WaitReady(channel, CncMode.Auto, TimeSpan.FromSeconds(3), token);
+
+                        Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move: " + block + " (" + file + ")", string.Empty);
+                        Pulse(cycleStart);
+                        WaitMoveDone(channel, move, file, timeout, token);
+                    }
+
+                    Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move done: " + block, string.Empty);
+                    return block;
+                }
+                catch (OperationCanceledException)
+                {
+                    Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move stopped: " + (block ?? "not started"), string.Empty);
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel, "Move failed: " + ex.Message + (block == null ? string.Empty : " (" + block + ")"), ex.ToString());
+                    throw;
+                }
+            }, token);
+        }
+
+        /// <summary>
+        /// The program has run: bCycleRunning went TRUE and back FALSE (or, for a move too short
+        /// to be seen running, the axes are at their targets), then every axis is within
+        /// <see cref="CncAutoMove.Tolerance"/> of its target. Error, timeout or cancel pulse Cycle Stop.
+        /// </summary>
+        private void WaitMoveDone(int channel, CncAutoMove move, string file, TimeSpan timeout, CancellationToken token)
+        {
+            DateTime started = DateTime.UtcNow;
+            DateTime deadline = started + timeout;
+            bool seenRunning = false;
+            while (true)
+            {
+                if (token.IsCancellationRequested)
+                {
+                    StopMove(channel);
+                    token.ThrowIfCancellationRequested();
+                }
+
+                CncChannelStatus status = ReadStatus(channel);
+                if (status != null)
+                {
+                    if (status.ErrorState)
+                    {
+                        StopMove(channel);
+                        throw new InvalidOperationException("CNC channel " + channel + " went to error during the Move");
+                    }
+
+                    if (status.CycleRunning)
+                    {
+                        seenRunning = true;
+                    }
+                    else if (seenRunning)
+                    {
+                        break;
+                    }
+                    else if (DateTime.UtcNow - started > TimeSpan.FromSeconds(2))
+                    {
+                        if (AtTargets(status, move))
+                            break;
+                        StopMove(channel);
+                        throw new InvalidOperationException("the CNC did not start " + file
+                            + " (can the CNC read that path? running program: '" + status.RunningProgram + "')");
+                    }
+                }
+
+                if (DateTime.UtcNow > deadline)
+                {
+                    StopMove(channel);
+                    throw new TimeoutException("the Move did not finish in " + Math.Round(timeout.TotalSeconds) + " s; Cycle Stop sent");
+                }
+
+                Thread.Sleep(20);
+            }
+
+            // The last position notification can come a moment after the cycle ends.
+            DateTime settle = DateTime.UtcNow + TimeSpan.FromSeconds(2);
+            while (true)
+            {
+                CncChannelStatus status = ReadStatus(channel);
+                if (status != null && AtTargets(status, move))
+                    return;
+                if (DateTime.UtcNow > settle)
+                {
+                    throw new InvalidOperationException("the program ended but " + string.Join(", ", Missed(status, move))
+                        + " is not at its target");
+                }
+
+                token.ThrowIfCancellationRequested();
+                Thread.Sleep(20);
+            }
+        }
+
+        private static bool AtTargets(CncChannelStatus status, CncAutoMove move)
+        {
+            return !Missed(status, move).Any();
+        }
+
+        private static IEnumerable<string> Missed(CncChannelStatus status, CncAutoMove move)
+        {
+            foreach (KeyValuePair<int, double> target in move.Targets)
+            {
+                CncAxisStatus axis = status != null && target.Key >= 1 && target.Key <= status.Axes.Count ? status.Axes[target.Key - 1] : null;
+                if (axis == null)
+                    yield return "axis " + target.Key + " (no status)";
+                else if (Math.Abs(axis.ActualPositionPcs - target.Value) > Tolerance(move))
+                    yield return axis.Name + " (" + axis.ActualPositionPcs.ToString("0.###", CultureInfo.InvariantCulture) + ")";
+            }
+        }
+
+        private static double Tolerance(CncAutoMove move)
+        {
+            return move.Tolerance > 0 ? move.Tolerance : 0.05;
+        }
+
+        /// <summary>Cycle Stop pulsed; a failure is logged, not thrown, so the reason the move stopped is what the caller sees.</summary>
+        private void StopMove(int channel)
+        {
+            try
+            {
+                Pulse(Path(channel, _cnc.Members.CycleStop, "Cnc.Members.CycleStop"));
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel, "Cycle Stop could not be sent: " + ex.Message, ex.ToString());
+            }
         }
 
         // ==================================================================

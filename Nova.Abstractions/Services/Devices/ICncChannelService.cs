@@ -58,6 +58,22 @@ namespace Nova.Abstractions.Services
         public double Jerk { get; set; }
     }
 
+    /// <summary>
+    /// A move run by the CNC in Auto mode: one G90 G01 block to these targets at this feed,
+    /// written to a program file the channel runs.
+    /// </summary>
+    public sealed class CncAutoMove
+    {
+        /// <summary>Axis number in the channel to its target (mm / deg, program coordinates).</summary>
+        public IDictionary<int, double> Targets { get; set; } = new Dictionary<int, double>();
+
+        /// <summary>mm/min, above 0.</summary>
+        public double FeedMmPerMin { get; set; }
+
+        /// <summary>How near its target every axis must end, mm / deg (program coordinates).</summary>
+        public double Tolerance { get; set; } = 0.05;
+    }
+
     /// <summary>The PLC's answer to one PLCopen command (ST_PLCOpenAxisCmdStatus).</summary>
     public sealed class CncCommandStatus
     {
@@ -225,5 +241,20 @@ namespace Nova.Abstractions.Services
 
         /// <summary>Pulses bSetReference (or bClearReference); the PLC acts on it only in MDI mode.</summary>
         Task SetReferenceAsync(int channel, int axisIndex, bool set);
+
+        /// <summary>Empty when <see cref="MoveInAutoAsync"/> can be used, otherwise why not (the map lacks what it needs).</summary>
+        string MoveUnavailableReason { get; }
+
+        /// <summary>True when the axis has a G-code name, so <see cref="MoveInAutoAsync"/> can move it.</summary>
+        bool CanMoveInAuto(int axisIndex);
+
+        /// <summary>
+        /// Moves in Auto mode: writes the block (and M30) to the move program file, gives the PLC
+        /// its path (sProgramPath), selects Auto mode (bAutoMode) and waits for it and Ready, pulses
+        /// Cycle Start and waits until the program has run and the axes are at their targets.
+        /// Refused while a program runs or the channel is in error. An error, the timeout or
+        /// <paramref name="token"/> pulses Cycle Stop. Returns the block that was run.
+        /// </summary>
+        Task<string> MoveInAutoAsync(int channel, CncAutoMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken));
     }
 }

@@ -266,14 +266,29 @@
       "1": { "PlcChannel": 1, "RecipeGantry": 4 },
       "2": { "PlcChannel": 2, "RecipeGantry": 5 }
     },
-    // Number of each HMI axis inside its channel: its place in stAxisCmdStatus[] / stAxisCmd[],
-    // the jog axis index, and its column in the recipe table (Dispensing_Stn_A_Auto.Load_Pos
-    // reads Step[position, axis]).
+    // Number of each HMI axis inside its channel: its place in stAxisCmdStatus[] / stAxisCmd[]
+    // and the jog axis index (nJogAxisIndex).
+    // This is the channel's axis order in the CNC configuration (DSCUD3_1.tsproj,
+    // gruppe[0].achse[0..6] = X, Y, Z, B, C, X2, Z2 = S1_X1, S1_Y1, S1_Z1, S1_B1, S1_C1,
+    // S1_X2, S1_Z2), which F_ReadChannelData (stAxisCmdStatus[i] = coord_r[i-1]),
+    // FB_PLCOpenFunctions and FB_WriteCNCData's jog (coord_r[nJogAxisIndex-1]) all follow.
+    // A = B, R = C.
+    "AxisIndex": { "X1": 1, "Y1": 2, "Z1": 3, "A": 4, "R": 5, "X2": 6, "Z2": 7 },
+    // Column of each HMI axis in the channel's recipe table: Load_Pos copies Step[pos, col]
+    // into VE variable (col - 1) * 10 + pos for the CNC program. Blank = AxisIndex.
     // PLC TODO - NOT CONFIRMED: taken from the order assumed in NinePointCalibration_StationN
-    // (vision X, vision Z, dispensing X, dispensing Z, working Y, A, R) with X2 / Z2 as the
-    // vision gantry, as Seq_NC_Program.nc uses them. Jog one axis and watch which moves
-    // before trusting this - a wrong number jogs the wrong axis.
-    "AxisIndex": { "X2": 1, "Z2": 2, "X1": 3, "Z1": 4, "Y1": 5, "A": 6, "R": 7 },
+    // (vision X, vision Z, dispensing X, dispensing Z, working Y, A, R); the CNC program that
+    // reads the VE variables is not in the PLC backup. Check it before trusting this.
+    "RecipeColumn": { "X2": 1, "Z2": 2, "X1": 3, "Z1": 4, "Y1": 5, "A": 6, "R": 7 },
+    // The Setting > CNC tab's Move: the axis names in a G-code block (gruppe[0].achse[n].bezeichnung),
+    // one axis word ({axis}, {value}; "=" is needed after X2 / Z2 - NOT CONFIRMED that the CNC takes it after Y),
+    // and the program file it writes and runs in Auto mode
+    // ({channel} = PLC channel), handed to the PLC as sProgramPath. The CNC reads it by this
+    // path: PLC TODO - NOT CONFIRMED on the machine that the CNC takes an absolute path
+    // (its only program path is pfad[0].prg[0] "sub").
+    "GCodeAxis": { "X1": "X", "Y1": "Y", "Z1": "Z", "A": "B", "R": "C", "X2": "X2", "Z2": "Z2" },
+    "MoveAxisWord": "{axis}={value}",
+    "MoveProgramFile": "C:\\TEAL\\Data\\Cnc\\HmiMove_Ch{channel}.nc",
     // Written as the speed of every taught position: FB_Recipe.Ok() takes speed 0 as
     // "not taught". The feed itself is in the CNC program.
     "TaughtVelocity": 1.0,
