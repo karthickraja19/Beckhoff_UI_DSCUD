@@ -103,7 +103,7 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
 | Tab | File in `Data\Calibration` | Columns | PLC teach table (`Calibration.Teach`) | E_Calibration |
 |---|---|---|---|---|
 | 9-Point | `NinePoint.json` | one row per station: start X, start Y, X channel, Y channel, FOV Z (the PLC makes the other 8 points from the grid step) | `GVL_CalTeach.aNinePoint[station]` : `ST_TeachNinePoint` (`rX, rY, XchannelNo, YchannelNo, rFovZ`, 28 bytes, no `bTaught`) | not used (run through `GVL_NinePoint`, see below) |
-| 5-Axis | `FiveAxisTranslation.json`, `FiveAxisRotation.json` | stations 1 and 2: translation point1 .. point9 (X, Y), rotation point10 .. point34 (A, C, X, Y, Z) | not written to the PLC (HMI-owned) | - |
+| 5-Axis | `FiveAxisTranslation.csv`, `FiveAxisRotation.csv` | stations 1 and 2: translation point1 .. point9 (X, Y), rotation point10 .. point34 (A, C, X, Y, Z) | not written to the PLC (HMI-owned) | - |
 | Camera Needle | `CameraNeedle.json` | per station, points 1..9: glue X / Y and vision X / Y | `GVL_CalTeach.aCameraNeedle[station].aGlue[n]` / `.aVision[n]` : `ST_TeachXY` | 4 |
 | Needle Module | `NeedleModule.json` | one row per station: X, Y, Z | `GVL_CalTeach.aNeedleModule[station]` : `ST_TeachNeedleModule` | 3 |
 
@@ -120,7 +120,7 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
 - **5 axis is not run by the PLC's manager.** The HMI runs it itself (`Master.Sequences\FiveAxisCalibration`,
   with its own Start / Stop, no pause; SOP "Kinematic calibration SOP", slides 4 to 12). The PLC's `FB_Cal_FiveAxis`
   is not used for it; the 5 axis tables (translation point1..9, rotation point10..34, stations 1 and 2) are HMI-only
-  files (`FiveAxisTranslation.json`, `FiveAxisRotation.json`) and are not written to the PLC.
+  files (`FiveAxisTranslation.csv`, `FiveAxisRotation.csv`) and are not written to the PLC.
   - **Moves**: every pose is the Setting > CNC tab's Move (`ICncChannelService.MoveInAutoAsync`, section 4b): one
     `G90 G01` block to all five axes (`Cnc.GCodeAxis` names, targets in program coordinates) written to `Cnc.MoveProgramFile`,
     `sProgramPath` set, `bAutoMode` pulsed, Auto and Ready waited for, `bCycleStart` pulsed, done when `bCycleRunning` has gone
