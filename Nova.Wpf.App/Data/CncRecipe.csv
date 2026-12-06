@@ -1,0 +1,7 @@
+﻿Channel,PlcChannel,Position,X1,Y1,Z1,A,R,X2,Z2
+Channel 1,1,[Servo],CNC1_X1,CNC1_Y1,CNC1_Z1,CNC1_A,CNC1_R,CNC1_X2,CNC1_Z2
+Channel 1,1,Home,1,2,8,9,0,0,0
+Channel 1,1,Work,0,0,0,0,0,0,0
+Channel 2,2,[Servo],CNC2_X1,CNC2_Y1,CNC2_Z1,CNC2_A,CNC2_R,CNC2_X2,CNC2_Z2
+Channel 2,2,Home,0,0,0,0,0,0,0
+Channel 2,2,Work,0,0,0,0,0,0,0

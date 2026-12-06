@@ -20,7 +20,8 @@ namespace Nova.Core.Services
 
         private const string RobotRecipeJsonFile = "RobotRecipe.json";
         private const string RobotRecipeCsvFile = "RoboReceipe_Param.csv";
-        private const string CncRecipeJsonFile = "CncRecipe.json";
+        private const string CncRecipeCsvFile = "CncRecipe.csv";
+        private const string CncRecipeLegacyJsonFile = "CncRecipe.json";
         private const string EditLogFile = "Recipe_Edit_Log.csv";
 
         private readonly string _dataDirectory;
@@ -668,30 +669,70 @@ namespace Nova.Core.Services
             return SaveRobotRecipeDynamic(newDoc);
         }
 
-        /// <summary>Data\CncRecipe.json: { "Channels": [ { Name, PlcChannel, Axes: [ { Axis, Servo, Position } ] } ] }.</summary>
+        /// <summary>Legacy format, read once when there is no CSV: { "Channels": [ { Name, PlcChannel, Axes: [ { Axis, Servo } ], Positions } ] }.</summary>
         private sealed class CncRecipeFile
         {
             public List<CncChannelRecipe> Channels { get; set; } = new List<CncChannelRecipe>();
         }
 
-        /// <summary>Throws InvalidDataException for a file that is not a CNC recipe; no file is no channels.</summary>
+        /// <summary>The Position cell of the row that maps a channel's axes to servos.</summary>
+        private const string CncServoRowMarker = "[Servo]";
+
+        private static readonly string[] CncCsvFixedColumns = { "Channel", "PlcChannel", "Position" };
+
+        /// <summary>
+        /// Data\CncRecipe.csv: header <c>Channel,PlcChannel,Position,X1,Y1,Z1,A,R,X2,Z2</c>, then for
+        /// each channel one <c>[Servo]</c> row (the axis cells name the servo) and one row per position
+        /// (the axis cells are its values). Throws InvalidDataException for a file that is not a CNC
+        /// recipe; no file is no channels. With no CSV but an older CncRecipe.json, the JSON is read
+        /// and the CSV written from it; after that only the CSV is read.
+        /// </summary>
         public IReadOnlyList<CncChannelRecipe> LoadCncRecipe()
         {
-            string jsonPath = Path.Combine(_dataDirectory, CncRecipeJsonFile);
+            string csvPath = Path.Combine(_dataDirectory, CncRecipeCsvFile);
+            if (File.Exists(csvPath))
+            {
+                try
+                {
+                    return ParseCncCsv(File.ReadAllLines(csvPath, Encoding.UTF8));
+                }
+                catch (InvalidDataException)
+                {
+                    throw;
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is FormatException)
+                {
+                    throw new InvalidDataException(CncRecipeCsvFile + " could not be read: " + ex.Message, ex);
+                }
+            }
+
+            string jsonPath = Path.Combine(_dataDirectory, CncRecipeLegacyJsonFile);
             if (!File.Exists(jsonPath))
             {
                 return new CncChannelRecipe[0];
             }
 
+            List<CncChannelRecipe> legacy;
             try
             {
                 var file = JsonConvert.DeserializeObject<CncRecipeFile>(File.ReadAllText(jsonPath, Encoding.UTF8));
-                return (IReadOnlyList<CncChannelRecipe>)file?.Channels ?? new CncChannelRecipe[0];
+                legacy = file?.Channels ?? new List<CncChannelRecipe>();
             }
             catch (JsonException ex)
             {
-                throw new InvalidDataException(CncRecipeJsonFile + " could not be read: " + ex.Message, ex);
+                throw new InvalidDataException(CncRecipeLegacyJsonFile + " could not be read: " + ex.Message, ex);
             }
+
+            try
+            {
+                File.WriteAllText(csvPath, BuildCncCsv(legacy), Encoding.UTF8);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                // The channels are still usable; the CSV is written again on Save.
+            }
+
+            return legacy;
         }
 
         public RecipeSaveResult SaveCncRecipe(IReadOnlyList<CncChannelRecipe> channels)
@@ -701,22 +742,201 @@ namespace Nova.Core.Services
                 throw new ArgumentNullException(nameof(channels));
             }
 
-            string jsonPath = Path.Combine(_dataDirectory, CncRecipeJsonFile);
-            string oldJson = File.Exists(jsonPath) ? File.ReadAllText(jsonPath, Encoding.UTF8) : string.Empty;
+            string csvPath = Path.Combine(_dataDirectory, CncRecipeCsvFile);
             IReadOnlyList<CncChannelRecipe> oldChannels = LoadCncRecipe();
+            string oldCsv = File.Exists(csvPath) ? File.ReadAllText(csvPath, Encoding.UTF8) : string.Empty;
 
-            string newJson = JsonConvert.SerializeObject(new CncRecipeFile { Channels = channels.ToList() }, Formatting.Indented);
-            if (!string.IsNullOrEmpty(oldJson) && Normalize(oldJson).Equals(Normalize(newJson), StringComparison.Ordinal))
+            string newCsv = BuildCncCsv(channels);
+            if (!string.IsNullOrEmpty(oldCsv) && Normalize(oldCsv).Equals(Normalize(newCsv), StringComparison.Ordinal))
             {
                 return RecipeSaveResult.NoChanges("No data modified !");
             }
 
-            WriteTextDual(jsonPath, CncRecipeJsonFile, newJson);
+            WriteTextDual(csvPath, CncRecipeCsvFile, newCsv);
 
             // One edit-log row per channel position: "Channel 1.Home", then its value on each axis.
             string[] headers = new[] { "Position" }.Concat(CncChannelRecipe.AxisNames).ToArray();
-            AppendEditLog(CncRecipeJsonFile, headers, CncLogRows(oldChannels), CncLogRows(channels));
+            AppendEditLog(CncRecipeCsvFile, headers, CncLogRows(oldChannels), CncLogRows(channels));
             return RecipeSaveResult.Saved("Data saved successfully !");
+        }
+
+        private static string BuildCncCsv(IEnumerable<CncChannelRecipe> channels)
+        {
+            var sb = new StringBuilder();
+            sb.AppendLine(string.Join(",", CncCsvFixedColumns.Concat(CncChannelRecipe.AxisNames)));
+
+            foreach (CncChannelRecipe channel in channels)
+            {
+                string name = channel.Name ?? string.Empty;
+                string plc = channel.PlcChannel.ToString(CultureInfo.InvariantCulture);
+
+                var servoCells = CncChannelRecipe.AxisNames.Select(axis =>
+                    EscapeCsv(channel.Axes?.FirstOrDefault(a => string.Equals(a.Axis, axis, StringComparison.OrdinalIgnoreCase))?.Servo ?? string.Empty));
+                sb.AppendLine(string.Join(",", new[] { EscapeCsv(name), plc, CncServoRowMarker }.Concat(servoCells)));
+
+                foreach (CncPositionRecipe position in channel.Positions ?? new List<CncPositionRecipe>())
+                {
+                    var valueCells = CncChannelRecipe.AxisNames.Select(axis =>
+                        position.Values != null && position.Values.TryGetValue(axis, out double value)
+                            ? value.ToString("R", CultureInfo.InvariantCulture)
+                            : "0");
+                    sb.AppendLine(string.Join(",", new[] { EscapeCsv(name), plc, EscapeCsv(position.Name ?? string.Empty) }.Concat(valueCells)));
+                }
+            }
+
+            return sb.ToString();
+        }
+
+        private static List<CncChannelRecipe> ParseCncCsv(string[] lines)
+        {
+            var result = new List<CncChannelRecipe>();
+            var byName = new Dictionary<string, CncChannelRecipe>(StringComparer.OrdinalIgnoreCase);
+
+            int headerLine = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+            if (headerLine < 0)
+            {
+                return result;
+            }
+
+            // Columns are found by header name, so their order does not matter.
+            List<string> header = SplitCsvLine(lines[headerLine]);
+            int channelCol = header.FindIndex(h => h.Equals("Channel", StringComparison.OrdinalIgnoreCase));
+            int plcCol = header.FindIndex(h => h.Equals("PlcChannel", StringComparison.OrdinalIgnoreCase));
+            int positionCol = header.FindIndex(h => h.Equals("Position", StringComparison.OrdinalIgnoreCase));
+            if (channelCol < 0 || positionCol < 0)
+            {
+                throw new InvalidDataException(CncRecipeCsvFile + " has no Channel / Position column in its header.");
+            }
+
+            var axisCol = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (string axis in CncChannelRecipe.AxisNames)
+            {
+                int col = header.FindIndex(h => h.Equals(axis, StringComparison.OrdinalIgnoreCase));
+                if (col >= 0)
+                {
+                    axisCol[axis] = col;
+                }
+            }
+
+            for (int i = headerLine + 1; i < lines.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(lines[i]))
+                {
+                    continue;
+                }
+
+                List<string> cells = SplitCsvLine(lines[i]);
+                string channelName = GetCsvCell(cells, channelCol);
+                string positionName = GetCsvCell(cells, positionCol);
+                if (channelName.Length == 0)
+                {
+                    throw new InvalidDataException(CncRecipeCsvFile + " line " + (i + 1) + " has no channel name.");
+                }
+
+                if (!byName.TryGetValue(channelName, out CncChannelRecipe channel))
+                {
+                    channel = new CncChannelRecipe { Name = channelName };
+                    byName[channelName] = channel;
+                    result.Add(channel);
+                }
+
+                string plcText = GetCsvCell(cells, plcCol);
+                if (plcText.Length > 0)
+                {
+                    if (!int.TryParse(plcText, NumberStyles.Integer, CultureInfo.InvariantCulture, out int plc))
+                    {
+                        throw new InvalidDataException(CncRecipeCsvFile + " line " + (i + 1) + ": PlcChannel '" + plcText + "' is not a number.");
+                    }
+
+                    channel.PlcChannel = plc;
+                }
+
+                if (positionName.Equals(CncServoRowMarker, StringComparison.OrdinalIgnoreCase))
+                {
+                    channel.Axes = CncChannelRecipe.AxisNames
+                        .Select(axis => new CncAxisRecipe
+                        {
+                            Axis = axis,
+                            Servo = axisCol.TryGetValue(axis, out int col) ? GetCsvCell(cells, col) : string.Empty,
+                        })
+                        .ToList();
+                    continue;
+                }
+
+                var position = new CncPositionRecipe { Name = positionName };
+                foreach (string axis in CncChannelRecipe.AxisNames)
+                {
+                    string text = axisCol.TryGetValue(axis, out int col) ? GetCsvCell(cells, col) : string.Empty;
+                    if (text.Length == 0)
+                    {
+                        position.Values[axis] = 0;
+                    }
+                    else if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+                    {
+                        position.Values[axis] = value;
+                    }
+                    else
+                    {
+                        throw new InvalidDataException(CncRecipeCsvFile + " line " + (i + 1) + ": " + axis + " '" + text + "' is not a number.");
+                    }
+                }
+
+                channel.Positions.Add(position);
+            }
+
+            return result;
+        }
+
+        private static string GetCsvCell(List<string> cells, int index)
+        {
+            return index >= 0 && index < cells.Count ? cells[index].Trim() : string.Empty;
+        }
+
+        /// <summary>Splits one CSV line, honouring "quoted, fields" and "" as an escaped quote.</summary>
+        private static List<string> SplitCsvLine(string line)
+        {
+            var cells = new List<string>();
+            var cell = new StringBuilder();
+            bool quoted = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (quoted)
+                {
+                    if (c == '"')
+                    {
+                        if (i + 1 < line.Length && line[i + 1] == '"')
+                        {
+                            cell.Append('"');
+                            i++;
+                        }
+                        else
+                        {
+                            quoted = false;
+                        }
+                    }
+                    else
+                    {
+                        cell.Append(c);
+                    }
+                }
+                else if (c == '"')
+                {
+                    quoted = true;
+                }
+                else if (c == ',')
+                {
+                    cells.Add(cell.ToString());
+                    cell.Clear();
+                }
+                else
+                {
+                    cell.Append(c);
+                }
+            }
+
+            cells.Add(cell.ToString());
+            return cells;
         }
 
         private static List<string[]> CncLogRows(IReadOnlyList<CncChannelRecipe> channels)

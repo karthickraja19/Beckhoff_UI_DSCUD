@@ -1,7 +1,8 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using Master.Sequences;
@@ -16,7 +17,7 @@ using Teal.Library.Log;
 namespace Nova.Wpf.App.Services.Twincat
 {
     /// <summary>
-    /// <see cref="ICalibrationService"/>: the taught calibration positions as JSON files in
+    /// <see cref="ICalibrationService"/>: the taught calibration positions as CSV files (CalibrationCsv) in
     /// Data\Calibration, written into the PLC's teach tables (symbol map: Calibration.Teach,
     /// the PLC's GVL_CalTeach), and the PLC's calibration manager (Calibration.Manager,
     /// GVL_Calibration) for running a calibration.
@@ -107,12 +108,14 @@ namespace Nova.Wpf.App.Services.Twincat
 
         public IReadOnlyList<NinePointTeach> LoadNinePoint()
         {
-            return Read("NinePoint.json", s => new NinePointTeach { Station = s }, t => t.Station, (t, s) => t.Station = s);
+            return Read("NinePoint", s => new NinePointTeach { Station = s }, t => t.Station, (t, s) => t.Station = s,
+                CalibrationCsv.ParseNinePoint, CalibrationCsv.BuildNinePoint);
         }
 
         public IReadOnlyList<NeedleModuleTeach> LoadNeedleModule()
         {
-            return Read("NeedleModule.json", s => new NeedleModuleTeach { Station = s }, t => t.Station, (t, s) => t.Station = s);
+            return Read("NeedleModule", s => new NeedleModuleTeach { Station = s }, t => t.Station, (t, s) => t.Station = s,
+                CalibrationCsv.ParseNeedleModule, CalibrationCsv.BuildNeedleModule);
         }
 
         // 5 axis: stations 1 and 2 only. Each has a translation table (point1 .. point9: X, Y)
@@ -125,7 +128,8 @@ namespace Nova.Wpf.App.Services.Twincat
         public IReadOnlyList<FiveAxisTranslation> LoadFiveAxisTranslation()
         {
             List<FiveAxisTranslation> stations = FiveAxisOnly(
-                Read("FiveAxisTranslation.json", s => new FiveAxisTranslation { Station = s }, t => t.Station, (t, s) => t.Station = s),
+                Read("FiveAxisTranslation", s => new FiveAxisTranslation { Station = s }, t => t.Station, (t, s) => t.Station = s,
+                    CalibrationCsv.ParseFiveAxisTranslation, CalibrationCsv.BuildFiveAxisTranslation),
                 s => new FiveAxisTranslation { Station = s },
                 t => t.Station);
 
@@ -138,7 +142,8 @@ namespace Nova.Wpf.App.Services.Twincat
         public IReadOnlyList<FiveAxisRotation> LoadFiveAxisRotation()
         {
             List<FiveAxisRotation> stations = FiveAxisOnly(
-                Read("FiveAxisRotation.json", s => new FiveAxisRotation { Station = s }, t => t.Station, (t, s) => t.Station = s),
+                Read("FiveAxisRotation", s => new FiveAxisRotation { Station = s }, t => t.Station, (t, s) => t.Station = s,
+                    CalibrationCsv.ParseFiveAxisRotation, CalibrationCsv.BuildFiveAxisRotation),
                 s => new FiveAxisRotation { Station = s },
                 t => t.Station);
 
@@ -176,7 +181,8 @@ namespace Nova.Wpf.App.Services.Twincat
 
         public IReadOnlyList<CameraNeedleTeach> LoadCameraNeedle()
         {
-            List<CameraNeedleTeach> stations = Read("CameraNeedle.json", s => new CameraNeedleTeach { Station = s }, t => t.Station, (t, s) => t.Station = s);
+            List<CameraNeedleTeach> stations = Read("CameraNeedle", s => new CameraNeedleTeach { Station = s }, t => t.Station, (t, s) => t.Station = s,
+                CalibrationCsv.ParseCameraNeedle, CalibrationCsv.BuildCameraNeedle);
             foreach (CameraNeedleTeach station in stations)
             {
                 station.Glue = Named(station.Glue, "glue");
@@ -188,27 +194,27 @@ namespace Nova.Wpf.App.Services.Twincat
 
         public void SaveNinePoint(IReadOnlyList<NinePointTeach> stations)
         {
-            Write("NinePoint.json", stations);
+            Write("NinePoint", stations, CalibrationCsv.BuildNinePoint);
         }
 
         public void SaveFiveAxisTranslation(IReadOnlyList<FiveAxisTranslation> stations)
         {
-            Write("FiveAxisTranslation.json", stations);
+            Write("FiveAxisTranslation", stations, CalibrationCsv.BuildFiveAxisTranslation);
         }
 
         public void SaveFiveAxisRotation(IReadOnlyList<FiveAxisRotation> stations)
         {
-            Write("FiveAxisRotation.json", stations);
+            Write("FiveAxisRotation", stations, CalibrationCsv.BuildFiveAxisRotation);
         }
 
         public void SaveCameraNeedle(IReadOnlyList<CameraNeedleTeach> stations)
         {
-            Write("CameraNeedle.json", stations);
+            Write("CameraNeedle", stations, CalibrationCsv.BuildCameraNeedle);
         }
 
         public void SaveNeedleModule(IReadOnlyList<NeedleModuleTeach> stations)
         {
-            Write("NeedleModule.json", stations);
+            Write("NeedleModule", stations, CalibrationCsv.BuildNeedleModule);
         }
 
         /// <summary>Exactly the nine points the PLC holds, named glue1..glue9 / vision1..vision9 where the file gives no name.</summary>
@@ -231,26 +237,51 @@ namespace Nova.Wpf.App.Services.Twincat
         /// <see cref="Stations"/> empty stations; one that cannot be read throws, so a Save
         /// never replaces a file the operator could not see.
         /// </summary>
-        private List<T> Read<T>(string file, Func<int, T> empty, Func<T, int> stationOf, Action<T, int> setStation)
+        private List<T> Read<T>(string name, Func<int, T> empty, Func<T, int> stationOf, Action<T, int> setStation,
+            Func<string[], string, List<T>> parseCsv, Func<IReadOnlyList<T>, string> buildCsv)
             where T : class
         {
-            string path = Path.Combine(_directory, file);
+            string csvPath = Path.Combine(_directory, name + ".csv");
+            string jsonPath = Path.Combine(_directory, name + ".json");
             List<T> stations = null;
             lock (_fileGate)
             {
-                if (File.Exists(path))
+                if (File.Exists(csvPath))
                 {
-                    TeachFile<T> stored;
                     try
                     {
-                        stored = JsonConvert.DeserializeObject<TeachFile<T>>(File.ReadAllText(path));
+                        stations = parseCsv(File.ReadAllLines(csvPath, Encoding.UTF8), csvPath);
                     }
                     catch (Exception ex)
                     {
-                        throw new InvalidOperationException(path + " could not be read: " + ex.Message, ex);
+                        throw new InvalidOperationException(csvPath + " could not be read: " + ex.Message, ex);
+                    }
+                }
+                else if (File.Exists(jsonPath))
+                {
+                    // An older install has only the JSON: read it once and write the CSV from it.
+                    TeachFile<T> stored;
+                    try
+                    {
+                        stored = JsonConvert.DeserializeObject<TeachFile<T>>(File.ReadAllText(jsonPath));
+                    }
+                    catch (Exception ex)
+                    {
+                        throw new InvalidOperationException(jsonPath + " could not be read: " + ex.Message, ex);
                     }
 
                     stations = stored != null ? stored.Stations : null;
+                    if (stations != null && stations.Count > 0)
+                    {
+                        try
+                        {
+                            WriteCsv(csvPath, buildCsv(stations.Where(s => s != null).ToList()));
+                        }
+                        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                        {
+                            // The values are still used; the CSV is written again on Save.
+                        }
+                    }
                 }
             }
 
@@ -267,21 +298,24 @@ namespace Nova.Wpf.App.Services.Twincat
             return stations.OrderBy(stationOf).ToList();
         }
 
-        private void Write<T>(string file, IReadOnlyList<T> stations)
+        private void Write<T>(string name, IReadOnlyList<T> stations, Func<IReadOnlyList<T>, string> buildCsv)
         {
-            string path = Path.Combine(_directory, file);
-            string json = JsonConvert.SerializeObject(
-                new TeachFile<T> { Stations = (stations ?? new T[0]).ToList() }, Formatting.Indented);
-
+            string csv = buildCsv(stations ?? new T[0]);
             lock (_fileGate)
             {
-                Directory.CreateDirectory(_directory);
-                string temporary = path + ".tmp";
-                File.WriteAllText(temporary, json);
-                if (File.Exists(path))
-                    File.Delete(path);
-                File.Move(temporary, path);
+                WriteCsv(Path.Combine(_directory, name + ".csv"), csv);
             }
+        }
+
+        /// <summary>Written to a temporary file and swapped in, so a crash never leaves half a file. Call with the file gate held.</summary>
+        private void WriteCsv(string path, string csv)
+        {
+            Directory.CreateDirectory(_directory);
+            string temporary = path + ".tmp";
+            File.WriteAllText(temporary, csv, Encoding.UTF8);
+            if (File.Exists(path))
+                File.Delete(path);
+            File.Move(temporary, path);
         }
 
         // ==================================================================
@@ -318,7 +352,7 @@ namespace Nova.Wpf.App.Services.Twincat
 
         private string TableOf(CalibrationKind kind)
         {
-            switch (kind)
+                 switch (kind)
             {
                 case CalibrationKind.NinePoint: return _teach.NinePoint;
                 // 5 axis is not written to the PLC: the HMI owns its tables and runs the sequence.

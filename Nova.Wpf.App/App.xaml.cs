@@ -410,6 +410,12 @@ namespace Nova.Wpf.App
                         if (File.Exists(destination))
                             continue;
 
+                        // A machine that still has its taught CncRecipe.json must not get the shipped
+                        // (all zero) CncRecipe.csv: JsonRecipeService reads the JSON once and writes the CSV from it.
+                        if (relative.Equals("CncRecipe.csv", StringComparison.OrdinalIgnoreCase)
+                            && File.Exists(Path.Combine(target, "CncRecipe.json")))
+                            continue;
+
                         Directory.CreateDirectory(Path.GetDirectoryName(destination));
                         File.Copy(file, destination);
                         copied.Add(relative);
@@ -1352,7 +1358,7 @@ namespace Nova.Wpf.App
         /// </summary>
         private static TwincatPlcConnection ConnectPlc()
         {
-            var plc = new TwincatPlcConnection(ConfigGlobalClass.cardManager.Card);
+                var plc = new TwincatPlcConnection(ConfigGlobalClass.cardManager.Card);
 
             if (!plc.Connect())
             {
