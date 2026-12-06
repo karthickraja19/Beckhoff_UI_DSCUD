@@ -9,13 +9,10 @@ namespace Master.Sequences.Models
 
     public class VisionCapture
     {
-        /// <summary>The image number (1 to 34) the answer is for.</summary>
         public int Index { get; set; }
-
-        /// <summary>1 = positioning OK, 0 = NG.</summary>
+        public double XPosition { get; set; }
+        public double YPosition { get; set; }
         public bool Ok { get; set; }
-
-        /// <summary>The dots' pixel positions P1 .. Pn: [n][u, v].</summary>
-        public double[][] Points { get; set; } = new double[0][];
+        public double[][] Points { get; set; }
     }
 }

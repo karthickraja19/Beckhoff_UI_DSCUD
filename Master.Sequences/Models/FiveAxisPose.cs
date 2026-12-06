@@ -14,7 +14,7 @@ namespace Master.Sequences.Models
 
         public double Z { get; set; }
 
-        public double A { get; set; }
+        public double B { get; set; }
 
         public double C { get; set; }
     }

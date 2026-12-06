@@ -225,8 +225,8 @@ namespace Master.Sequences
         //  token               cancelled when the Stop button is pressed
         //  throw               ends the run; the message is shown on the screen
         //
-        //  Image n is vision command "C5A,n". Moves are G-code blocks through the CNC channel (_motion),
-        //  all five axes together.
+        //  Images 1 to 9 are vision command Calib_9P_5X, images 10 to 34 Calib_Rotate_5X (see CaptureForTrans and
+        //  CaptureForRotate). Moves are one absolute move per axis through the CNC channel (_motion).
         // ==================================================================
 
         private async Task<FiveAxisResult> Sequence(FiveAxisTeach teach, FiveAxisSettings s, CancellationToken token)
@@ -238,8 +238,8 @@ namespace Master.Sequences
 
             // The reference position the images 1 to 9 are taken at: A0 and C0 from the taught rotation table
             // (its middle A and its first C), Z0 where the axis is now, unless FiveAxisSettings.json sets them.
-            double a0 = s.A0 ?? teach.Rotation.Average(p => p.A);
-            double c0 = s.C0 ?? teach.Rotation[0].C;
+            double a0 = s.A0 ?? 0;
+            double c0 = s.C0 ?? 0;
             double z0 = s.Z0 ?? _motion.ReadPose(station, s).Z;
             Log("Station " + station + ": reference Z0 " + z0.ToString("0.###") + ", A0 " + a0.ToString("0.###") + ", C0 " + c0.ToString("0.###") + ".");
 
@@ -259,8 +259,8 @@ namespace Master.Sequences
                 {
                     FiveAxisTranslationPoint p = teach.Translation[i];
                     gantry9[i] = new[] { p.X, p.Y, z0 };
-                    var pose = new FiveAxisPose { X = p.X, Y = p.Y, Z = z0, A = a0, C = c0 };
-                    views.Add(await CaptureAt(station, i + 1, pose, vision, s, token).ConfigureAwait(false));
+                    var pose = new FiveAxisPose { X = p.X, Y = p.Y, Z = z0, B = a0, C = c0 };
+                    views.Add(await CaptureForTrans(station, i + 1, pose, vision, s, token).ConfigureAwait(false));
                 }
 
                 // Step 1.3: A (+/-20 deg) and C (0 to 288 deg), X / Y / Z compensating to keep the plate in view: images 10 to 34.
@@ -270,8 +270,8 @@ namespace Master.Sequences
                     gantry25[m] = new[] { p.X, p.Y, p.Z };
                     commandedA[m] = p.A;
                     commandedC[m] = p.C;
-                    var pose = new FiveAxisPose { X = p.X, Y = p.Y, Z = p.Z, A = p.A, C = p.C };
-                    views.Add(await CaptureAt(station, 10 + m, pose, vision, s, token).ConfigureAwait(false));
+                    var pose = new FiveAxisPose { X = p.X, Y = p.Y, Z = p.Z, B = p.A, C = p.C };
+                    views.Add(await CaptureForRotate(station, 10 + m, pose, vision, s, token).ConfigureAwait(false));
                 }
 
                 // Steps 1.4 to 3.2: pure calculation from the 34 pictures (FiveAxisMaths.cs).
@@ -313,8 +313,8 @@ namespace Master.Sequences
                 for (int m = 0; m < 25; m++)
                 {
                     double[] predicted = FiveAxisMaths.PredictGantry(kinematics, commandedA[m], commandedC[m]);
-                    var pose = new FiveAxisPose { X = predicted[0], Y = predicted[1], Z = predicted[2], A = commandedA[m], C = commandedC[m] };
-                    double[][] dots = await CaptureAt(station, 10 + m, pose, vision, s, token, "Validation " + (m + 1) + "/25").ConfigureAwait(false);
+                    var pose = new FiveAxisPose { X = predicted[0], Y = predicted[1], Z = predicted[2], B = commandedA[m], C = commandedC[m] };
+                    double[][] dots = await CaptureForRotate(station, 10 + m, pose, vision, s, token, "Validation " + (m + 1) + "/25").ConfigureAwait(false);
 
                     double[] rvec, tvec;
                     FiveAxisMaths.SolvePlatePose(camera, plate, dots, out rvec, out tvec);
@@ -341,13 +341,17 @@ namespace Master.Sequences
             return result;
         }
 
-
         // ==================================================================
         //  The steps the sequence is made of
         // ==================================================================
 
-        /// <summary>Moves to the pose, waits for the picture to settle, asks the vision system for image <paramref name="image"/>.</summary>
-        private async Task<double[][]> CaptureAt(
+        // The vision protocol ("5 axis communication protocol.xlsx"). The sheet does not say what the trigger number is;
+        // 2 and 3 are the ones used for the 9 point and the rotation images.
+        private const int NinePointTrigger = 2;
+        private const int RotationTrigger = 3;
+
+        /// <summary>Images 1 to 9: moves to the pose, then "Calib_9P_5X,ServoX,ServoY,Position,Trigger" (Position = the image, 1 to 9).</summary>
+        private async Task<double[][]> CaptureForTrans(
             int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, CancellationToken token, string label = null)
         {
             string name = label ?? "Image " + image + "/34";
@@ -356,12 +360,39 @@ namespace Master.Sequences
             await Go(station, pose, s, token).ConfigureAwait(false);
 
             Report(name + ": taking the picture");
-            VisionCapture capture = await vision.CaptureAsync(image, token).ConfigureAwait(false);
+            FiveAxisPose at = _motion.ReadPose(station, s);
+            string cmd = "Calib_9P_5X," + Num(at.X) + "," + Num(at.Y) + "," + image + "," + NinePointTrigger;
+            VisionCapture capture = await vision.CaptureAsync(cmd, image, token).ConfigureAwait(false);
             Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
             return capture.Points;
         }
 
-        /// <summary>All five axes to the pose as one G-code move, then the settle time.</summary>
+        /// <summary>Images 10 to 34: moves to the pose, then "Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger" (Position = the image less 9, 1 to 25).</summary>
+        private async Task<double[][]> CaptureForRotate(
+            int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, CancellationToken token, string label = null)
+        {
+            string name = label ?? "Image " + image + "/34";
+
+            Report(name + ": moving");
+            await Go(station, pose, s, token).ConfigureAwait(false);
+
+            Report(name + ": taking the picture");
+            FiveAxisPose at = _motion.ReadPose(station, s);
+            int position = image - 9;
+            // ServoA is the camera's rotation angle: the rotary axis the SOP calls A, which is the B axis here.
+            string cmd = "Calib_Rotate_5X," + Num(at.X) + "," + Num(at.Y) + "," + Num(at.B) + "," + position + "," + RotationTrigger;
+            VisionCapture capture = await vision.CaptureAsync(cmd, position, token).ConfigureAwait(false);
+            Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
+            return capture.Points;
+        }
+
+        /// <summary>A number for a command: always a point, never a comma (the commands are comma separated).</summary>
+        private static string Num(double value)
+        {
+            return value.ToString("0.######", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>The five axes to the pose (axes enabled, Auto mode, one absolute move per axis: see TwincatFiveAxisMotion), then the settle time.</summary>
         private async Task Go(int station, FiveAxisPose pose, FiveAxisSettings s, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -450,10 +481,9 @@ namespace Master.Sequences
     // ======================================================================
 
     /// <summary>
-    /// Coordinated moves of the five axes: a pose is one G-code block the station's CNC channel runs
-    /// in Auto mode, so the five axes move together. Carried out in Nova.Wpf.App by TwincatFiveAxisMotion,
-    /// the Setting page's CNC tab Move (ICncChannelService.MoveInAutoAsync), with the machine in Manual:
-    /// this project cannot use Nova.Wpf.App itself, so it only lists here what it needs.
+    /// The moves of the five axes: a pose is axes enabled, the station's CNC channel in Auto mode, then one absolute
+    /// move per axis. Carried out in Nova.Wpf.App by TwincatFiveAxisMotion (ICncChannelService.MoveAxisAsync),
+    /// with the machine in Manual: this project cannot use Nova.Wpf.App itself, so it only lists here what it needs.
     /// </summary>
     public interface IFiveAxisMotion
     {
@@ -466,8 +496,8 @@ namespace Master.Sequences
         FiveAxisPose ReadPose(int station, FiveAxisSettings settings);
 
         /// <summary>
-        /// Moves X, Y, Z, A and C to <paramref name="target"/> as one G-code move and returns when the channel
-        /// has finished and every axis is in position. Throws when it does not get there.
+        /// Moves X, Y, Z, B and C to <paramref name="target"/>, one axis after the other, and returns when every axis
+        /// is in position. Throws when it does not get there.
         /// </summary>
         Task MoveAsync(int station, FiveAxisPose target, FiveAxisSettings settings, CancellationToken token);
 

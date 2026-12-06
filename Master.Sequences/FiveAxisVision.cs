@@ -13,12 +13,15 @@ namespace Master.Sequences
     // ======================================================================
     //  THE 5 AXIS CALIBRATION'S VISION
     //
-    //  Protocol: Five-Axis Calibration.xlsx, sheet Protocol (CCD1, Ethernet, server, port 8000).
-    //    The HMI sends        C5A,index                               (index = image 1 to 34)
-    //    The vision answers   C5A,1/0,index,U1,V1;U2,V2;...;U49,V49;  (1 = positioning OK, 0 = NG)
+    //  Protocol: "5 axis communication protocol.xlsx" (OPT vision system, Ethernet).
+    //    9 point images   the HMI sends        Calib_9P_5X,ServoX,ServoY,Position,Trigger          (Position 1 to 9)
+    //                     the vision answers   Calib_9P_5X,Position,OK|NG,P1X..P49X,P1Y..P49Y
+    //    rotation images  the HMI sends        Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger  (Position 1 to 24)
+    //                     the vision answers   Calib_Rotate_5X,Position,OK|NG,P1X..P49X,P1Y..P49Y
+    //    The 49 X values come first, then the 49 Y values: dot k is (PkX, PkY) = (u, v) in pixels.
     //
     //  This file, from top to bottom:
-    //    1. Connect / take a picture / close   (what the sequence calls)
+    //    1. Connect / take a picture / close   (what the sequence calls: CaptureAsync -> ExchangeAsync -> TryParse)
     //    2. Reading the answer
     //    3. The TCP connection                 (send and receive bytes)
     //    4. VisionCapture                      (one answer)
@@ -30,7 +33,7 @@ namespace Master.Sequences
         /// <summary>The plate has 7 x 7 dots (P1 .. P49).</summary>
         public const int PointCount = 49;
 
-        /// <summary>An NG answer has no points to count: it is complete when nothing more comes for this long.</summary>
+        /// <summary>The protocol has no end mark: an answer without a line end is complete when nothing more comes for this long.</summary>
         private const int QuietMs = 300;
 
         private readonly FiveAxisSettings _settings;
@@ -58,24 +61,24 @@ namespace Master.Sequences
                 throw new InvalidOperationException("Cannot connect to the vision system at " + _settings.VisionIp + ":" + _settings.VisionPort + ".");
         }
 
-        /// <summary>Asks for image <paramref name="index"/> (1 to 34) and returns the dots found. Asks again up to VisionRetries times.</summary>
-        public async Task<VisionCapture> CaptureAsync(int index, CancellationToken token)
+        /// <summary>
+        /// Sends <paramref name="cmd"/> (the protocol's command; its first word is the header the answer starts with) for
+        /// <paramref name="position"/> and returns the dots found, as pixels (U = PkX, V = PkY).
+        /// Asks again up to VisionRetries times when the answer is late, not readable, NG or has the wrong number of dots.
+        /// </summary>
+        public async Task<VisionCapture> CaptureAsync(string cmd, int position, CancellationToken token)
         {
+            string header = cmd.Contains(",") ? cmd.Substring(0, cmd.IndexOf(',')) : cmd;
             string last = string.Empty;
             for (int attempt = 0; attempt <= Math.Max(0, _settings.VisionRetries); attempt++)
             {
                 token.ThrowIfCancellationRequested();
-
                 try
                 {
-                    string reply = await ExchangeAsync(index, token).ConfigureAwait(false);
+                    VisionCapture capture = await ExchangeAsync(cmd, header, position, token).ConfigureAwait(false);
 
-                    VisionCapture capture;
-                    string problem;
-                    if (!TryParse(reply, index, out capture, out problem))
-                        last = problem;
-                    else if (!capture.Ok)
-                        last = "positioning NG (result 0)";
+                    if (!capture.Ok)
+                        last = "the vision system answered NG";
                     else if (capture.Points.Length != PointCount)
                         last = "found " + capture.Points.Length + " points, expected " + PointCount;
                     else
@@ -85,11 +88,15 @@ namespace Master.Sequences
                 {
                     last = ex.Message;
                 }
+                catch (FormatException ex)
+                {
+                    last = ex.Message;
+                }
 
-                FiveAxisLog.Error("Vision", "Image " + index + " attempt " + (attempt + 1) + ": " + last, string.Empty);
+                FiveAxisLog.Error("Vision", header + " position " + position + " attempt " + (attempt + 1) + ": " + last, string.Empty);
             }
 
-            throw new InvalidOperationException("The vision system gave no usable answer for image " + index + ": " + last + ".");
+            throw new InvalidOperationException("The vision system gave no usable answer for " + header + " position " + position + ": " + last + ".");
         }
 
         public void Dispose()
@@ -99,17 +106,22 @@ namespace Master.Sequences
             _client = null;
         }
 
-        /// <summary>Sends "C5A,index" and collects the answer until it is complete, has gone quiet, or the time is up.</summary>
-        private async Task<string> ExchangeAsync(int index, CancellationToken token)
+        /// <summary>
+        /// Sends the command and reads the answer with <see cref="TryParse"/> until it can be read and is finished: it ends
+        /// with a line end, or nothing more has come for QuietMs (the protocol gives no end mark, and a number cut short
+        /// still parses, so a readable answer is not taken the moment it parses). Throws TimeoutException when nothing came
+        /// and FormatException when what came cannot be read; an NG or short answer is returned for CaptureAsync to judge.
+        /// </summary>
+        private async Task<VisionCapture> ExchangeAsync(string cmd, string header, int position, CancellationToken token)
         {
-            if (!Send("C5A," + index.ToString(CultureInfo.InvariantCulture) + (_settings.VisionTerminator ?? string.Empty)))
+            if (!Send(cmd + _settings.VisionTerminator))
                 throw new InvalidOperationException("The vision connection at " + _settings.VisionIp + ":" + _settings.VisionPort + " is closed.");
 
             var reply = new StringBuilder();
             var clock = Stopwatch.StartNew();
             long lastData = 0;
 
-            while (clock.ElapsedMilliseconds < _settings.VisionTimeoutMs)
+            while (true)
             {
                 token.ThrowIfCancellationRequested();
 
@@ -118,22 +130,32 @@ namespace Master.Sequences
                 {
                     reply.Append(chunk);
                     lastData = clock.ElapsedMilliseconds;
-                    if (IsComplete(reply.ToString(), index))
-                        return reply.ToString();
                 }
-                else if (reply.Length > 0 && clock.ElapsedMilliseconds - lastData > QuietMs)
+
+                if (reply.Length > 0)
                 {
-                    // An NG answer has no points to count: it is complete when nothing more comes.
-                    return reply.ToString();
+                    VisionCapture capture;
+                    string problem;
+                    string text = reply.ToString();
+                    bool readable = TryParse(text, header, position, out capture, out problem);
+
+                    char lastChar = text[text.Length - 1];
+                    bool lineEnd = lastChar == '\n' || lastChar == '\r' || lastChar == '\0';
+                    bool quiet = clock.ElapsedMilliseconds - lastData > QuietMs;
+                    bool late = clock.ElapsedMilliseconds >= _settings.VisionTimeoutMs;
+
+                    if (readable && (lineEnd || quiet || late))
+                        return capture;
+                    if (quiet || late)
+                        throw new FormatException(problem);
+                }
+                else if (clock.ElapsedMilliseconds >= _settings.VisionTimeoutMs)
+                {
+                    throw new TimeoutException("no answer within " + _settings.VisionTimeoutMs + " ms");
                 }
 
                 await Task.Delay(10, token).ConfigureAwait(false);
             }
-
-            if (reply.Length > 0)
-                return reply.ToString();
-
-            throw new TimeoutException("no answer within " + _settings.VisionTimeoutMs + " ms");
         }
 
 
@@ -141,70 +163,141 @@ namespace Master.Sequences
         //  2. Reading the answer
         // ==================================================================
 
-        /// <summary>A positioning-OK answer is complete with its 49th point.</summary>
-        private static bool IsComplete(string reply,int index)
-        {
-            VisionCapture capture;
-            string problem;
-            return TryParse(reply, index, out capture, out problem)
-                && capture.Ok && capture.Points.Length >= PointCount;
-        }
 
-        /// <summary>Reads "C5A,result,index,u,v;u,v;...". <paramref name="problem"/> says what is wrong when it returns false.</summary>
-        internal static bool TryParse(string reply, int expectedIndex, out VisionCapture capture, out string problem)
+        internal static bool TryParse(
+            string reply,
+            string header,
+            int expectedPosition,
+            out VisionCapture capture,
+            out string problem)
         {
             capture = null;
             problem = string.Empty;
 
-            string text = (reply ?? string.Empty).Trim('\0', ' ', '\r', '\n', '\t');
-            int at = text.IndexOf("C5A,", StringComparison.Ordinal);
+            string text = (reply ?? string.Empty)
+                .Trim('\0', ' ', '\r', '\n', '\t');
+
+            int at = text.IndexOf(
+                header + ",",
+                StringComparison.OrdinalIgnoreCase);
+
             if (at < 0)
             {
-                problem = "the answer does not start with C5A (\"" + Shorten(text) + "\")";
-                return false;
-            }
-            text = text.Substring(at).Trim();
-
-            string[] head = text.Split(new[] { ',' }, 4);
-            int result, index;
-            if (head.Length < 3
-                || !int.TryParse(head[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out result)
-                || !int.TryParse(head[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
-            {
-                problem = "the answer has no result and image number (\"" + Shorten(text) + "\")";
+                problem = "Expected header not found.";
                 return false;
             }
 
-            if (index != expectedIndex)
+            string[] word = text.Substring(at).Split(
+                Separators,
+                StringSplitOptions.RemoveEmptyEntries);
+
+            // Header + XPosition + YPosition + Result + Index
+            if (word.Length < 5)
             {
-                problem = "the answer is for image " + index + ", not " + expectedIndex;
+                problem = "Incomplete Vision response.";
+                return false;
+            }
+
+            double xPosition;
+            double yPosition;
+
+            if (!double.TryParse(
+                word[1], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out xPosition) ||
+                !double.TryParse(
+                word[2], NumberStyles.Float,
+                CultureInfo.InvariantCulture, out yPosition))
+            {
+                problem = "Invalid XPosition or YPosition.";
+                return false;
+            }
+
+            bool ok;
+
+            if (word[3].Equals("OK",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                ok = true;
+            }
+            else if (word[3].Equals("NG",
+                StringComparison.OrdinalIgnoreCase))
+            {
+                ok = false;
+            }
+            else
+            {
+                problem = "Result must be OK or NG.";
+                return false;
+            }
+
+            int position;
+
+            if (!int.TryParse(
+                word[4], NumberStyles.Integer,
+                CultureInfo.InvariantCulture, out position))
+            {
+                problem = "Invalid position index.";
+                return false;
+            }
+
+            if (position != expectedPosition)
+            {
+                problem = "Expected position " + expectedPosition +
+                          " but received " + position;
                 return false;
             }
 
             var points = new List<double[]>();
-            string rest = head.Length == 4 ? head[3] : string.Empty;
-            foreach (string pair in rest.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+
+            // Point data starts at index 5.
+            if (ok)
             {
-                string[] uv = pair.Split(',');
-                double u, v;
-                if (uv.Length != 2
-                    || !double.TryParse(uv[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out u)
-                    || !double.TryParse(uv[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                if ((word.Length - 5) % 2 != 0)
                 {
-                    // The last pair of a half-received answer; the caller keeps waiting or reports the count.
-                    break;
+                    problem = "Incomplete X/Y coordinate pair.";
+                    return false;
                 }
-                points.Add(new[] { u, v });
+
+                for (int i = 5; i < word.Length; i += 2)
+                {
+                    double x;
+                    double y;
+
+                    if (!double.TryParse(
+                            word[i],
+                            NumberStyles.Float,
+                            CultureInfo.InvariantCulture,
+                            out x) ||
+                        !double.TryParse(
+                            word[i + 1],
+                            NumberStyles.Float,
+                            CultureInfo.InvariantCulture,
+                            out y))
+                    {
+                        problem = "Invalid coordinate at point " +
+                                  (points.Count + 1);
+                        return false;
+                    }
+
+                    points.Add(new[] { x, y });
+                }
             }
 
-            // Every pair ends with ";" (the protocol sheet's "U49,V49;"). One that does not may be cut short, and a cut
-            // number still parses, so it is not trusted: the count then comes out short and the capture is asked for again.
-            if (points.Count > 0 && !rest.TrimEnd().EndsWith(";", StringComparison.Ordinal))
-                points.RemoveAt(points.Count - 1);
+            capture = new VisionCapture
+            {
+                Index = position,
+                XPosition = xPosition,
+                YPosition = yPosition,
+                Ok = ok,
+                Points = points.ToArray()
+            };
 
-            capture = new VisionCapture { Index = index, Ok = result == 1, Points = points.ToArray() };
             return true;
         }
+
+
+        /// <summary>The words of an answer are separated by commas (the protocol), and by anything else that can end one.</summary>
+        private static readonly char[] Separators = { ',', ';', ' ', '\t', '\r', '\n', '\0' };
 
         private static string Shorten(string text)
         {
@@ -312,41 +405,6 @@ namespace Master.Sequences
             byte[] buffer = new byte[600001];
             while (_stream.DataAvailable)
                 _stream.Read(buffer, 0, buffer.Length);
-        }
-
-        private string SendAndReceive(string message, int timeoutMs = 4000, int pollIntervalMs = 100)
-        {
-            try
-            {
-                ClearBufferData();
-
-                if (!Send(message))
-                {
-                    return "Failed to send command";
-                }
-
-                Stopwatch stopwatch = Stopwatch.StartNew();
-
-                while (stopwatch.ElapsedMilliseconds < timeoutMs)
-                {
-                    string response = Receive(600001);
-
-                    if (!string.IsNullOrWhiteSpace(response) &&
-                        response != "No Data Recieved")
-                    {
-                        return response;
-                    }
-
-                    Thread.Sleep(pollIntervalMs);
-                }
-
-                return "Timeout";
-            }
-            catch (Exception ex)
-            {
-                FiveAxisLog.Error("Vision", "SendAndReceive failed.", ex.ToString());
-                throw;
-            }
         }
     }
 }

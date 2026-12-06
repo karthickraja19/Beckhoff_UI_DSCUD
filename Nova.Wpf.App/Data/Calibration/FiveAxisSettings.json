@@ -13,7 +13,10 @@
   "A0": null,
   "C0": null,
 
-  "FeedMmPerMin": 1000,
+  "AxisVelocity": 0,
+  "AxisAcceleration": 0,
+  "AxisDeceleration": 0,
+  "AxisJerk": 0,
   "SettleMs": 500,
   "MoveTimeoutMs": 60000,
   "InPositionTolerance": 0.05,
@@ -21,6 +24,6 @@
   "AxisX": "X1",
   "AxisY": "Y1",
   "AxisZ": "Z1",
-  "AxisA": "A",
-  "AxisC": "R"
+  "AxisB": "B",
+  "AxisC": "C"
 }
