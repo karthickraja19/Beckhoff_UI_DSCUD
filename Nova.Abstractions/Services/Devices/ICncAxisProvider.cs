@@ -12,7 +12,7 @@ namespace Nova.Abstractions.Services
     {
         /// <summary>
         /// Every CNC axis, its <see cref="IAxis.ComponentId"/> being what a channel's axis
-        /// names as its "Servo" in Data\CncRecipe.json (e.g. CNC1_X1).
+        /// names as its "Servo" in Data\CncRecipe.csv (e.g. CNC1_X1).
         /// </summary>
         IReadOnlyList<IAxis> Axes { get; }
     }

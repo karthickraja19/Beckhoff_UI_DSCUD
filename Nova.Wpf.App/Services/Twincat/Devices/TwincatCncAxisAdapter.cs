@@ -65,7 +65,7 @@ namespace Nova.Wpf.App.Services.Twincat
             _error = Member(cnc.Members.AxisError, typeof(bool));
         }
 
-        /// <summary>The id a channel's axis names as its "Servo" in Data\CncRecipe.json.</summary>
+        /// <summary>The id a channel's axis names as its "Servo" in Data\CncRecipe.csv.</summary>
         public static string IdOf(int hmiChannel, string axisName)
         {
             return "CNC" + hmiChannel + "_" + axisName;

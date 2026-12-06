@@ -71,7 +71,7 @@ namespace Nova.Wpf.App.Services.Twincat
     /// optional "Min" and "Max". A row without a PlcMember stays in the HMI. So a new robot
     /// value needs its PLC member and a row naming it - no change here.
     ///
-    /// A CNC channel's named positions (Data\CncRecipe.json) go to the same kind of table:
+    /// A CNC channel's named positions (Data\CncRecipe.csv) go to the same kind of table:
     /// the FB_Recipe the symbol map gives the channel (Cnc.Channels.n.RecipeGantry), which
     /// is where the station's sequence reads them from. Row = position; the column of each
     /// axis is Cnc.RecipeColumn (Cnc.AxisIndex when that is empty). Only rPos carries a value; rVel,
@@ -255,7 +255,7 @@ namespace Nova.Wpf.App.Services.Twincat
                     if (channel.PlcChannel < 1)
                     {
                         Logger.WriteLog(LogType.Info, "PLC", "Recipe",
-                            channel.Name + " has no PlcChannel in CncRecipe.json - its positions are not written to the PLC.", string.Empty);
+                            channel.Name + " has no PlcChannel in CncRecipe.csv - its positions are not written to the PLC.", string.Empty);
                         continue;
                     }
 
@@ -438,13 +438,13 @@ namespace Nova.Wpf.App.Services.Twincat
             return channel;
         }
 
-        /// <summary>The CNC channel's recipe table, from CncRecipe.json and the symbol map.</summary>
+        /// <summary>The CNC channel's recipe table, from CncRecipe.csv and the symbol map.</summary>
         private RecipeTable CncTable(CncChannelRecipe channel)
         {
             CncChannelSymbols map = channel.PlcChannel >= 1 ? _cnc.ChannelMap(channel.PlcChannel) : null;
             if (map == null || map.RecipeGantry < 1)
             {
-                throw new InvalidOperationException(channel.Name + " has no recipe table in the PLC. Give its \"PlcChannel\" (Data\\CncRecipe.json) "
+                throw new InvalidOperationException(channel.Name + " has no recipe table in the PLC. Give its \"PlcChannel\" (Data\\CncRecipe.csv) "
                     + "a RecipeGantry under Cnc.Channels in Data\\" + PlcSymbolMap.FileName + ".");
             }
 

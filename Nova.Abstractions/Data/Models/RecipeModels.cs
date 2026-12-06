@@ -55,7 +55,7 @@ namespace Nova.Abstractions.Data.Models
     }
 
     /// <summary>
-    /// One CNC channel of the Recipe page's CNC tab (Data\CncRecipe.json): which servo
+    /// One CNC channel of the Recipe page's CNC tab (Data\CncRecipe.csv): which servo
     /// drives each of its axes, and its named positions, each taught on every axis.
     /// </summary>
     public sealed class CncChannelRecipe

@@ -278,7 +278,7 @@
     "Channel": "GVL_Channel_Interface.CNCData.CNC_Ch[{channel}]",
     "AxisEnable": "GVL_Channel_Interface.CNCData.bEnable",
     "AxesPerChannel": 7,
-    // HMI channel ("PlcChannel" in Data\CncRecipe.json) -> PLC channel and the FB_Recipe
+    // HMI channel ("PlcChannel" in Data\CncRecipe.csv) -> PLC channel and the FB_Recipe
     // (Recipe.Gantry index) its positions are written to. Dispensing_Stn_A_Auto.Load_Pos
     // reads Recipe[4]. PLC TODO: station 2 has no sequence yet; 5 is the next free table.
     "Channels": {

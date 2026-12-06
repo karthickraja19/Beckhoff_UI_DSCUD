@@ -15,7 +15,7 @@ namespace Nova.ViewModels.Pages.Recipe
 {
     /// <summary>
     /// The Setting page's CNC tab, "Jog &amp; Teach" view (it was the Recipe page's CNC tab; hosted by
-    /// <see cref="Nova.ViewModels.Pages.Audio.CncTabViewModel"/>). A CNC channel is selected (Data\CncRecipe.json), its
+    /// <see cref="Nova.ViewModels.Pages.Audio.CncTabViewModel"/>). A CNC channel is selected (Data\CncRecipe.csv), its
     /// X1, Y1, Z1, X2, Z2 (linear) and A, R (rotational) axes jog while their buttons are
     /// held, their live positions are shown, and the channel's recipe - a table of the
     /// positions named in the JSON, one column per axis - is typed, or taught row by row
@@ -168,7 +168,7 @@ namespace Nova.ViewModels.Pages.Recipe
         /// <summary>The channel the CNC tab asked for (<see cref="SelectPlcChannel"/>); 0 = none asked, the first is shown.</summary>
         private int _plcChannel;
 
-        /// <summary>Shows the channel whose "PlcChannel" in Data\CncRecipe.json is <paramref name="number"/> (the CNC tab's selector).</summary>
+        /// <summary>Shows the channel whose "PlcChannel" in Data\CncRecipe.csv is <paramref name="number"/> (the CNC tab's selector).</summary>
         public void SelectPlcChannel(int number)
         {
             _plcChannel = number;
@@ -330,7 +330,7 @@ namespace Nova.ViewModels.Pages.Recipe
         {
             if (FindChannel(SelectedChannel) == null)
             {
-                _dialogService.ShowInfo("No CNC channel is configured in Data\\CncRecipe.json.", "CNC");
+                _dialogService.ShowInfo("No CNC channel is configured in Data\\CncRecipe.csv.", "CNC");
                 return;
             }
 
@@ -347,7 +347,7 @@ namespace Nova.ViewModels.Pages.Recipe
         {
             if (FindChannel(SelectedChannel) == null)
             {
-                _dialogService.ShowInfo("No CNC channel is configured in Data\\CncRecipe.json.", "CNC");
+                _dialogService.ShowInfo("No CNC channel is configured in Data\\CncRecipe.csv.", "CNC");
                 return;
             }
 
@@ -361,7 +361,7 @@ namespace Nova.ViewModels.Pages.Recipe
             List<CncAxisItem> mapped = Axes.Where(item => item.IsMapped).ToList();
             if (mapped.Count == 0)
             {
-                _dialogService.ShowInfo("No axis of " + SelectedChannel + " is mapped to a servo in Data\\CncRecipe.json.", "CNC");
+                _dialogService.ShowInfo("No axis of " + SelectedChannel + " is mapped to a servo in Data\\CncRecipe.csv.", "CNC");
                 return;
             }
 

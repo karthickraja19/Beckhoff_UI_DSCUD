@@ -304,7 +304,7 @@
                                        Text="{loc:TrBinding SelectedChannel, StringFormat='{}{0} Recipe'}"/>
                         </StackPanel>
 
-                        <!-- Rows are the positions named in CncRecipe.json; the columns X1 ... Z2
+                        <!-- Rows are the positions named in CncRecipe.csv; the columns X1 ... Z2
                              come from the view model (DynamicGridHelper builds them). Teach fills
                              the selected row from the live positions. -->
                         <DataGrid Style="{StaticResource Nova.DataGrid}"
