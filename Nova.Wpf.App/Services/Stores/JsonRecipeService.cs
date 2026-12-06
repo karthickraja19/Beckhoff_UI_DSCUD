@@ -20,9 +20,7 @@ namespace Nova.Core.Services
 
         private const string RobotRecipeJsonFile = "RobotRecipe.json";
         private const string RobotRecipeCsvFile = "RoboReceipe_Param.csv";
-
-        //private const string CncRecipeJsonFile = "CncRecipe.json";
-        private const string CncRecipeJsonFile = "CncRecipe.csv";
+        private const string CncRecipeJsonFile = "CncRecipe.json";
         private const string EditLogFile = "Recipe_Edit_Log.csv";
 
         private readonly string _dataDirectory;
@@ -66,7 +64,7 @@ namespace Nova.Core.Services
 
             RecipeChanged?.Invoke(this, EventArgs.Empty);
         }
-       
+
         private static string FindSourceProjectDataDirectory()
         {
             try
@@ -670,7 +668,7 @@ namespace Nova.Core.Services
             return SaveRobotRecipeDynamic(newDoc);
         }
 
-        /// <summary>Data\CncRecipe.csv: { "Channels": [ { Name, PlcChannel, Axes: [ { Axis, Servo, Position } ] } ] }.</summary>
+        /// <summary>Data\CncRecipe.json: { "Channels": [ { Name, PlcChannel, Axes: [ { Axis, Servo, Position } ] } ] }.</summary>
         private sealed class CncRecipeFile
         {
             public List<CncChannelRecipe> Channels { get; set; } = new List<CncChannelRecipe>();

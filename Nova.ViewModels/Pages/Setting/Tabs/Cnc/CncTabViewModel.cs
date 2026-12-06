@@ -68,7 +68,7 @@ namespace Nova.ViewModels.Pages.Audio
             Channel = new CncChannelViewModel(service, dialog, orchestrator);
             Positions = positions;
 
-            // The channels the symbol map gives, named as Data\CncRecipe.csv names them.
+            // The channels the symbol map gives, named as Data\CncRecipe.json names them.
             Dictionary<int, string> names = new Dictionary<int, string>();
             try
             {
