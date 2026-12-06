@@ -136,6 +136,7 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             Recipe = Recipe ?? new RecipeSymbols();
             Calibration = Calibration ?? new CalibrationSymbols();
             Calibration.StaticDynamic = Calibration.StaticDynamic ?? new StaticDynamicSymbols();
+            Calibration.NinePoint = Calibration.NinePoint ?? new NinePointSymbols();
             Cnc = Cnc ?? new CncSymbols();
             Cnc.Members = Cnc.Members ?? new CncMemberSymbols();
             Cnc.AxisCommand = Cnc.AxisCommand ?? new CncAxisCommandSymbols();
@@ -245,6 +246,14 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             add("Calibration.StaticDynamic.VisionX", sd.VisionX);
             add("Calibration.StaticDynamic.VisionY", sd.VisionY);
             add("Calibration.StaticDynamic.VisionZ", sd.VisionZ);
+
+            NinePointSymbols np = Calibration.NinePoint ?? new NinePointSymbols();
+            add("Calibration.NinePoint.Station", np.Station);
+            add("Calibration.NinePoint.Start", np.Start);
+            add("Calibration.NinePoint.Stop", np.Stop);
+            add("Calibration.NinePoint.Reset", np.Reset);
+            add("Calibration.NinePoint.Status", np.Status);
+            add("Calibration.NinePoint.Points", np.Points);
 
             if (Calibration.Repeatability != null)
             {
@@ -496,6 +505,33 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         /// <summary>The Static &amp; Dynamic tab: the PLC's GVL_StaticDynamic (Static_Seq / Dynamic_Seq).</summary>
         public StaticDynamicSymbols StaticDynamic { get; set; } = new StaticDynamicSymbols();
+
+        /// <summary>The 9-Point tab's run side: the PLC's GVL_NinePoint (NinePoint_Calibration).</summary>
+        public NinePointSymbols NinePoint { get; set; } = new NinePointSymbols();
+    }
+
+    /// <summary>
+    /// The PLC's nine point interface, GVL_NinePoint, read by the sequence NinePoint_Calibration.
+    /// Start / Stop / Reset are rising edges (R_TRIG in the sequence). The positions come from
+    /// the teach table (<see cref="CalibrationTeachSymbols.NinePoint"/>), not from here.
+    /// </summary>
+    public sealed class NinePointSymbols
+    {
+        /// <summary>GVL_NinePoint.STATIONS: stations 1 .. n.</summary>
+        public int Stations { get; set; } = 4;
+
+        // HMI to PLC
+        public string Station { get; set; } = string.Empty;     // INT: 1..Stations
+        public string Start { get; set; } = string.Empty;       // BOOL, rising edge
+        public string Stop { get; set; } = string.Empty;        // BOOL, rising edge: end the run now
+        public string Reset { get; set; } = string.Empty;       // BOOL, rising edge: clear Done / Failed
+
+        // PLC to HMI
+        public string Status { get; set; } = string.Empty;      // ST_NinePointStatus, followed whole
+        public string Points { get; set; } = string.Empty;      // ARRAY[1..9] OF ST_NinePointPoint, each followed
+
+        /// <summary>What a run needs: the station, Start, Stop and the status.</summary>
+        public bool CanRun => PlcSymbolMap.Has(Station) && PlcSymbolMap.Has(Start) && PlcSymbolMap.Has(Stop) && PlcSymbolMap.Has(Status);
     }
 
     /// <summary>

@@ -1,0 +1,356 @@
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using CommunityToolkit.Mvvm.ComponentModel;
+using CommunityToolkit.Mvvm.Input;
+using Nova.Abstractions.Machine.Enums;
+using Nova.Abstractions.Machine.Interfaces;
+using Nova.Abstractions.Services;
+using Nova.ViewModels.Common;
+
+namespace Nova.ViewModels.Pages.Calibration
+{
+    /// <summary>
+    /// One dot of the 3 x 3 view: a fixed place in the grid. The PLC says which of its nine points
+    /// sits there (ST_NinePointPoint.nRow / nColumn) once the sequence reaches it.
+    /// </summary>
+    public sealed partial class NinePointRow : ObservableObject
+    {
+        public NinePointRow(int gridRow, int gridColumn)
+        {
+            GridRow = gridRow;
+            GridColumn = gridColumn;
+        }
+
+        /// <summary>0-based row / column of the dot in the 3 x 3 view.</summary>
+        public int GridRow { get; }
+
+        public int GridColumn { get; }
+
+        /// <summary>The PLC's point number at this place; empty until the sequence reaches it.</summary>
+        [ObservableProperty] private string _label = string.Empty;
+
+        /// <summary>"Idle", "Current", "OK" or "NG" - the view colours the dot with it (OK = green).</summary>
+        [ObservableProperty] private string _state = "Idle";
+
+        /// <summary>Offset, target, actual and vision reply of the point, for the dot's tooltip.</summary>
+        [ObservableProperty] private string _details = string.Empty;
+    }
+
+    /// <summary>
+    /// Config &gt; Calibration &gt; 9-Point: the HMI side of the PLC's NinePoint_Calibration.
+    /// The selected station's teach record (GVL_CalTeach.aNinePoint: start X / Y, X / Y channel,
+    /// FOV Z) with Edit / Save; the station, Start / Stop / Reset (GVL_NinePoint); and the nine
+    /// points as dots. The grid and motion settings are the PLC's own (GVL_NinePoint, persistent).
+    /// </summary>
+    /// <remarks>
+    /// The PLC owns the calibration: the checks before a run, the moves (Z to the FOV height, X / Y
+    /// to the start position, every other point at start + offset), the vision triggers and the
+    /// result. This only sends what the operator chose and shows what the PLC reports.
+    /// </remarks>
+    public sealed partial class NinePointViewModel : ObservableObject, IEditableTab, IActivatableTab
+    {
+        private const string Name = "9-Point Calibration";
+        private const int PointCount = 9;
+
+        private readonly ICalibrationService _calibration;
+        private readonly INinePointService _service;
+        private readonly IDialogService _dialog;
+        private readonly IMachineOrchestrator _orchestrator;
+        private readonly SynchronizationContext _ui = SynchronizationContext.Current;
+
+        private IDisposable _following;
+
+        public NinePointViewModel(ICalibrationService calibration, INinePointService service, IDialogService dialog, IMachineOrchestrator orchestrator = null)
+        {
+            _calibration = calibration ?? throw new ArgumentNullException(nameof(calibration));
+            _service = service ?? throw new ArgumentNullException(nameof(service));
+            _dialog = dialog ?? throw new ArgumentNullException(nameof(dialog));
+            _orchestrator = orchestrator;
+
+            Teach = new CalibrationTableViewModel(new NinePointTable(), calibration, dialog, Name);
+            Teach.PropertyChanged += OnTeachChanged;
+            Teach.Rows.CollectionChanged += (sender, e) => ShowSelectedRecipe();
+
+            for (int row = 0; row < 3; row++)
+                for (int column = 0; column < 3; column++)
+                    Points.Add(new NinePointRow(row, column));
+
+            ShowSelectedRecipe();
+
+            _service.StatusChanged += OnStatusChanged;
+            if (_orchestrator != null)
+                _orchestrator.OnMachineStatusChanged += OnMachineStatusChanged;
+
+            ShowStatus();
+        }
+
+        public string Title => Name;
+
+        public string Icon => "LayoutGrid";
+
+        /// <summary>The teach table with its Edit / Cancel / Save, written to GVL_CalTeach.aNinePoint.</summary>
+        public CalibrationTableViewModel Teach { get; }
+
+        /// <summary>The nine dots, one per place of the 3 x 3 grid.</summary>
+        public ObservableCollection<NinePointRow> Points { get; } = new ObservableCollection<NinePointRow>();
+
+        /// <summary>
+        /// The recipe of the station in the Station box only: the same row object as in
+        /// <see cref="CalibrationTableViewModel.Rows"/>, so what is typed here is what Save takes.
+        /// </summary>
+        public ObservableCollection<Recipe.DynamicGridRow> SelectedStationRecipe { get; } = new ObservableCollection<Recipe.DynamicGridRow>();
+
+        private void OnTeachChanged(object sender, PropertyChangedEventArgs e)
+        {
+            switch (e.PropertyName)
+            {
+                case nameof(CalibrationTableViewModel.IsEditing):
+                    OnPropertyChanged(nameof(IsEditing));
+                    OnPropertyChanged(nameof(CanStart));
+                    break;
+                case nameof(CalibrationTableViewModel.SelectedStation):
+                    OnPropertyChanged(nameof(CanStart));
+                    ShowSelectedRecipe();
+                    break;
+            }
+        }
+
+        /// <summary>Shows the selected station's row; one row per station, in the Station box's order.</summary>
+        private void ShowSelectedRecipe()
+        {
+            Recipe.DynamicGridRow row = null;
+            if (Teach.SelectedStation != null)
+            {
+                int index = Teach.Stations.IndexOf(Teach.SelectedStation);
+                if (index >= 0 && index < Teach.Rows.Count)
+                    row = Teach.Rows[index];
+            }
+
+            if (SelectedStationRecipe.Count == 1 && ReferenceEquals(SelectedStationRecipe[0], row))
+                return;
+
+            SelectedStationRecipe.Clear();
+            if (row != null)
+                SelectedStationRecipe.Add(row);
+        }
+
+        /// <summary>The station can be changed while no run is active (also with the PLC offline, to look at a recipe).</summary>
+        public bool CanPickStation => !IsBusy;
+
+
+        // ==================================================================
+        // Edit (the teach table)
+        // ==================================================================
+
+        public bool IsEditing => Teach.IsEditing;
+
+        public void CancelEdit()
+        {
+            Teach.CancelEdit();
+        }
+
+
+        // ==================================================================
+        // Run buttons (GVL_NinePoint.nStation, bStart, bStop, bReset)
+        // ==================================================================
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanStart), nameof(CanStop), nameof(CanReset))]
+        private bool _isLive;
+
+        [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(CanStart), nameof(CanStop), nameof(CanReset), nameof(NeedsAuto), nameof(CanPickStation))]
+        private bool _isBusy;
+
+        /// <summary>The PLC is there, no run is active, the table is saved and a station the PLC serves is picked.</summary>
+        public bool CanStart => _service.IsAvailable && IsLive && !IsBusy && !Teach.IsEditing
+            && Teach.SelectedStation != null && Teach.SelectedStation.Number <= _service.StationCount;
+
+        /// <summary>Stop ends an active run - also one paused by an alarm.</summary>
+        public bool CanStop => _service.IsAvailable && IsLive && IsBusy;
+
+        /// <summary>The PLC clears the result only while no run is active.</summary>
+        public bool CanReset => _service.IsAvailable && IsLive && !IsBusy;
+
+        /// <summary>
+        /// Asks, then sends the station and Start. Whether the run may start is the PLC's check;
+        /// when it refuses, its reason comes back as the error shown.
+        /// </summary>
+        [RelayCommand]
+        private async Task Start()
+        {
+            if (!CanStart)
+                return;
+
+            int station = Teach.SelectedStation.Number;
+
+            NinePointTeach teach;
+            try
+            {
+                teach = _calibration.LoadNinePoint().FirstOrDefault(s => s.Station == station);
+            }
+            catch (Exception ex)
+            {
+                _dialog.ShowError(ex.Message, Name);
+                return;
+            }
+
+            string saved = teach != null
+                ? " (saved: X " + Text(teach.X) + ", Y " + Text(teach.Y) + ", FOV Z " + Text(teach.FovZ) + " mm)"
+                : string.Empty;
+            string question = "Start the " + Name + " on Station " + station + "?\n\n"
+                + "The PLC moves Z to the FOV height and X / Y to the station's start position" + saved
+                + ", then runs the other eight points.\n\nThe machine will move.";
+            if (!_dialog.Confirm(question, Name))
+                return;
+
+            await Send(() => _service.StartAsync(station));
+        }
+
+        [RelayCommand]
+        private Task Stop()
+        {
+            return Send(() => _service.StopAsync());
+        }
+
+        [RelayCommand]
+        private Task Reset()
+        {
+            return Send(() => _service.ResetAsync());
+        }
+
+        private async Task Send(Func<Task> command)
+        {
+            try
+            {
+                await command();
+            }
+            catch (Exception ex)
+            {
+                _dialog.ShowError(ex.Message, Name);
+            }
+        }
+
+
+        // ==================================================================
+        // What the PLC reports (GVL_NinePoint.stStatus, aPoints)
+        // ==================================================================
+
+        /// <summary>"n / 9 points Vision OK" under the dots; empty while the PLC is not there.</summary>
+        [ObservableProperty] private string _pointsOkText = string.Empty;
+
+        /// <summary>The machine is not running its auto sequence, which a run needs (the PLC refuses Start otherwise).</summary>
+        public bool NeedsAuto => _orchestrator != null && !_orchestrator.IsAutoRunning && !IsBusy;
+
+        public string AutoHint => _orchestrator == null
+            ? string.Empty
+            : "Machine: " + _orchestrator.CurrentStatus + ". A run needs the run mode CALIBRATION and AUTO - turn Manual mode off and press START on the indicator bar.";
+
+        /// <summary>Follows the PLC's status while the tab is on screen.</summary>
+        public void Activate()
+        {
+            if (_following == null && _service.IsAvailable)
+                _following = _service.FollowStatus();
+
+            ShowStatus();
+        }
+
+        public void Deactivate()
+        {
+            IDisposable following = _following;
+            _following = null;
+            if (following != null)
+                following.Dispose();
+        }
+
+        /// <summary>Raised on any thread.</summary>
+        private void OnStatusChanged(object sender, EventArgs e)
+        {
+            Post(ShowStatus);
+        }
+
+        private void OnMachineStatusChanged(MachineStatus status)
+        {
+            Post(() =>
+            {
+                OnPropertyChanged(nameof(NeedsAuto));
+                OnPropertyChanged(nameof(AutoHint));
+            });
+        }
+
+        private void Post(Action action)
+        {
+            if (_ui == null)
+                action();
+            else
+                _ui.Post(_ => action(), null);
+        }
+
+        private void ShowStatus()
+        {
+            NinePointStatus status = _service.IsAvailable ? (_service.Status ?? NinePointStatus.NotLive) : NinePointStatus.NotLive;
+            IsLive = status.IsLive;
+            IsBusy = status.IsLive && status.IsBusy;
+
+            if (!status.IsLive)
+            {
+                PointsOkText = string.Empty;
+                ShowPoints(null, 0);
+                return;
+            }
+
+            PointsOkText = status.PointsOk + " / " + PointCount + " points Vision OK";
+            ShowPoints(status.Points, status.IsBusy ? status.CurrentPoint : 0);
+
+            OnPropertyChanged(nameof(NeedsAuto));
+            OnPropertyChanged(nameof(AutoHint));
+        }
+
+        /// <summary>
+        /// Puts each point the PLC has reached on its place of the grid (its nRow / nColumn); a place no
+        /// point has reached yet stays grey. Green = the PLC's Vision OK for that point.
+        /// </summary>
+        private void ShowPoints(IReadOnlyList<NinePointPointStatus> points, int current)
+        {
+            NinePointPointStatus start = points != null ? points.FirstOrDefault(p => p.Number == 1 && p.IsPlanned) : null;
+
+            foreach (NinePointRow dot in Points)
+            {
+                NinePointPointStatus p = points != null
+                    ? points.FirstOrDefault(x => x.IsPlanned && x.Row - 1 == dot.GridRow && x.Column - 1 == dot.GridColumn)
+                    : null;
+
+                if (p == null)
+                {
+                    dot.Label = string.Empty;
+                    dot.State = "Idle";
+                    dot.Details = "Not reached yet.";
+                    continue;
+                }
+
+                dot.Label = p.Number.ToString(CultureInfo.InvariantCulture);
+                dot.State = p.VisionOk ? "OK" : p.TriggerSent ? "NG" : p.Number == current ? "Current" : "Idle";
+
+                bool measured = p.TriggerSent || p.ActualX != 0 || p.ActualY != 0;
+                dot.Details = "Point " + p.Number + " (row " + p.Row + ", column " + p.Column + ")"
+                    + "\nOffset X " + (start != null ? Text(p.CommandedX - start.CommandedX) : "-")
+                    + ", Y " + (start != null ? Text(p.CommandedY - start.CommandedY) : "-")
+                    + "\nTarget X " + Text(p.CommandedX) + ", Y " + Text(p.CommandedY)
+                    + "\nActual X " + (measured ? Text(p.ActualX) : "-") + ", Y " + (measured ? Text(p.ActualY) : "-")
+                    + "\nVision: " + (p.VisionOk ? "OK" : p.TriggerSent ? "NG" : "-")
+                    + (p.VisionReply.Length > 0 ? " (" + p.VisionReply + ")" : string.Empty);
+            }
+        }
+
+        private static string Text(double value)
+        {
+            return value.ToString("0.###", CultureInfo.InvariantCulture);
+        }
+    }
+}

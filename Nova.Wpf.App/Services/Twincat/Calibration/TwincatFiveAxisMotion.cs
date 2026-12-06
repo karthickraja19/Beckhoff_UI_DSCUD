@@ -2,7 +2,8 @@
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
-using Master.Sequences.FiveAxis;
+using Master.Sequences;
+using Master.Sequences.Models;
 using Nova.Abstractions.Machine.Enums;
 using Nova.Abstractions.Machine.Interfaces;
 using Nova.Abstractions.Services;

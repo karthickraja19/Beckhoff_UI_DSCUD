@@ -1,0 +1,349 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
+using Nova.Abstractions.Services;
+using Nova.Alarm;
+using Nova.Wpf.App.Services.Twincat.Mapping;
+using Teal.Library.Log;
+
+namespace Nova.Wpf.App.Services.Twincat
+{
+    /// <summary>
+    /// <see cref="INinePointService"/> over the PLC's GVL_NinePoint (symbol map:
+    /// Calibration.NinePoint). NinePoint_Calibration runs the whole calibration; this only writes
+    /// the station, pulses Start / Stop / Reset and shows what the sequence reports. The grid and
+    /// motion settings are the PLC's own (GVL_NinePoint, persistent): not read or written here.
+    /// </summary>
+    /// <remarks>
+    /// Start, Stop and Reset are rising edges (R_TRIG in the sequence), each held TRUE for 200 ms.
+    /// The status struct (stStatus) and each point (aPoints[1..9]) are followed whole with ADS
+    /// notifications, only while the tab is on screen. The structs are mirrored below, laid out
+    /// as TwinCAT does; PlcSubscriptions checks their size against the PLC's.
+    /// </remarks>
+    public sealed class TwincatNinePointService : INinePointService
+    {
+        private const int PulseMs = 200;
+        private const int PointCount = 9;
+
+        private readonly TwincatPlcConnection _plc;
+        private readonly PlcSubscriptions _subscriptions;
+        private readonly NinePointSymbols _map;
+        private readonly object _statusGate = new object();
+
+        private NinePointStatus _status = NinePointStatus.NotLive;
+        private int _followers;
+        private int _refreshQueued;
+
+        public TwincatNinePointService(TwincatPlcConnection plc, PlcSubscriptions subscriptions, CalibrationSymbols map)
+        {
+            _plc = plc ?? throw new ArgumentNullException(nameof(plc));
+            _subscriptions = subscriptions ?? throw new ArgumentNullException(nameof(subscriptions));
+            _map = (map != null ? map.NinePoint : null) ?? new NinePointSymbols();
+
+            _subscriptions.ValueChanged += OnValueChanged;
+            _subscriptions.LiveChanged += (sender, e) => QueueRefresh();
+        }
+
+        public bool IsAvailable => _map.CanRun;
+
+        public string UnavailableReason => IsAvailable
+            ? string.Empty
+            : "Calibration.NinePoint (Station, Start, Stop, Status) is blank in Data\\" + PlcSymbolMap.FileName
+              + ": the PLC has no nine point interface.";
+
+        public int StationCount => Math.Max(1, _map.Stations);
+
+        public NinePointStatus Status
+        {
+            get
+            {
+                lock (_statusGate)
+                {
+                    return _status;
+                }
+            }
+        }
+
+        public event EventHandler StatusChanged;
+
+        // ==================================================================
+        // Commands
+        // ==================================================================
+
+        public Task StartAsync(int station)
+        {
+            if (!IsAvailable)
+                return Task.FromException(new InvalidOperationException(UnavailableReason));
+            if (station < 1 || station > StationCount)
+                return Task.FromException(new ArgumentOutOfRangeException(nameof(station), "Station " + station + " is not one the PLC serves (1 to " + StationCount + ")."));
+
+            return Task.Run(() =>
+            {
+                RequireLive();
+                _plc.WriteSymbol(_map.Station.Trim(), (short)station);
+                Pulse(_map.Start);
+                Logger.WriteLog(LogType.Info, "PLC", "NinePoint", "Start on station " + station + ".", string.Empty);
+                QueueRefresh();
+
+                // The sequence takes the edge in its next cycle, well inside the pulse: it is now either
+                // running (bBusy) or has refused (bFailed + sFailReason, its Refuse method).
+                string status = _map.Status.Trim();
+                if (!Convert.ToBoolean(_plc.ReadSymbol(status + ".bBusy")) && Convert.ToBoolean(_plc.ReadSymbol(status + ".bFailed")))
+                {
+                    string reason = (Convert.ToString(_plc.ReadSymbol(status + ".sFailReason")) ?? string.Empty).Trim();
+                    throw new InvalidOperationException("The PLC did not start the calibration: "
+                        + (reason.Length > 0 ? reason : "no reason given") + ".");
+                }
+            });
+        }
+
+        public Task StopAsync()
+        {
+            return PulseAsync(_map.Stop, "Stop");
+        }
+
+        public Task ResetAsync()
+        {
+            return PulseAsync(_map.Reset, "Reset");
+        }
+
+        private Task PulseAsync(string symbol, string name)
+        {
+            if (!PlcSymbolMap.Has(symbol))
+            {
+                return Task.FromException(new InvalidOperationException(
+                    "Calibration.NinePoint." + name + " is blank in Data\\" + PlcSymbolMap.FileName + "."));
+            }
+
+            return Task.Run(() =>
+            {
+                RequireLive();
+                Pulse(symbol);
+                Logger.WriteLog(LogType.Info, "PLC", "NinePoint", name + " pressed.", string.Empty);
+                QueueRefresh();
+            });
+        }
+
+        private void RequireLive()
+        {
+            if (!_plc.IsConnected)
+                throw new InvalidOperationException("the PLC at " + _plc.Address + " is not reachable or not in Run");
+        }
+
+        /// <summary>The sequence acts on the rising edge and does not clear the bit itself.</summary>
+        private void Pulse(string symbol)
+        {
+            _plc.WriteSymbol(symbol.Trim(), true);
+            try
+            {
+                Thread.Sleep(PulseMs);
+            }
+            finally
+            {
+                _plc.WriteSymbol(symbol.Trim(), false);
+            }
+        }
+
+        // ==================================================================
+        // Status
+        // ==================================================================
+
+        private string PointSymbol(int point)
+        {
+            return _map.Points.Trim() + "[" + point + "]";
+        }
+
+        public IDisposable FollowStatus()
+        {
+            var symbols = new List<KeyValuePair<string, Type>>();
+            if (PlcSymbolMap.Has(_map.Status))
+                symbols.Add(new KeyValuePair<string, Type>(_map.Status.Trim(), typeof(ST_NinePointStatus)));
+            if (PlcSymbolMap.Has(_map.Points))
+            {
+                for (int i = 1; i <= PointCount; i++)
+                    symbols.Add(new KeyValuePair<string, Type>(PointSymbol(i), typeof(ST_NinePointPoint)));
+            }
+
+            IDisposable following = _subscriptions.Follow(symbols);
+            Interlocked.Increment(ref _followers);
+            QueueRefresh();
+            return new Handle(() =>
+            {
+                following.Dispose();
+                Interlocked.Decrement(ref _followers);
+                QueueRefresh();
+            });
+        }
+
+        /// <summary>Raised on the ADS thread: only queues the refresh.</summary>
+        private void OnValueChanged(object sender, string symbol)
+        {
+            if (Volatile.Read(ref _followers) < 1 || !IsStatusSymbol(symbol))
+                return;
+
+            QueueRefresh();
+        }
+
+        private bool IsStatusSymbol(string symbol)
+        {
+            if (string.IsNullOrEmpty(symbol))
+                return false;
+            if (Same(symbol, _map.Status))
+                return true;
+
+            return PlcSymbolMap.Has(_map.Points)
+                && symbol.StartsWith(_map.Points.Trim() + "[", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static bool Same(string a, string b)
+        {
+            return PlcSymbolMap.Has(b) && string.Equals(a, b.Trim(), StringComparison.OrdinalIgnoreCase);
+        }
+
+        /// <summary>One refresh waiting at a time; a change that arrives while one runs queues the next.</summary>
+        private void QueueRefresh()
+        {
+            if (Interlocked.Exchange(ref _refreshQueued, 1) == 1)
+                return;
+
+            Task.Run(() =>
+            {
+                Interlocked.Exchange(ref _refreshQueued, 0);
+                try
+                {
+                    Refresh();
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteLog(LogType.Error, "PLC", "NinePoint", "The nine point status could not be read: " + ex.Message, ex.ToString());
+                }
+            });
+        }
+
+        private void Refresh()
+        {
+            // Not live while not followed, while the PLC is not there, or while stStatus could not be
+            // subscribed (PlcSubscriptions logs a missing symbol or a size that is not ST_NinePointStatus's).
+            NinePointStatus status;
+            ST_NinePointStatus plc;
+            if (Volatile.Read(ref _followers) < 1 || !_subscriptions.IsLive || !_subscriptions.TryGet(_map.Status.Trim(), out plc))
+            {
+                status = NinePointStatus.NotLive;
+            }
+            else
+            {
+                status = new NinePointStatus
+                {
+                    IsLive = true,
+                    IsBusy = plc.bBusy,
+                    CurrentPoint = plc.nCurrentPoint,
+                    PointsOk = plc.nPointsOk,
+                    Points = ReadPoints()
+                };
+            }
+
+            lock (_statusGate)
+            {
+                _status = status;
+            }
+
+            StatusChanged?.Invoke(this, EventArgs.Empty);
+        }
+
+        private IReadOnlyList<NinePointPointStatus> ReadPoints()
+        {
+            var points = new List<NinePointPointStatus>(PointCount);
+            for (int i = 1; i <= PointCount; i++)
+            {
+                ST_NinePointPoint p;
+                if (PlcSymbolMap.Has(_map.Points) && _subscriptions.TryGet(PointSymbol(i), out p))
+                {
+                    points.Add(new NinePointPointStatus
+                    {
+                        Number = i,
+                        Row = p.nRow,
+                        Column = p.nColumn,
+                        CommandedX = p.rCommandedX,
+                        CommandedY = p.rCommandedY,
+                        ActualX = p.rActualX,
+                        ActualY = p.rActualY,
+                        TriggerSent = p.bTriggerSent,
+                        VisionOk = p.bVisionOk,
+                        VisionReply = (p.sVisionReply ?? string.Empty).Trim()
+                    });
+                }
+                else
+                {
+                    points.Add(new NinePointPointStatus { Number = i });
+                }
+            }
+
+            return points;
+        }
+
+        private sealed class Handle : IDisposable
+        {
+            private Action _dispose;
+
+            public Handle(Action dispose)
+            {
+                _dispose = dispose;
+            }
+
+            public void Dispose()
+            {
+                Action dispose = Interlocked.Exchange(ref _dispose, null);
+                if (dispose != null)
+                    dispose();
+            }
+        }
+    }
+
+    /// <summary>
+    /// GVL_NinePoint.stStatus, laid out as TwinCAT does (not pack_mode 1):
+    /// <code>
+    /// nStepNo, nCurrentPoint, nPointsOk : INT;                 0, 2, 4
+    /// bBusy, bDone, bFailed : BOOL;                           6, 7, 8
+    /// sState : STRING(40);                                    9 (41 bytes)
+    /// sFailReason : STRING(50);                               50 (51 bytes) - 101, padded to 102 bytes
+    /// </code>
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 8, CharSet = CharSet.Ansi)]
+    public struct ST_NinePointStatus
+    {
+        public short nStepNo;
+        public short nCurrentPoint;
+        public short nPointsOk;
+        [MarshalAs(UnmanagedType.I1)] public bool bBusy;
+        [MarshalAs(UnmanagedType.I1)] public bool bDone;
+        [MarshalAs(UnmanagedType.I1)] public bool bFailed;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 41)] public string sState;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 51)] public string sFailReason;
+    }
+
+    /// <summary>
+    /// One GVL_NinePoint.aPoints[n], laid out as TwinCAT does (not pack_mode 1):
+    /// <code>
+    /// nRow, nColumn : INT;                                    0, 2
+    /// rCommandedX, rCommandedY, rActualX, rActualY : LREAL;   8, 16, 24, 32
+    /// bTriggerSent, bVisionOk : BOOL;                         40, 41
+    /// sVisionReply : STRING(120);                             42 (121 bytes) - padded to 168 bytes
+    /// </code>
+    /// </summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 8, CharSet = CharSet.Ansi)]
+    public struct ST_NinePointPoint
+    {
+        public short nRow;
+        public short nColumn;
+        public double rCommandedX;
+        public double rCommandedY;
+        public double rActualX;
+        public double rActualY;
+        [MarshalAs(UnmanagedType.I1)] public bool bTriggerSent;
+        [MarshalAs(UnmanagedType.I1)] public bool bVisionOk;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 121)] public string sVisionReply;
+    }
+}

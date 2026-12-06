@@ -1,0 +1,215 @@
+<UserControl x:Class="Nova.Wpf.App.Views.Pages.Calibration.NinePointView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:loc="clr-namespace:Nova.Wpf.UI.Localization;assembly=Nova.Wpf.UI"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
+             xmlns:common="clr-namespace:Nova.Wpf.App.Views.Common"
+             Background="Transparent">
+
+    <!-- Calibration > 9-Point: the selected station's start position (GVL_CalTeach.aNinePoint) with
+         Edit / Save, and the run side of the PLC's NinePoint_Calibration (GVL_NinePoint): station,
+         Start / Stop / Reset and the nine points as the PLC reports them. -->
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <!-- Flat value cell: plain text until Edit mode. DynamicGridHelper looks this
+             key up for every value column and binds IsReadOnly to the grid's DataContext. -->
+        <Style x:Key="ValueCell" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Height" Value="22"/>
+            <Setter Property="Margin" Value="4,0,4,0"/>
+            <Setter Property="Padding" Value="3,0"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+            <Setter Property="HorizontalContentAlignment" Value="Center"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="FontSize" Value="{DynamicResource Nova.FontSize.Body}"/>
+            <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+            <Style.Triggers>
+                <Trigger Property="IsReadOnly" Value="False">
+                    <Setter Property="Background" Value="{DynamicResource RegionBrush}"/>
+                    <Setter Property="BorderThickness" Value="1"/>
+                    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+            <Setter Property="FontSize" Value="{DynamicResource Nova.FontSize.Caption}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <Border Style="{StaticResource Nova.Card}" Margin="{DynamicResource Nova.Card.Gap}">
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <!-- Title, Edit / Cancel / Save (the start positions) -->
+                <Grid Margin="2,0,2,10" DataContext="{Binding Teach}">
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource Nova.SectionTitle}"/>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Nova.ButtonOutline}"
+                                Command="{Binding EditCommand}" IsEnabled="{Binding CanEdit}">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconLucide Kind="Pencil" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{loc:Tr Txt_Edit}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Nova.ButtonOutline}" Margin="8,0,0,0" Content="Cancel"
+                                Command="{Binding CancelCommand}" IsEnabled="{Binding IsEditing}"/>
+                        <Button Style="{StaticResource Nova.ButtonPrimary}" Margin="8,0,0,0"
+                                Command="{Binding SaveCommand}" IsEnabled="{Binding IsEditing}">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconLucide Kind="Save" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{loc:Tr Txt_Save}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- The file could not be read -->
+                <TextBlock Margin="2,0,2,10" TextWrapping="Wrap"
+                           Foreground="{DynamicResource DangerBrush}"
+                           Text="{Binding Teach.LoadError}"
+                           Visibility="{Binding Teach.HasLoadError, Converter={StaticResource BoolToVisibility}}"/>
+
+                <!-- Station and the PLC's Start / Stop / Reset (GVL_NinePoint.nStation, bStart, bStop, bReset) -->
+                <Grid Margin="2,0,2,10">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Station" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
+                        <ComboBox Width="150" VerticalContentAlignment="Center"
+                                  ItemsSource="{Binding Teach.Stations}"
+                                  SelectedItem="{Binding Teach.SelectedStation, Mode=TwoWay}"
+                                  DisplayMemberPath="Name"
+                                  IsEnabled="{Binding CanPickStation}"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Nova.ButtonSuccess}"
+                                Command="{Binding StartCommand}" IsEnabled="{Binding CanStart}">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconLucide Kind="Play" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Start" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Nova.ButtonDanger}" Margin="8,0,0,0"
+                                Command="{Binding StopCommand}" IsEnabled="{Binding CanStop}" ToolTip="End the run now">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconLucide Kind="Square" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Stop" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Nova.ButtonOutline}" Margin="8,0,0,0" Content="Reset"
+                                Command="{Binding ResetCommand}" IsEnabled="{Binding CanReset}"
+                                ToolTip="Clear the result of the last run"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- The recipe of the selected station only (Edit / Save above; Save writes GVL_CalTeach.aNinePoint).
+                     ItemsSource is that station's row of the teach table, so the grid follows the Station box. -->
+                <DataGrid DataContext="{Binding Teach}"
+                          Style="{StaticResource Nova.DataGrid}"
+                          Margin="0,0,0,8"
+                          CanUserSortColumns="False"
+                          AutoGenerateColumns="False"
+                          ItemsSource="{Binding DataContext.SelectedStationRecipe, RelativeSource={RelativeSource AncestorType=UserControl}}"
+                          common:DynamicGridHelper.ColumnsSource="{Binding Columns}"/>
+
+                <!-- The run needs AUTO and the run mode CALIBRATION -->
+                <TextBlock Margin="2,0,2,10" TextWrapping="Wrap"
+                           FontSize="{DynamicResource Nova.FontSize.Caption}"
+                           Foreground="{DynamicResource WarningBrush}"
+                           Text="{Binding AutoHint}"
+                           Visibility="{Binding NeedsAuto, Converter={StaticResource BoolToVisibility}}"/>
+
+                <!-- The nine calibration points as dots, each at its place in the 3 x 3 grid (GVL_NinePoint.aPoints).
+                     Grey = not done, outlined = the point being worked on, green = Vision OK, red = vision answered NG.
+                     Hover a dot for its target, actual position and vision reply. -->
+                <Border Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="8" Padding="14,12"
+                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <StackPanel HorizontalAlignment="Center">
+                        <ItemsControl ItemsSource="{Binding Points}" HorizontalAlignment="Center">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <Grid>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="90"/>
+                                            <RowDefinition Height="90"/>
+                                            <RowDefinition Height="90"/>
+                                        </Grid.RowDefinitions>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="110"/>
+                                        </Grid.ColumnDefinitions>
+                                    </Grid>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemContainerStyle>
+                                <Style TargetType="ContentPresenter">
+                                    <Setter Property="Grid.Row" Value="{Binding GridRow}"/>
+                                    <Setter Property="Grid.Column" Value="{Binding GridColumn}"/>
+                                </Style>
+                            </ItemsControl.ItemContainerStyle>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Grid Width="52" Height="52" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                          ToolTip="{Binding Details}" Background="Transparent">
+                                        <Ellipse StrokeThickness="2">
+                                            <Ellipse.Style>
+                                                <Style TargetType="Ellipse">
+                                                    <Setter Property="Fill" Value="{DynamicResource RegionBrush}"/>
+                                                    <Setter Property="Stroke" Value="{DynamicResource BorderBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding State}" Value="Current">
+                                                            <Setter Property="Stroke" Value="{DynamicResource PrimaryBrush}"/>
+                                                            <Setter Property="StrokeThickness" Value="3"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="OK">
+                                                            <Setter Property="Fill" Value="{DynamicResource SuccessBrush}"/>
+                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="NG">
+                                                            <Setter Property="Fill" Value="{DynamicResource DangerBrush}"/>
+                                                            <Setter Property="Stroke" Value="{DynamicResource DangerBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Ellipse.Style>
+                                        </Ellipse>
+                                        <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   FontWeight="SemiBold" FontSize="{DynamicResource Nova.FontSize.Body}">
+                                            <TextBlock.Style>
+                                                <Style TargetType="TextBlock">
+                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding State}" Value="OK">
+                                                            <Setter Property="Foreground" Value="{DynamicResource ReverseTextBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="NG">
+                                                            <Setter Property="Foreground" Value="{DynamicResource ReverseTextBrush}"/>
+                                                        </DataTrigger>
+                                                        <DataTrigger Binding="{Binding State}" Value="Current">
+                                                            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Style>
+                                        </TextBlock>
+                                    </Grid>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                        <TextBlock Margin="0,8,0,0" HorizontalAlignment="Center" Text="{Binding PointsOkText}"
+                                   FontSize="{DynamicResource Nova.FontSize.Caption}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
+    </Border>
+</UserControl>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -11,9 +12,10 @@ using Nova.ViewModels.Common;
 namespace Nova.ViewModels.Pages.Calibration
 {
     /// <summary>
-    /// The Config page's Calibration section: one tab per table of taught positions (9 point,
-    /// 5 axis translation, 5 axis rotation, camera needle, needle module), then the
-    /// Camera and Robot tabs (V3's calibration screens) with the devices' connection state.
+    /// The Config page's Calibration section: the manual-mode switch and the tabs. Each
+    /// calibration tab (9-Point, 5-Axis, Camera Needle, Needle Module, Static &amp; Dynamic) is
+    /// one class of its own in Nova.Wpf.App\Calibrations, built by the app and handed in here;
+    /// this class only shows them, then the Camera and Robot tabs with the devices' connection state.
     /// </summary>
     /// <remarks>
     /// The PLC runs a calibration only in MANUAL or AUTO_RUNNING. Manual mode is a switch
@@ -37,15 +39,14 @@ namespace Nova.ViewModels.Pages.Calibration
         [ObservableProperty]
         private TabItemViewModel _selectedTab;
 
+        /// <param name="calibrationTabs">The calibration tabs, in the order they are shown (Nova.Wpf.App\Calibrations).</param>
         public CalibrationViewModel(
-            ICalibrationService calibration,
             IDialogService dialog,
+            IEnumerable<TabItemViewModel> calibrationTabs,
             IMachineOrchestrator orchestrator = null,
             IConnectionStatusService connections = null,
-            IRobotIOService robots = null,
-            IStaticDynamicService staticDynamic = null)
+            IRobotIOService robots = null)
         {
-            if (calibration == null) throw new ArgumentNullException(nameof(calibration));
             _dialog = dialog ?? throw new ArgumentNullException(nameof(dialog));
             _orchestrator = orchestrator;
 
@@ -53,28 +54,11 @@ namespace Nova.ViewModels.Pages.Calibration
                 _orchestrator.OnMachineStatusChanged += OnMachineStatusChanged;
 
             Tabs = new ObservableCollection<TabItemViewModel>();
-            foreach (CalibrationTable table in new CalibrationTable[]
-                     {
-                         new NinePointTable(), null, new CameraNeedleTable(), new NeedleModuleTable()
-                     })
-            {
-                if (table == null)
-                {
-                    // 5 axis: translation and rotation on one tab, one Start / Stop for the one sequence.
-                    var fiveAxis = new FiveAxisViewModel(calibration, dialog);
-                    Tabs.Add(new TabItemViewModel(fiveAxis.Title, fiveAxis.Icon, fiveAxis));
-                    continue;
-                }
 
-                Tabs.Add(new TabItemViewModel(table.Title, table.Icon, new CalibrationTableViewModel(table, calibration, dialog)));
-            }
-
-            // Static & Dynamic: the CCD verification the PLC's Static_Seq / Dynamic_Seq run. It needs the
-            // machine in AUTO, so unlike the tables it is not a manual-mode job.
-            if (staticDynamic != null)
+            if (calibrationTabs != null)
             {
-                var staticDynamicTab = new StaticDynamicViewModel(staticDynamic, dialog, orchestrator);
-                Tabs.Add(new TabItemViewModel(staticDynamicTab.Title, staticDynamicTab.Icon, staticDynamicTab));
+                foreach (TabItemViewModel tab in calibrationTabs)
+                    Tabs.Add(tab);
             }
 
             // V3's Camera and Robot calibration screens: the devices and whether they are connected.

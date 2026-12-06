@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:calibrationVm="clr-namespace:Nova.ViewModels.Pages.Calibration;assembly=Nova.ViewModels"
              xmlns:local="clr-namespace:Nova.Wpf.App.Views.Pages.Calibration"
+             xmlns:calibrations="clr-namespace:Nova.Wpf.App.Calibrations"
              Background="Transparent">
 
     <!-- The Config page's Calibration section: the manual-mode switch on top, then one
@@ -30,17 +31,26 @@
                     ItemsSource="{Binding Tabs}"
                     SelectedItem="{Binding SelectedTab}">
             <TabControl.Resources>
-                <DataTemplate DataType="{x:Type calibrationVm:CalibrationTableViewModel}">
-                    <local:CalibrationTableView/>
+                <!-- Each calibration is one class with its own screen: Nova.Wpf.App\Calibrations\<name>\ -->
+                <DataTemplate DataType="{x:Type calibrations:NinePointCalibration}">
+                    <calibrations:NinePointView/>
                 </DataTemplate>
-                <DataTemplate DataType="{x:Type calibrationVm:FiveAxisViewModel}">
-                    <local:FiveAxisView/>
+                <DataTemplate DataType="{x:Type calibrations:FiveAxisCalibrationTab}">
+                    <calibrations:FiveAxisView/>
                 </DataTemplate>
+                <DataTemplate DataType="{x:Type calibrations:CameraNeedleCalibration}">
+                    <calibrations:CameraNeedleView/>
+                </DataTemplate>
+                <DataTemplate DataType="{x:Type calibrations:NeedleModuleCalibration}">
+                    <calibrations:NeedleModuleView/>
+                </DataTemplate>
+                <DataTemplate DataType="{x:Type calibrations:StaticDynamicCalibration}">
+                    <calibrations:StaticDynamicView/>
+                </DataTemplate>
+
+                <!-- The Camera and Robot tabs: the devices and whether each is connected. -->
                 <DataTemplate DataType="{x:Type calibrationVm:CalibrationDeviceViewModel}">
                     <local:CalibrationDeviceView/>
-                </DataTemplate>
-                <DataTemplate DataType="{x:Type calibrationVm:StaticDynamicViewModel}">
-                    <local:StaticDynamicView/>
                 </DataTemplate>
             </TabControl.Resources>
         </TabControl>

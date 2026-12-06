@@ -416,7 +416,8 @@ pose is left to the PLC routine's own operator prompt. Open: Q12 and the PLC rou
   - On success one upload with the audit keys and the 16 results, named
     `conveyor_L&front_dispensing_pose1_C`, `conveyor_L&front_base_flatness`, ... (S3.5 P-12).
   - Cancel at the end leaves HIVE in downtime; a re-test needs Running and PD-14 again.
-- **Build.** Tie the PD-14 audit session to `ICalibrationService`: start the routines,
+- **Build.** (`ICalibrationService` no longer exists since 2026-12-03; the results come through
+  the map's `Calibration.Pose`, see above.) Tie the PD-14 audit session to the calibration: start the routines,
   read `aResult`, check each against its Spec Limits row, then upload or stop. An alarm
   reported while it runs marks the session failed.
 - **PLC.** The flatness and pose routines (`Calibration.Routines`, blank today).
