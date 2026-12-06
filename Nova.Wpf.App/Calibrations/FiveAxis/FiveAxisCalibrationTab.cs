@@ -4,6 +4,7 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -27,8 +28,8 @@ namespace Nova.Wpf.App.Calibrations
     //
     //    Edit button       -> unlocks both tables so the positions can be typed.
     //    Cancel button     -> throws away what was typed and shows the files again.
-    //    Save button       -> writes both tables: Data\Calibration\FiveAxisTranslation.json
-    //                         and Data\Calibration\FiveAxisRotation.json. (Not sent to the PLC:
+    //    Save button       -> writes both tables: Data\Calibration\FiveAxisTranslation.csv
+    //                         and Data\Calibration\FiveAxisRotation.csv. (Not sent to the PLC:
     //                         the HMI runs this calibration itself.)
     //    Save setup button -> writes the plate spacing and the image size into
     //                         Data\Calibration\FiveAxisSettings.json.
@@ -40,6 +41,9 @@ namespace Nova.Wpf.App.Calibrations
     //  Master.Sequences\FiveAxisCalibration.cs (its maths is FiveAxisMaths.cs, its vision FiveAxisVision.cs);
     //  it moves the axes through TwincatFiveAxisMotion and talks to the vision PC itself.
     //  This class only starts it, stops it and shows what it reports.
+    //
+    //  It stands on its own: it does not use the PLC's calibration manager (GVL_Calibration),
+    //  the PLC's teach tables (GVL_CalTeach) or any other calibration tab, and they do not use it.
     //
     //  Each station (1 and 2) has two tables:
     //    Translation: point1 .. point9,   X / Y
@@ -91,7 +95,7 @@ namespace Nova.Wpf.App.Calibrations
         public ObservableCollection<FiveAxisRotationRow> RotationRows { get; } = new ObservableCollection<FiveAxisRotationRow>();
     }
 
-    /// <summary>One station as stored in FiveAxisTranslation.json.</summary>
+    /// <summary>One station of FiveAxisTranslation.csv (also the shape of the old FiveAxisTranslation.json).</summary>
     public sealed class FiveAxisTranslationFileStation
     {
         public int Station { get; set; }
@@ -101,7 +105,7 @@ namespace Nova.Wpf.App.Calibrations
         public List<FiveAxisTranslationPoint> Points { get; set; } = new List<FiveAxisTranslationPoint>();
     }
 
-    /// <summary>One station as stored in FiveAxisRotation.json.</summary>
+    /// <summary>One station of FiveAxisRotation.csv (also the shape of the old FiveAxisRotation.json).</summary>
     public sealed class FiveAxisRotationFileStation
     {
         public int Station { get; set; }
@@ -111,13 +115,13 @@ namespace Nova.Wpf.App.Calibrations
         public List<FiveAxisRotationPoint> Points { get; set; } = new List<FiveAxisRotationPoint>();
     }
 
-    /// <summary>The whole FiveAxisTranslation.json file.</summary>
+    /// <summary>The whole old FiveAxisTranslation.json file, read once to make the CSV.</summary>
     public sealed class FiveAxisTranslationFile
     {
         public List<FiveAxisTranslationFileStation> Stations { get; set; } = new List<FiveAxisTranslationFileStation>();
     }
 
-    /// <summary>The whole FiveAxisRotation.json file.</summary>
+    /// <summary>The whole old FiveAxisRotation.json file, read once to make the CSV.</summary>
     public sealed class FiveAxisRotationFile
     {
         public List<FiveAxisRotationFileStation> Stations { get; set; } = new List<FiveAxisRotationFileStation>();
@@ -133,8 +137,12 @@ namespace Nova.Wpf.App.Calibrations
         public const string Title = "5-Axis Calibration";
         public const string Icon = "Move";
 
-        private const string TranslationFileName = "FiveAxisTranslation.json";
-        private const string RotationFileName = "FiveAxisRotation.json";
+        private const string TranslationFileName = "FiveAxisTranslation.csv";
+        private const string RotationFileName = "FiveAxisRotation.csv";
+
+        // What older installs have: read once when there is no CSV, then the CSV is written from it.
+        private const string LegacyTranslationFileName = "FiveAxisTranslation.json";
+        private const string LegacyRotationFileName = "FiveAxisRotation.json";
         private const string SettingsFileName = "FiveAxisSettings.json";
 
         /// <summary>The 5 axis calibration has stations 1 and 2 only.</summary>
@@ -154,19 +162,15 @@ namespace Nova.Wpf.App.Calibrations
         private readonly FiveAxisCalibration _sequence;          // the sequence (Master.Sequences)
         private readonly TwincatFiveAxisMotion _motion;          // how the sequence moves the axes
         private readonly TwincatPlcConnection _plc;              // to check the PLC is there
-        private readonly PlcSubscriptions _plcValues;            // values the PLC pushes to us
-        private readonly CalibrationManagerSymbols _manager;     // the PLC's own calibrations (busy = no 5-axis start)
+        private readonly PlcSubscriptions _plcValues;            // whether the PLC connection is live
         private readonly IDialogService _dialog;                 // message boxes
         private readonly string _folder;                         // ...\Data\Calibration
-
-        private IDisposable _followingPlcBusy;                   // not null while the tab is on screen
 
         public FiveAxisCalibrationTab(
             FiveAxisCalibration sequence,
             TwincatFiveAxisMotion motion,
             TwincatPlcConnection plc,
             PlcSubscriptions plcValues,
-            CalibrationSymbols plcNames,
             string dataDirectory,
             IDialogService dialog)
         {
@@ -174,7 +178,6 @@ namespace Nova.Wpf.App.Calibrations
             _motion = motion;
             _plc = plc;
             _plcValues = plcValues;
-            _manager = plcNames != null && plcNames.Manager != null ? plcNames.Manager : new CalibrationManagerSymbols();
             _dialog = dialog;
             _folder = Path.Combine(dataDirectory ?? string.Empty, "Calibration");
 
@@ -193,9 +196,8 @@ namespace Nova.Wpf.App.Calibrations
             // A finished run: save its numbers.
             _sequence.ResultReady += WhenSequenceHasResult;
 
-            // The PLC connection, and the PLC's own calibrations starting or ending.
+            // The PLC connection coming or going.
             _plcValues.LiveChanged += WhenPlcChanges;
-            _plcValues.ValueChanged += WhenPlcValueChanges;
 
             LoadTablesFromFiles();
             LoadSetupFromFile();
@@ -336,14 +338,13 @@ namespace Nova.Wpf.App.Calibrations
 
         /// <summary>
         /// Start: the CNC symbols the sequence needs are mapped, the PLC is connected, the
-        /// sequence is not running, the PLC is not running one of its own calibrations,
-        /// the tables are saved, and a station is picked.
+        /// sequence is not running, the tables are saved, and a station is picked.
+        /// (No other calibration is looked at: this one is independent of them.)
         /// </summary>
         public bool CanPressStart =>
             _motion.IsAvailable
             && _plcValues.IsLive
             && !_sequence.IsRunning
-            && !PlcCalibrationIsRunning()
             && !IsEditing
             && SelectedStation != null;
 
@@ -442,8 +443,8 @@ namespace Nova.Wpf.App.Calibrations
             // 3. Write both files. If this fails we stay in Edit, so nothing typed is lost.
             try
             {
-                WriteJsonFile(TranslationFileName, new FiveAxisTranslationFile { Stations = translation });
-                WriteJsonFile(RotationFileName, new FiveAxisRotationFile { Stations = rotation });
+                WriteTextFile(TranslationFileName, BuildTranslationCsv(translation));
+                WriteTextFile(RotationFileName, BuildRotationCsv(rotation));
             }
             catch (Exception ex)
             {
@@ -533,11 +534,6 @@ namespace Nova.Wpf.App.Calibrations
                 if (!_plc.IsConnected)
                     throw new InvalidOperationException("the PLC at " + _plc.Address + " is not reachable or not in Run");
 
-                // Ask the PLC now whether it is running one of its own calibrations (the value on
-                // screen may not have arrived yet just after the tab was opened).
-                if (PlcSymbolMap.Has(_manager.Busy) && Convert.ToBoolean(_plc.ReadSymbol(_manager.Busy.Trim())))
-                    throw new InvalidOperationException("The PLC is running one of its own calibrations. Wait for it to finish or abort it first.");
-
                 // The sequence runs on what is saved in the files, not on what is on screen.
                 FiveAxisTranslationFileStation translation = ReadTranslationFile().FirstOrDefault(s => s.Station == station);
                 FiveAxisRotationFileStation rotation = ReadRotationFile().FirstOrDefault(s => s.Station == station);
@@ -599,17 +595,9 @@ namespace Nova.Wpf.App.Calibrations
         //  (called by the Calibration page)
         // ==================================================================
 
-        /// <summary>The tab is on screen: watch whether the PLC is running one of its own calibrations.</summary>
+        /// <summary>The tab is on screen. (Nothing of the PLC is followed: the sequence reports itself.)</summary>
         public void Activate()
         {
-            if (_followingPlcBusy == null)
-            {
-                _followingPlcBusy = _plcValues.Follow(new[]
-                {
-                    new KeyValuePair<string, Type>((_manager.Busy ?? string.Empty).Trim(), typeof(bool))
-                });
-            }
-
             // The setup may have been changed in the file since the tab was last shown.
             LoadSetupFromFile();
             ShowStatus();
@@ -617,10 +605,6 @@ namespace Nova.Wpf.App.Calibrations
 
         public void Deactivate()
         {
-            IDisposable following = _followingPlcBusy;
-            _followingPlcBusy = null;
-            if (following != null)
-                following.Dispose();
         }
 
         /// <summary>Leaving the tab while editing throws the edit away (called by the Calibration page).</summary>
@@ -642,19 +626,6 @@ namespace Nova.Wpf.App.Calibrations
         private void WhenPlcChanges(object sender, EventArgs e)
         {
             RunOnScreenThread(ShowStatus);
-        }
-
-        /// <summary>Called by the PLC connection on its own thread: only pass it on to the screen thread.</summary>
-        private void WhenPlcValueChanges(object sender, string symbol)
-        {
-            if (PlcSymbolMap.Has(_manager.Busy) && string.Equals(symbol, _manager.Busy.Trim(), StringComparison.OrdinalIgnoreCase))
-                RunOnScreenThread(RefreshButtons);
-        }
-
-        /// <summary>True while the PLC's calibration manager runs one of its calibrations (followed while the tab is on screen).</summary>
-        private bool PlcCalibrationIsRunning()
-        {
-            return PlcSymbolMap.Has(_manager.Busy) && _plcValues.Get<bool>(_manager.Busy.Trim());
         }
 
         /// <summary>Puts the sequence's status on screen. Runs on the screen thread.</summary>
@@ -756,10 +727,7 @@ namespace Nova.Wpf.App.Calibrations
         /// <summary>Exactly stations 1 and 2, each with exactly point1 .. point9. Missing rows are zeros.</summary>
         private List<FiveAxisTranslationFileStation> ReadTranslationFile()
         {
-            FiveAxisTranslationFile file = ReadJsonFile<FiveAxisTranslationFile>(TranslationFileName);
-            List<FiveAxisTranslationFileStation> inFile = file != null && file.Stations != null
-                ? file.Stations.Where(s => s != null).ToList()
-                : new List<FiveAxisTranslationFileStation>();
+            List<FiveAxisTranslationFileStation> inFile = ReadTranslationStations();
 
             var stations = new List<FiveAxisTranslationFileStation>();
             for (int number = 1; number <= StationCount; number++)
@@ -787,10 +755,7 @@ namespace Nova.Wpf.App.Calibrations
         /// <summary>Exactly stations 1 and 2, each with exactly point10 .. point34. Missing rows are zeros.</summary>
         private List<FiveAxisRotationFileStation> ReadRotationFile()
         {
-            FiveAxisRotationFile file = ReadJsonFile<FiveAxisRotationFile>(RotationFileName);
-            List<FiveAxisRotationFileStation> inFile = file != null && file.Stations != null
-                ? file.Stations.Where(s => s != null).ToList()
-                : new List<FiveAxisRotationFileStation>();
+            List<FiveAxisRotationFileStation> inFile = ReadRotationStations();
 
             var stations = new List<FiveAxisRotationFileStation>();
             for (int number = 1; number <= StationCount; number++)
@@ -813,6 +778,303 @@ namespace Nova.Wpf.App.Calibrations
             }
 
             return stations;
+        }
+
+        // ------------------------------------------------------------------
+        //  The two table files are CSV (the settings and result files stay JSON):
+        //
+        //    FiveAxisTranslation.csv   Station,Taught,Point,X,Y
+        //    FiveAxisRotation.csv      Station,Taught,Point,A,C,X,Y,Z
+        //
+        //  One row per point; every row repeats its Station and Taught, so a line stands alone
+        //  (Taught is read from the station's first row). Columns are found by their header
+        //  name, so their order does not matter. Numbers use a dot. A station with no points
+        //  is one row with the Point cell blank. A file that is not of this form is reported
+        //  with its name and line, and Edit stays greyed out.
+        //
+        //  An older install has only FiveAxisTranslation.json / FiveAxisRotation.json: that is
+        //  read once, and the CSV is written from it.
+        // ------------------------------------------------------------------
+
+        /// <summary>The stations of FiveAxisTranslation.csv (or, once, of the old .json). Nothing there gives an empty list.</summary>
+        private List<FiveAxisTranslationFileStation> ReadTranslationStations()
+        {
+            string path = Path.Combine(_folder, TranslationFileName);
+            if (File.Exists(path))
+            {
+                var stations = new List<FiveAxisTranslationFileStation>();
+                foreach (CsvRow row in ReadCsvRows(path, "Station", "Point"))
+                {
+                    FiveAxisTranslationFileStation station = stations.FirstOrDefault(s => s.Station == row.Station());
+                    if (station == null)
+                    {
+                        station = new FiveAxisTranslationFileStation { Station = row.Station(), Taught = row.Flag("Taught") };
+                        stations.Add(station);
+                    }
+
+                    if (row.HasAny("Point", "X", "Y"))
+                        station.Points.Add(new FiveAxisTranslationPoint { Name = row.Text("Point"), X = row.Number("X"), Y = row.Number("Y") });
+                }
+
+                return stations;
+            }
+
+            FiveAxisTranslationFile old = ReadJsonFile<FiveAxisTranslationFile>(LegacyTranslationFileName);
+            List<FiveAxisTranslationFileStation> fromJson = old != null && old.Stations != null
+                ? old.Stations.Where(s => s != null).ToList()
+                : new List<FiveAxisTranslationFileStation>();
+            if (fromJson.Count > 0)
+                TryWriteTextFile(TranslationFileName, BuildTranslationCsv(fromJson));
+
+            return fromJson;
+        }
+
+        /// <summary>The stations of FiveAxisRotation.csv (or, once, of the old .json). Nothing there gives an empty list.</summary>
+        private List<FiveAxisRotationFileStation> ReadRotationStations()
+        {
+            string path = Path.Combine(_folder, RotationFileName);
+            if (File.Exists(path))
+            {
+                var stations = new List<FiveAxisRotationFileStation>();
+                foreach (CsvRow row in ReadCsvRows(path, "Station", "Point"))
+                {
+                    FiveAxisRotationFileStation station = stations.FirstOrDefault(s => s.Station == row.Station());
+                    if (station == null)
+                    {
+                        station = new FiveAxisRotationFileStation { Station = row.Station(), Taught = row.Flag("Taught") };
+                        stations.Add(station);
+                    }
+
+                    if (row.HasAny("Point", "A", "C", "X", "Y", "Z"))
+                    {
+                        station.Points.Add(new FiveAxisRotationPoint
+                        {
+                            Name = row.Text("Point"),
+                            A = row.Number("A"),
+                            C = row.Number("C"),
+                            X = row.Number("X"),
+                            Y = row.Number("Y"),
+                            Z = row.Number("Z")
+                        });
+                    }
+                }
+
+                return stations;
+            }
+
+            FiveAxisRotationFile old = ReadJsonFile<FiveAxisRotationFile>(LegacyRotationFileName);
+            List<FiveAxisRotationFileStation> fromJson = old != null && old.Stations != null
+                ? old.Stations.Where(s => s != null).ToList()
+                : new List<FiveAxisRotationFileStation>();
+            if (fromJson.Count > 0)
+                TryWriteTextFile(RotationFileName, BuildRotationCsv(fromJson));
+
+            return fromJson;
+        }
+
+        private static string BuildTranslationCsv(IEnumerable<FiveAxisTranslationFileStation> stations)
+        {
+            var lines = new List<string> { "Station,Taught,Point,X,Y" };
+            foreach (FiveAxisTranslationFileStation s in stations)
+            {
+                string station = s.Station.ToString(CultureInfo.InvariantCulture);
+                string taught = s.Taught ? "TRUE" : "FALSE";
+                if (s.Points == null || s.Points.Count == 0)
+                {
+                    lines.Add(station + "," + taught + ",,,");
+                    continue;
+                }
+
+                foreach (FiveAxisTranslationPoint p in s.Points)
+                    lines.Add(string.Join(",", station, taught, CsvEscape(p.Name), CsvNumber(p.X), CsvNumber(p.Y)));
+            }
+
+            return string.Join("\r\n", lines) + "\r\n";
+        }
+
+        private static string BuildRotationCsv(IEnumerable<FiveAxisRotationFileStation> stations)
+        {
+            var lines = new List<string> { "Station,Taught,Point,A,C,X,Y,Z" };
+            foreach (FiveAxisRotationFileStation s in stations)
+            {
+                string station = s.Station.ToString(CultureInfo.InvariantCulture);
+                string taught = s.Taught ? "TRUE" : "FALSE";
+                if (s.Points == null || s.Points.Count == 0)
+                {
+                    lines.Add(station + "," + taught + ",,,,,,");
+                    continue;
+                }
+
+                foreach (FiveAxisRotationPoint p in s.Points)
+                {
+                    lines.Add(string.Join(",", station, taught, CsvEscape(p.Name),
+                        CsvNumber(p.A), CsvNumber(p.C), CsvNumber(p.X), CsvNumber(p.Y), CsvNumber(p.Z)));
+                }
+            }
+
+            return string.Join("\r\n", lines) + "\r\n";
+        }
+
+        private static string CsvNumber(double value)
+        {
+            return value.ToString("R", CultureInfo.InvariantCulture);
+        }
+
+        private static string CsvEscape(string field)
+        {
+            if (string.IsNullOrEmpty(field))
+                return string.Empty;
+
+            return field.IndexOfAny(new[] { ',', '"', '\n', '\r' }) >= 0 ? "\"" + field.Replace("\"", "\"\"") + "\"" : field;
+        }
+
+        /// <summary>The data rows of a CSV file under its header line, which must have every <paramref name="required"/> column. Throws with the file name and line.</summary>
+        private static List<CsvRow> ReadCsvRows(string path, params string[] required)
+        {
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(path + " could not be read: " + ex.Message, ex);
+            }
+
+            var rows = new List<CsvRow>();
+            int header = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+            if (header < 0)
+                return rows;
+
+            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            List<string> names = SplitCsvLine(lines[header]);
+            for (int i = 0; i < names.Count; i++)
+                columns[names[i].Trim()] = i;
+
+            foreach (string column in required)
+            {
+                if (!columns.ContainsKey(column))
+                    throw new InvalidOperationException(Path.GetFileName(path) + " has no " + column + " column in its header.");
+            }
+
+            for (int i = header + 1; i < lines.Length; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(lines[i]))
+                    rows.Add(new CsvRow(Path.GetFileName(path), i + 1, columns, SplitCsvLine(lines[i])));
+            }
+
+            return rows;
+        }
+
+        /// <summary>Splits one line on commas, honouring "quoted, fields" and "" as an escaped quote.</summary>
+        private static List<string> SplitCsvLine(string line)
+        {
+            var cells = new List<string>();
+            var cell = new StringBuilder();
+            bool quoted = false;
+            for (int i = 0; i < line.Length; i++)
+            {
+                char c = line[i];
+                if (quoted)
+                {
+                    if (c != '"')
+                        cell.Append(c);
+                    else if (i + 1 < line.Length && line[i + 1] == '"')
+                    {
+                        cell.Append('"');
+                        i++;
+                    }
+                    else
+                        quoted = false;
+                }
+                else if (c == '"')
+                    quoted = true;
+                else if (c == ',')
+                {
+                    cells.Add(cell.ToString());
+                    cell.Clear();
+                }
+                else
+                    cell.Append(c);
+            }
+
+            cells.Add(cell.ToString());
+            return cells;
+        }
+
+        /// <summary>One data line of a table file, read by column name.</summary>
+        private sealed class CsvRow
+        {
+            private readonly string _file;
+            private readonly int _line;
+            private readonly Dictionary<string, int> _columns;
+            private readonly List<string> _cells;
+
+            public CsvRow(string file, int line, Dictionary<string, int> columns, List<string> cells)
+            {
+                _file = file;
+                _line = line;
+                _columns = columns;
+                _cells = cells;
+            }
+
+            private InvalidOperationException Error(string message)
+            {
+                return new InvalidOperationException(_file + " line " + _line + ": " + message);
+            }
+
+            public string Text(string column)
+            {
+                int index;
+                return _columns.TryGetValue(column, out index) && index < _cells.Count ? _cells[index].Trim() : string.Empty;
+            }
+
+            public bool HasAny(params string[] columns)
+            {
+                return columns.Any(c => Text(c).Length > 0);
+            }
+
+            public int Station()
+            {
+                string text = Text("Station");
+                int value;
+                if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value) || value < 1)
+                    throw Error("Station '" + text + "' is not a whole number of 1 or more.");
+
+                return value;
+            }
+
+            /// <summary>A blank cell is 0; anything else must be a number.</summary>
+            public double Number(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return 0;
+
+                double value;
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    throw Error(column + " '" + text + "' is not a number.");
+
+                return value;
+            }
+
+            /// <summary>TRUE / FALSE, 1 / 0 or yes / no; blank is false.</summary>
+            public bool Flag(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return false;
+
+                bool value;
+                if (bool.TryParse(text, out value))
+                    return value;
+                if (text == "1" || text.Equals("yes", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (text == "0" || text.Equals("no", StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                throw Error(column + " '" + text + "' is not TRUE or FALSE.");
+            }
         }
 
         /// <summary>FiveAxisSettings.json: plate pitch, image size, vision address, feed, axis names. Missing = defaults, which Start refuses.</summary>
@@ -854,9 +1116,16 @@ namespace Nova.Wpf.App.Calibrations
             }
         }
 
-        private void WriteJsonFile(string fileName, object content)
+        /// <summary>WriteTextFile, but a file that cannot be written is left alone: the values are still used and Save writes them again.</summary>
+        private void TryWriteTextFile(string fileName, string text)
         {
-            WriteTextFile(fileName, JsonConvert.SerializeObject(content, Formatting.Indented));
+            try
+            {
+                WriteTextFile(fileName, text);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+            }
         }
 
         /// <summary>Writes a file through a .tmp file, so a power cut never leaves half a file.</summary>

@@ -117,7 +117,7 @@
          startup, and reads and saves only there. -->
     <None Update="Data\**\*.json;Data\**\*.xml;Data\**\*.csv;Data\**\*.txt;Data\**\*.xlsx" CopyToOutputDirectory="PreserveNewest" />
     <!-- Same as V3: the recipe and settings JSON the screens edit are re-copied on every build. -->
-    <None Update="Data\Settings\*.json;Data\Gantry*.json;Data\RobotRecipe.json;Data\CncRecipe.json" CopyToOutputDirectory="Always" />
+    <None Update="Data\Settings\*.json;Data\Gantry*.json;Data\RobotRecipe.json;Data\CncRecipe.csv" CopyToOutputDirectory="Always" />
     <!-- Except the station profile and the files below: the app only copies a default into
          the data folder when it has none, but keeping the copy next to the exe stable avoids
          surprises when TealDataDirectory is pointed back at the exe's Data folder. -->

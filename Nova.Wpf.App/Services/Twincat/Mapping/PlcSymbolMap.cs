@@ -254,6 +254,8 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             add("Calibration.NinePoint.Reset", np.Reset);
             add("Calibration.NinePoint.Status", np.Status);
             add("Calibration.NinePoint.Points", np.Points);
+            add("Calibration.NinePoint.XMove", np.XMove);
+            add("Calibration.NinePoint.YMove", np.YMove);
 
             if (Calibration.Repeatability != null)
             {
@@ -529,6 +531,16 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         // PLC to HMI
         public string Status { get; set; } = string.Empty;      // ST_NinePointStatus, followed whole
         public string Points { get; set; } = string.Empty;      // ARRAY[1..9] OF ST_NinePointPoint, each followed
+
+        /// <summary>
+        /// ARRAY[1..9] OF INT: the step in X (columns) and in Y (rows) from point n-1 to point n
+        /// (point 1 is 0, 0). The PLC moves point n to the start + the running sum of these times its
+        /// grid step, so the running sums are each point's place in the 3 x 3 grid. Read once when the
+        /// tab is shown; blank = the dots are laid out in point order.
+        /// </summary>
+        public string XMove { get; set; } = string.Empty;
+
+        public string YMove { get; set; } = string.Empty;
 
         /// <summary>What a run needs: the station, Start, Stop and the status.</summary>
         public bool CanRun => PlcSymbolMap.Has(Station) && PlcSymbolMap.Has(Start) && PlcSymbolMap.Has(Stop) && PlcSymbolMap.Has(Status);

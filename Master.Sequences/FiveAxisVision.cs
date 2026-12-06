@@ -16,7 +16,7 @@ namespace Master.Sequences
     //  Protocol: "5 axis communication protocol.xlsx" (OPT vision system, Ethernet).
     //    9 point images   the HMI sends        Calib_9P_5X,ServoX,ServoY,Position,Trigger          (Position 1 to 9)
     //                     the vision answers   Calib_9P_5X,Position,OK|NG,P1X..P49X,P1Y..P49Y
-    //    rotation images  the HMI sends        Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger  (Position 1 to 24)
+    //    rotation images  the HMI sends        Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger  (Position 1 to 25)
     //                     the vision answers   Calib_Rotate_5X,Position,OK|NG,P1X..P49X,P1Y..P49Y
     //    The 49 X values come first, then the 49 Y values: dot k is (PkX, PkY) = (u, v) in pixels.
     //

@@ -1,15 +1,15 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Master.Sequences;
 using Newtonsoft.Json;
 using Nova.Abstractions.Services;
 using Nova.Alarm;
@@ -27,7 +27,7 @@ namespace Nova.Wpf.App.Calibrations
     //
     //    Edit button   -> unlocks the table so the positions can be typed.
     //    Cancel button -> throws away what was typed and shows the file again.
-    //    Save button   -> writes every station to Data\Calibration\CameraNeedle.json,
+    //    Save button   -> writes every station to Data\Calibration\CameraNeedle.csv,
     //                     then into the PLC's teach table (GVL_CalTeach.aCameraNeedle).
     //    Start button  -> tells the PLC's calibration manager "run calibration 4 on station n".
     //    Abort button  -> tells the PLC's calibration manager to stop.
@@ -73,7 +73,7 @@ namespace Nova.Wpf.App.Calibrations
         public ObservableCollection<CameraNeedleRow> Rows { get; } = new ObservableCollection<CameraNeedleRow>();
     }
 
-    /// <summary>One named X / Y position in CameraNeedle.json.</summary>
+    /// <summary>One named X / Y position of a station (a CameraNeedle.csv row; also the shape of the old CameraNeedle.json).</summary>
     public sealed class CameraNeedleFilePoint
     {
         public string Name { get; set; } = string.Empty;
@@ -83,7 +83,7 @@ namespace Nova.Wpf.App.Calibrations
         public double Y { get; set; }
     }
 
-    /// <summary>One station as it is stored in CameraNeedle.json.</summary>
+    /// <summary>One station as it is stored in CameraNeedle.csv (also the shape of the old CameraNeedle.json).</summary>
     public sealed class CameraNeedleFileStation
     {
         public int Station { get; set; }
@@ -97,7 +97,7 @@ namespace Nova.Wpf.App.Calibrations
         public List<CameraNeedleFilePoint> Vision { get; set; } = new List<CameraNeedleFilePoint>();
     }
 
-    /// <summary>The whole CameraNeedle.json file: { "Stations": [ ... ] }.</summary>
+    /// <summary>The whole old CameraNeedle.json file: { "Stations": [ ... ] }, read once to make the CSV.</summary>
     public sealed class CameraNeedleFile
     {
         public List<CameraNeedleFileStation> Stations { get; set; } = new List<CameraNeedleFileStation>();
@@ -116,7 +116,10 @@ namespace Nova.Wpf.App.Calibrations
         /// <summary>The PLC's number for this calibration (E_Calibration.CameraNeedle).</summary>
         private const short CalibrationNumber = 4;
 
-        private const string FileName = "CameraNeedle.json";
+        private const string FileName = "CameraNeedle.csv";
+
+        /// <summary>What older installs have: read once when there is no CSV, then the CSV is written from it.</summary>
+        private const string LegacyFileName = "CameraNeedle.json";
 
         /// <summary>Stations shown when the file does not exist yet.</summary>
         private const int StationsWhenNoFile = 4;
@@ -147,8 +150,8 @@ namespace Nova.Wpf.App.Calibrations
         private readonly CalibrationManagerSymbols _manager;     // PLC names: GVL_Calibration
         private readonly CalibrationTeachSymbols _teach;         // PLC names: GVL_CalTeach
         private readonly IDialogService _dialog;                 // message boxes
-        private readonly FiveAxisCalibration _fiveAxis;          // to refuse Start while 5-axis runs
-        private readonly string _filePath;                       // ...\Data\Calibration\CameraNeedle.json
+        private readonly string _filePath;                       // ...\Data\Calibration\CameraNeedle.csv
+        private readonly string _legacyFilePath;                 // ...\Data\Calibration\CameraNeedle.json (older installs)
 
         private volatile IDisposable _followingPlcStatus;        // not null while the tab is on screen
         private readonly object _readStatusLock = new object();
@@ -158,16 +161,15 @@ namespace Nova.Wpf.App.Calibrations
             PlcSubscriptions plcValues,
             CalibrationSymbols plcNames,
             string dataDirectory,
-            IDialogService dialog,
-            FiveAxisCalibration fiveAxis)
+            IDialogService dialog)
         {
             _plc = plc;
             _plcValues = plcValues;
             _manager = plcNames != null && plcNames.Manager != null ? plcNames.Manager : new CalibrationManagerSymbols();
             _teach = plcNames != null && plcNames.Teach != null ? plcNames.Teach : new CalibrationTeachSymbols();
             _dialog = dialog;
-            _fiveAxis = fiveAxis;
             _filePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", FileName);
+            _legacyFilePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", LegacyFileName);
 
             // The buttons. Each one calls the method of the same name further down.
             EditButton = new RelayCommand(EditButtonPressed);
@@ -181,10 +183,6 @@ namespace Nova.Wpf.App.Calibrations
             // read the calibration manager's status again.
             _plcValues.ValueChanged += WhenPlcValueChanges;
             _plcValues.LiveChanged += WhenPlcConnectionChanges;
-
-            // Start must be greyed out while the 5-axis calibration runs.
-            if (_fiveAxis != null)
-                _fiveAxis.Changed += WhenFiveAxisChanges;
 
             LoadTableFromFile();
             ShowStatus(new ManagerStatus { NotLiveReason = "Waiting for the PLC." });
@@ -292,14 +290,13 @@ namespace Nova.Wpf.App.Calibrations
 
         /// <summary>
         /// Start: the PLC has a calibration manager and is connected, no calibration is
-        /// running (this one, Needle Module, or the 5-axis), the table is saved, and a
+        /// running in the PLC's manager (this one or Needle Module), the table is saved, and a
         /// station is picked.
         /// </summary>
         public bool CanPressStart =>
             ManagerIsInSymbolMap()
             && _plcIsLive
             && !_managerIsBusy
-            && !FiveAxisIsRunning()
             && !IsEditing
             && SelectedStation != null;
 
@@ -437,9 +434,6 @@ namespace Nova.Wpf.App.Calibrations
                 await Task.Run(() =>
                 {
                     CheckPlcIsConnected();
-
-                    if (FiveAxisIsRunning())
-                        throw new InvalidOperationException("The 5 axis calibration is running. Stop it first.");
 
                     // Tell the manager which calibration and which station, then press its Start.
                     _plc.WriteSymbol(_manager.Select.Trim(), CalibrationNumber);
@@ -587,11 +581,6 @@ namespace Nova.Wpf.App.Calibrations
             ReadStatusInBackground();
         }
 
-        private void WhenFiveAxisChanges(object sender, EventArgs e)
-        {
-            RunOnScreenThread(RefreshButtons);
-        }
-
         private void ReadStatusInBackground()
         {
             Task.Run(() =>
@@ -706,7 +695,7 @@ namespace Nova.Wpf.App.Calibrations
 
 
         // ==================================================================
-        //  The file: Data\Calibration\CameraNeedle.json
+        //  The file: Data\Calibration\CameraNeedle.csv
         // ==================================================================
 
         /// <summary>Reads the file and puts it on screen. A missing file shows 4 empty stations.</summary>
@@ -756,18 +745,58 @@ namespace Nova.Wpf.App.Calibrations
 
             if (File.Exists(_filePath))
             {
+                // A row is one point: its station, the station's Taught (read from the station's first row),
+                // Group (Glue or Vision), the point's name and X / Y.
+                foreach (CsvRow row in ReadCsvRows(_filePath, "Station", "Group"))
+                {
+                    int number = row.Integer("Station");
+                    CameraNeedleFileStation station = stations.FirstOrDefault(s => s.Station == number);
+                    if (station == null)
+                    {
+                        station = new CameraNeedleFileStation { Station = number, Taught = row.Flag("Taught") };
+                        stations.Add(station);
+                    }
+
+                    string group = row.Group();
+                    if (group.Length == 0)
+                        continue;
+
+                    var point = new CameraNeedleFilePoint { Name = row.Point(), X = row.Number("X"), Y = row.Number("Y") };
+                    if (group.Equals("Glue", StringComparison.OrdinalIgnoreCase))
+                        station.Glue.Add(point);
+                    else if (group.Equals("Vision", StringComparison.OrdinalIgnoreCase))
+                        station.Vision.Add(point);
+                    else
+                        throw row.Error("Group '" + group + "' is not Glue or Vision.");
+                }
+            }
+            else if (File.Exists(_legacyFilePath))
+            {
+                // An older install has only CameraNeedle.json: read it once and write the CSV from it.
                 CameraNeedleFile file;
                 try
                 {
-                    file = JsonConvert.DeserializeObject<CameraNeedleFile>(File.ReadAllText(_filePath));
+                    file = JsonConvert.DeserializeObject<CameraNeedleFile>(File.ReadAllText(_legacyFilePath));
                 }
                 catch (Exception ex)
                 {
-                    throw new InvalidOperationException(_filePath + " could not be read: " + ex.Message, ex);
+                    throw new InvalidOperationException(_legacyFilePath + " could not be read: " + ex.Message, ex);
                 }
 
                 if (file != null && file.Stations != null)
                     stations = file.Stations.Where(s => s != null).ToList();
+
+                if (stations.Count > 0)
+                {
+                    try
+                    {
+                        WriteFile(stations);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        // The values are still used; Save writes the CSV again.
+                    }
+                }
             }
 
             if (stations.Count == 0)
@@ -804,17 +833,162 @@ namespace Nova.Wpf.App.Calibrations
             return points;
         }
 
-        /// <summary>Writes the file through a .tmp file, so a power cut never leaves half a file.</summary>
+        /// <summary>Writes the CSV through a .tmp file, so a power cut never leaves half a file.</summary>
         private void WriteFile(List<CameraNeedleFileStation> stations)
         {
-            string json = JsonConvert.SerializeObject(new CameraNeedleFile { Stations = stations }, Formatting.Indented);
+            // CameraNeedle.csv:  Station,Taught,Group,Point,X,Y  (one row per point, Group = Glue or Vision, numbers with a dot;
+            // every row repeats its station's Taught, a station with no points is one row with Group blank)
+            var lines = new List<string> { "Station,Taught,Group,Point,X,Y" };
+            foreach (CameraNeedleFileStation s in stations)
+            {
+                string station = s.Station.ToString(CultureInfo.InvariantCulture);
+                string taught = s.Taught ? "TRUE" : "FALSE";
+                int before = lines.Count;
+                foreach (CameraNeedleFilePoint p in s.Glue ?? new List<CameraNeedleFilePoint>())
+                    lines.Add(PointLine(station, taught, "Glue", p));
+                foreach (CameraNeedleFilePoint p in s.Vision ?? new List<CameraNeedleFilePoint>())
+                    lines.Add(PointLine(station, taught, "Vision", p));
+
+                if (lines.Count == before)
+                    lines.Add(station + "," + taught + ",,,,");
+            }
 
             Directory.CreateDirectory(Path.GetDirectoryName(_filePath));
             string temporary = _filePath + ".tmp";
-            File.WriteAllText(temporary, json);
+            File.WriteAllText(temporary, string.Join("\r\n", lines) + "\r\n", Encoding.UTF8);
             if (File.Exists(_filePath))
                 File.Delete(_filePath);
             File.Move(temporary, _filePath);
+        }
+
+        private static string PointLine(string station, string taught, string group, CameraNeedleFilePoint p)
+        {
+            // The point names are glue1 .. vision9, so they never need quoting; a comma would be taken out.
+            string name = (p.Name ?? string.Empty).Replace(",", " ").Replace("\"", string.Empty);
+            return string.Join(",", station, taught, group, name,
+                p.X.ToString("R", CultureInfo.InvariantCulture), p.Y.ToString("R", CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>One data line of CameraNeedle.csv, read by column name.</summary>
+        private sealed class CsvRow
+        {
+            private readonly string _file;
+            private readonly int _line;
+            private readonly Dictionary<string, int> _columns;
+            private readonly string[] _cells;
+
+            public CsvRow(string file, int line, Dictionary<string, int> columns, string[] cells)
+            {
+                _file = file;
+                _line = line;
+                _columns = columns;
+                _cells = cells;
+            }
+
+            public InvalidOperationException Error(string message)
+            {
+                return new InvalidOperationException(_file + " line " + _line + ": " + message);
+            }
+
+            private string Text(string column)
+            {
+                int index;
+                return _columns.TryGetValue(column, out index) && index < _cells.Length ? _cells[index].Trim() : string.Empty;
+            }
+
+            public string Group()
+            {
+                return Text("Group");
+            }
+
+            public string Point()
+            {
+                return Text("Point");
+            }
+
+            /// <summary>A blank cell is 0; anything else must be a number.</summary>
+            public double Number(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return 0;
+
+                double value;
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    throw Error(column + " '" + text + "' is not a number.");
+
+                return value;
+            }
+
+            /// <summary>A blank cell is 0; anything else must be a whole number.</summary>
+            public int Integer(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return 0;
+
+                int value;
+                if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                    throw Error(column + " '" + text + "' is not a whole number.");
+
+                return value;
+            }
+
+            /// <summary>TRUE / FALSE, 1 / 0 or yes / no; blank is false.</summary>
+            public bool Flag(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return false;
+
+                bool value;
+                if (bool.TryParse(text, out value))
+                    return value;
+                if (text == "1" || text.Equals("yes", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (text == "0" || text.Equals("no", StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                throw Error(column + " '" + text + "' is not TRUE or FALSE.");
+            }
+        }
+
+        /// <summary>The data rows of a CSV file under its header line, which must have every <paramref name="required"/> column.</summary>
+        private static List<CsvRow> ReadCsvRows(string path, params string[] required)
+        {
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(path + " could not be read: " + ex.Message, ex);
+            }
+
+            var rows = new List<CsvRow>();
+            int header = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+            if (header < 0)
+                return rows;
+
+            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            string[] names = lines[header].Split(',');
+            for (int i = 0; i < names.Length; i++)
+                columns[names[i].Trim()] = i;
+
+            foreach (string column in required)
+            {
+                if (!columns.ContainsKey(column))
+                    throw new InvalidOperationException(Path.GetFileName(path) + " has no " + column + " column in its header.");
+            }
+
+            for (int i = header + 1; i < lines.Length; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(lines[i]))
+                    rows.Add(new CsvRow(Path.GetFileName(path), i + 1, columns, lines[i].Split(',')));
+            }
+
+            return rows;
         }
 
 
@@ -933,11 +1107,6 @@ namespace Nova.Wpf.App.Calibrations
         private bool ManagerIsInSymbolMap()
         {
             return PlcSymbolMap.Has(_manager.Select) && PlcSymbolMap.Has(_manager.Station) && PlcSymbolMap.Has(_manager.Start);
-        }
-
-        private bool FiveAxisIsRunning()
-        {
-            return _fiveAxis != null && _fiveAxis.IsRunning;
         }
 
         private void CheckPlcIsConnected()

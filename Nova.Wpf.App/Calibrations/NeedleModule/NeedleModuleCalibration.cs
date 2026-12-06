@@ -1,15 +1,15 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Master.Sequences;
 using Newtonsoft.Json;
 using Nova.Abstractions.Services;
 using Nova.Alarm;
@@ -27,7 +27,7 @@ namespace Nova.Wpf.App.Calibrations
     //
     //    Edit button   -> unlocks the table so the positions can be typed.
     //    Cancel button -> throws away what was typed and shows the file again.
-    //    Save button   -> writes the table to Data\Calibration\NeedleModule.json,
+    //    Save button   -> writes the table to Data\Calibration\NeedleModule.csv,
     //                     then into the PLC's teach table (GVL_CalTeach.aNeedleModule).
     //    Start button  -> tells the PLC's calibration manager "run calibration 3 on station n".
     //    Abort button  -> tells the PLC's calibration manager to stop.
@@ -60,7 +60,7 @@ namespace Nova.Wpf.App.Calibrations
         public string Z { get; set; } = "0";
     }
 
-    /// <summary>One station as it is stored in NeedleModule.json.</summary>
+    /// <summary>One station as it is stored in NeedleModule.csv (also the shape of the old NeedleModule.json).</summary>
     public sealed class NeedleModuleFileStation
     {
         public int Station { get; set; }
@@ -74,7 +74,7 @@ namespace Nova.Wpf.App.Calibrations
         public double Z { get; set; }
     }
 
-    /// <summary>The whole NeedleModule.json file: { "Stations": [ ... ] }.</summary>
+    /// <summary>The whole old NeedleModule.json file: { "Stations": [ ... ] }, read once to make the CSV.</summary>
     public sealed class NeedleModuleFile
     {
         public List<NeedleModuleFileStation> Stations { get; set; } = new List<NeedleModuleFileStation>();
@@ -93,7 +93,10 @@ namespace Nova.Wpf.App.Calibrations
         /// <summary>The PLC's number for this calibration (E_Calibration.NeedleModule).</summary>
         private const short CalibrationNumber = 3;
 
-        private const string FileName = "NeedleModule.json";
+        private const string FileName = "NeedleModule.csv";
+
+        /// <summary>What older installs have: read once when there is no CSV, then the CSV is written from it.</summary>
+        private const string LegacyFileName = "NeedleModule.json";
 
         /// <summary>Stations shown when the file does not exist yet.</summary>
         private const int StationsWhenNoFile = 4;
@@ -120,8 +123,8 @@ namespace Nova.Wpf.App.Calibrations
         private readonly CalibrationManagerSymbols _manager;     // PLC names: GVL_Calibration
         private readonly CalibrationTeachSymbols _teach;         // PLC names: GVL_CalTeach
         private readonly IDialogService _dialog;                 // message boxes
-        private readonly FiveAxisCalibration _fiveAxis;          // to refuse Start while 5-axis runs
-        private readonly string _filePath;                       // ...\Data\Calibration\NeedleModule.json
+        private readonly string _filePath;                       // ...\Data\Calibration\NeedleModule.csv
+        private readonly string _legacyFilePath;                 // ...\Data\Calibration\NeedleModule.json (older installs)
 
         private volatile IDisposable _followingPlcStatus;        // not null while the tab is on screen
         private readonly object _readStatusLock = new object();
@@ -131,16 +134,15 @@ namespace Nova.Wpf.App.Calibrations
             PlcSubscriptions plcValues,
             CalibrationSymbols plcNames,
             string dataDirectory,
-            IDialogService dialog,
-            FiveAxisCalibration fiveAxis)
+            IDialogService dialog)
         {
             _plc = plc;
             _plcValues = plcValues;
             _manager = plcNames != null && plcNames.Manager != null ? plcNames.Manager : new CalibrationManagerSymbols();
             _teach = plcNames != null && plcNames.Teach != null ? plcNames.Teach : new CalibrationTeachSymbols();
             _dialog = dialog;
-            _fiveAxis = fiveAxis;
             _filePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", FileName);
+            _legacyFilePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", LegacyFileName);
 
             // The buttons. Each one calls the method of the same name further down.
             EditButton = new RelayCommand(EditButtonPressed);
@@ -154,10 +156,6 @@ namespace Nova.Wpf.App.Calibrations
             // read the calibration manager's status again.
             _plcValues.ValueChanged += WhenPlcValueChanges;
             _plcValues.LiveChanged += WhenPlcConnectionChanges;
-
-            // Start must be greyed out while the 5-axis calibration runs.
-            if (_fiveAxis != null)
-                _fiveAxis.Changed += WhenFiveAxisChanges;
 
             LoadTableFromFile();
             ShowStatus(ReadStatusWhenNotFollowing());
@@ -265,14 +263,13 @@ namespace Nova.Wpf.App.Calibrations
 
         /// <summary>
         /// Start: the PLC has a calibration manager and is connected, no calibration is
-        /// running (this one, Camera Needle, or the 5-axis), the table is saved, and a
+        /// running in the PLC's manager (this one or Camera Needle), the table is saved, and a
         /// station is picked.
         /// </summary>
         public bool CanPressStart =>
             ManagerIsInSymbolMap()
             && _plcIsLive
             && !_managerIsBusy
-            && !FiveAxisIsRunning()
             && !IsEditing
             && SelectedStation != null;
 
@@ -400,9 +397,6 @@ namespace Nova.Wpf.App.Calibrations
                 await Task.Run(() =>
                 {
                     CheckPlcIsConnected();
-
-                    if (FiveAxisIsRunning())
-                        throw new InvalidOperationException("The 5 axis calibration is running. Stop it first.");
 
                     // Tell the manager which calibration and which station, then press its Start.
                     _plc.WriteSymbol(_manager.Select.Trim(), CalibrationNumber);
@@ -550,11 +544,6 @@ namespace Nova.Wpf.App.Calibrations
             ReadStatusInBackground();
         }
 
-        private void WhenFiveAxisChanges(object sender, EventArgs e)
-        {
-            RunOnScreenThread(RefreshButtons);
-        }
-
         private void ReadStatusInBackground()
         {
             Task.Run(() =>
@@ -672,7 +661,7 @@ namespace Nova.Wpf.App.Calibrations
 
 
         // ==================================================================
-        //  The file: Data\Calibration\NeedleModule.json
+        //  The file: Data\Calibration\NeedleModule.csv
         // ==================================================================
 
         /// <summary>Reads the file and puts it in the table. A missing file shows 4 empty stations.</summary>
@@ -715,23 +704,55 @@ namespace Nova.Wpf.App.Calibrations
             for (int station = 1; station <= StationsWhenNoFile; station++)
                 empty.Add(new NeedleModuleFileStation { Station = station });
 
-            if (!File.Exists(_filePath))
-                return empty;
-
-            NeedleModuleFile file;
-            try
+            List<NeedleModuleFileStation> stations;
+            if (File.Exists(_filePath))
             {
-                file = JsonConvert.DeserializeObject<NeedleModuleFile>(File.ReadAllText(_filePath));
+                stations = new List<NeedleModuleFileStation>();
+                foreach (CsvRow row in ReadCsvRows(_filePath, "Station"))
+                {
+                    stations.Add(new NeedleModuleFileStation
+                    {
+                        Station = row.Integer("Station"),
+                        Taught = row.Flag("Taught"),
+                        X = row.Number("X"),
+                        Y = row.Number("Y"),
+                        Z = row.Number("Z")
+                    });
+                }
             }
-            catch (Exception ex)
+            else if (File.Exists(_legacyFilePath))
             {
-                throw new InvalidOperationException(_filePath + " could not be read: " + ex.Message, ex);
+                // An older install has only NeedleModule.json: read it once and write the CSV from it.
+                NeedleModuleFile file;
+                try
+                {
+                    file = JsonConvert.DeserializeObject<NeedleModuleFile>(File.ReadAllText(_legacyFilePath));
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(_legacyFilePath + " could not be read: " + ex.Message, ex);
+                }
+
+                stations = file != null && file.Stations != null ? file.Stations.Where(s => s != null).ToList() : new List<NeedleModuleFileStation>();
+                if (stations.Count > 0)
+                {
+                    try
+                    {
+                        WriteFile(stations);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        // The values are still used; Save writes the CSV again.
+                    }
+                }
+            }
+            else
+            {
+                return empty;
             }
 
-            if (file == null || file.Stations == null || file.Stations.Count == 0)
+            if (stations.Count == 0)
                 return empty;
-
-            List<NeedleModuleFileStation> stations = file.Stations.Where(s => s != null).ToList();
 
             // A station without a number gets its place in the file (1, 2, 3 ...).
             for (int i = 0; i < stations.Count; i++)
@@ -743,17 +764,139 @@ namespace Nova.Wpf.App.Calibrations
             return stations.OrderBy(s => s.Station).ToList();
         }
 
-        /// <summary>Writes the file through a .tmp file, so a power cut never leaves half a file.</summary>
+        /// <summary>Writes the CSV through a .tmp file, so a power cut never leaves half a file.</summary>
         private void WriteFile(List<NeedleModuleFileStation> stations)
         {
-            string json = JsonConvert.SerializeObject(new NeedleModuleFile { Stations = stations }, Formatting.Indented);
+            // NeedleModule.csv:  Station,Taught,X,Y,Z  (one row per station, numbers with a dot)
+            var lines = new List<string> { "Station,Taught,X,Y,Z" };
+            foreach (NeedleModuleFileStation s in stations)
+            {
+                lines.Add(string.Join(",",
+                    s.Station.ToString(CultureInfo.InvariantCulture),
+                    s.Taught ? "TRUE" : "FALSE",
+                    s.X.ToString("R", CultureInfo.InvariantCulture),
+                    s.Y.ToString("R", CultureInfo.InvariantCulture),
+                    s.Z.ToString("R", CultureInfo.InvariantCulture)));
+            }
 
             Directory.CreateDirectory(Path.GetDirectoryName(_filePath));
             string temporary = _filePath + ".tmp";
-            File.WriteAllText(temporary, json);
+            File.WriteAllText(temporary, string.Join("\r\n", lines) + "\r\n", Encoding.UTF8);
             if (File.Exists(_filePath))
                 File.Delete(_filePath);
             File.Move(temporary, _filePath);
+        }
+
+        /// <summary>One data line of NeedleModule.csv, read by column name.</summary>
+        private sealed class CsvRow
+        {
+            private readonly string _file;
+            private readonly int _line;
+            private readonly Dictionary<string, int> _columns;
+            private readonly string[] _cells;
+
+            public CsvRow(string file, int line, Dictionary<string, int> columns, string[] cells)
+            {
+                _file = file;
+                _line = line;
+                _columns = columns;
+                _cells = cells;
+            }
+
+            private InvalidOperationException Error(string message)
+            {
+                return new InvalidOperationException(_file + " line " + _line + ": " + message);
+            }
+
+            private string Text(string column)
+            {
+                int index;
+                return _columns.TryGetValue(column, out index) && index < _cells.Length ? _cells[index].Trim() : string.Empty;
+            }
+
+            /// <summary>A blank cell is 0; anything else must be a number.</summary>
+            public double Number(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return 0;
+
+                double value;
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    throw Error(column + " '" + text + "' is not a number.");
+
+                return value;
+            }
+
+            /// <summary>A blank cell is 0; anything else must be a whole number.</summary>
+            public int Integer(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return 0;
+
+                int value;
+                if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                    throw Error(column + " '" + text + "' is not a whole number.");
+
+                return value;
+            }
+
+            /// <summary>TRUE / FALSE, 1 / 0 or yes / no; blank is false.</summary>
+            public bool Flag(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return false;
+
+                bool value;
+                if (bool.TryParse(text, out value))
+                    return value;
+                if (text == "1" || text.Equals("yes", StringComparison.OrdinalIgnoreCase))
+                    return true;
+                if (text == "0" || text.Equals("no", StringComparison.OrdinalIgnoreCase))
+                    return false;
+
+                throw Error(column + " '" + text + "' is not TRUE or FALSE.");
+            }
+        }
+
+        /// <summary>The data rows of a CSV file under its header line, which must have every <paramref name="required"/> column.</summary>
+        private static List<CsvRow> ReadCsvRows(string path, params string[] required)
+        {
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(path + " could not be read: " + ex.Message, ex);
+            }
+
+            var rows = new List<CsvRow>();
+            int header = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+            if (header < 0)
+                return rows;
+
+            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            string[] names = lines[header].Split(',');
+            for (int i = 0; i < names.Length; i++)
+                columns[names[i].Trim()] = i;
+
+            foreach (string column in required)
+            {
+                if (!columns.ContainsKey(column))
+                    throw new InvalidOperationException(Path.GetFileName(path) + " has no " + column + " column in its header.");
+            }
+
+            for (int i = header + 1; i < lines.Length; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(lines[i]))
+                    rows.Add(new CsvRow(Path.GetFileName(path), i + 1, columns, lines[i].Split(',')));
+            }
+
+            return rows;
         }
 
 
@@ -863,11 +1006,6 @@ namespace Nova.Wpf.App.Calibrations
         private bool ManagerIsInSymbolMap()
         {
             return PlcSymbolMap.Has(_manager.Select) && PlcSymbolMap.Has(_manager.Station) && PlcSymbolMap.Has(_manager.Start);
-        }
-
-        private bool FiveAxisIsRunning()
-        {
-            return _fiveAxis != null && _fiveAxis.IsRunning;
         }
 
         private void CheckPlcIsConnected()

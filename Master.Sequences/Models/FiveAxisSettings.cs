@@ -35,10 +35,10 @@ namespace Master.Sequences.Models
         /// <summary>Null = the position the axes are at when Start is pressed.</summary>
         public double? Z0 { get; set; }
 
-        /// <summary>Null = the mean A of the station's rotation table.</summary>
+        /// <summary>Null = 0 (TO CONFIRM: older notes said the mean A of the station's rotation table).</summary>
         public double? A0 { get; set; }
 
-        /// <summary>Null = the C of the rotation table's first row.</summary>
+        /// <summary>Null = 0 (TO CONFIRM: older notes said the C of the rotation table's first row).</summary>
         public double? C0 { get; set; }
 
         // ---- Motion: every pose is five single-axis absolute moves (ICncChannelService.MoveAxisAsync, the

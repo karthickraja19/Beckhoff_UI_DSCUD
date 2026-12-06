@@ -154,7 +154,8 @@
   // ---------------------------------------------------------------------------------
   "Calibration": {
     // FB_CalibrationManager (MAIN.calibration), what the HMI talks to for running a calibration -
-    // except the nine point (run through NinePoint below) and the five axis (run by the HMI).
+    // except the nine point (run through NinePoint below) and the five axis (run by the HMI itself,
+    // Master.Sequences: it neither reads nor writes anything here).
     // Select is E_Calibration: 1 nine point, 2 five axis, 3 needle,
     // 4 camera needle (1 is not selected by the HMI: the nine point runs through NinePoint below).
     // Start / Abort / Reset are rising edges, held TRUE for 200 ms. The PLC allows a calibration
@@ -182,7 +183,7 @@
     // persistent data and answers with SaveDone or SaveError.
     "Teach": {
       "NinePoint": "GVL_CalTeach.aNinePoint",              // ST_TeachNinePoint: rX, rY, XchannelNo, YchannelNo, rFovZ (28 bytes, no bTaught)
-      "FiveAxis": "GVL_CalTeach.aFiveAxis",                // ST_TeachFiveAxis: bTaught, aPoint[n] OF (rA, rC, rX, rY, rZ)
+      "FiveAxis": "",                                      // none: the 5 axis is the HMI's own (Data\Calibration\FiveAxis*.csv), GVL_CalTeach has no aFiveAxis
       "CameraNeedle": "GVL_CalTeach.aCameraNeedle",        // ST_TeachCameraNeedle: bTaught, aGlue[1..9], aVision[1..9] OF (rX, rY)
       "NeedleModule": "GVL_CalTeach.aNeedleModule",        // ST_TeachNeedleModule: bTaught, rX, rY, rZ
       "Save": "GVL_CalTeach.bSave",
@@ -219,13 +220,15 @@
       "VisionZ": "GVL_StaticDynamic.rVisionZ"              // LREAL
     },
     // 9-Point tab, run side (GVL_NinePoint; sequence NinePoint_Calibration). The PLC takes the station's
-    // Teach.NinePoint record, moves Z to its FOV height and X / Y to the start position (point 1), works
-    // out points 2..9 as start + column * GridStepX / row * GridStepY, triggers the vision at each
-    // ("CAL,<station>,<point>[,X,Y]") and brings X / Y back to the start. The HMI writes Station and
-    // pulses Start / Stop / Reset (rising edges, held TRUE for 200 ms). A run needs the station's module
-    // in AUTO and the run mode CALIBRATION; the PLC answers in Status.sFailReason when it refuses.
-    // Status and each Points[n] are followed whole (ST_NinePointStatus 102 bytes, ST_NinePointPoint
-    // 168 bytes); a size the PLC declares differently is reported and that value is not shown.
+    // Teach.NinePoint record, moves Z to its FOV height, then for point 1..9 moves X then Y to the start
+    // + the running sum of xMove[n] * GridStepX / yMove[n] * GridStepY (XMove / YMove below), triggers
+    // the vision ("CAL,NP<station>,<point>[,X,Y]"; OK and no NG in the answer = point OK) and brings
+    // X / Y back to the start. The HMI writes Station and pulses Start / Stop / Reset (rising edges, held
+    // TRUE for 200 ms). A run needs the station's module in AUTO_RUNNING and the run mode CALIBRATION;
+    // the PLC answers in Status.sFailReason when it refuses or raises an alarm. Status and each
+    // Points[n] are followed whole (ST_NinePointStatus 102 bytes, ST_NinePointPoint 168 bytes).
+    // PLC TODO: the sequence does not fill Points[n].nRow / nColumn / rCommandedX / rCommandedY; the
+    // HMI places the dots from XMove / YMove and shows the actual X / Y only.
     "NinePoint": {
       "Stations": 4,                                       // GVL_NinePoint.STATIONS
       "Station": "GVL_NinePoint.nStation",                 // INT, 1..Stations
@@ -233,8 +236,10 @@
       "Stop": "GVL_NinePoint.bStop",
       "Reset": "GVL_NinePoint.bReset",
       "Status": "GVL_NinePoint.stStatus",                  // ST_NinePointStatus
-      "Points": "GVL_NinePoint.aPoints"                    // ARRAY[1..9] OF ST_NinePointPoint
-      // The grid step, path, motion and times are the PLC's own (GVL_NinePoint, persistent): not mapped.
+      "Points": "GVL_NinePoint.aPoints",                   // ARRAY[1..9] OF ST_NinePointPoint
+      "XMove": "GVL_NinePoint.xMove",                      // ARRAY[1..9] OF INT, read once: the grid path in X
+      "YMove": "GVL_NinePoint.yMove"                       // ARRAY[1..9] OF INT, read once: the grid path in Y
+      // The grid step, motion and times are the PLC's own (GVL_NinePoint, persistent): not mapped.
     },
     // PD-13 CCD Repeatability Testing (S3.4): the PLC counts CaptureCount up for every CCD
     // capture of a test and holds that capture's X / Y until the next. The HMI keeps the
