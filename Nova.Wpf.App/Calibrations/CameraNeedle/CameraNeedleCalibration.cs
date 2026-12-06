@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -10,7 +10,6 @@ using System.Threading.Tasks;
 using System.Windows;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using Master.Sequences;
 using Newtonsoft.Json;
 using Nova.Abstractions.Services;
 using Nova.Alarm;
@@ -151,7 +150,6 @@ namespace Nova.Wpf.App.Calibrations
         private readonly CalibrationManagerSymbols _manager;     // PLC names: GVL_Calibration
         private readonly CalibrationTeachSymbols _teach;         // PLC names: GVL_CalTeach
         private readonly IDialogService _dialog;                 // message boxes
-        private readonly FiveAxisCalibration _fiveAxis;          // to refuse Start while 5-axis runs
         private readonly string _filePath;                       // ...\Data\Calibration\CameraNeedle.csv
         private readonly string _legacyFilePath;                 // ...\Data\Calibration\CameraNeedle.json (older installs)
 
@@ -163,15 +161,13 @@ namespace Nova.Wpf.App.Calibrations
             PlcSubscriptions plcValues,
             CalibrationSymbols plcNames,
             string dataDirectory,
-            IDialogService dialog,
-            FiveAxisCalibration fiveAxis)
+            IDialogService dialog)
         {
             _plc = plc;
             _plcValues = plcValues;
             _manager = plcNames != null && plcNames.Manager != null ? plcNames.Manager : new CalibrationManagerSymbols();
             _teach = plcNames != null && plcNames.Teach != null ? plcNames.Teach : new CalibrationTeachSymbols();
             _dialog = dialog;
-            _fiveAxis = fiveAxis;
             _filePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", FileName);
             _legacyFilePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", LegacyFileName);
 
@@ -187,10 +183,6 @@ namespace Nova.Wpf.App.Calibrations
             // read the calibration manager's status again.
             _plcValues.ValueChanged += WhenPlcValueChanges;
             _plcValues.LiveChanged += WhenPlcConnectionChanges;
-
-            // Start must be greyed out while the 5-axis calibration runs.
-            if (_fiveAxis != null)
-                _fiveAxis.Changed += WhenFiveAxisChanges;
 
             LoadTableFromFile();
             ShowStatus(new ManagerStatus { NotLiveReason = "Waiting for the PLC." });
@@ -298,14 +290,13 @@ namespace Nova.Wpf.App.Calibrations
 
         /// <summary>
         /// Start: the PLC has a calibration manager and is connected, no calibration is
-        /// running (this one, Needle Module, or the 5-axis), the table is saved, and a
+        /// running in the PLC's manager (this one or Needle Module), the table is saved, and a
         /// station is picked.
         /// </summary>
         public bool CanPressStart =>
             ManagerIsInSymbolMap()
             && _plcIsLive
             && !_managerIsBusy
-            && !FiveAxisIsRunning()
             && !IsEditing
             && SelectedStation != null;
 
@@ -443,9 +434,6 @@ namespace Nova.Wpf.App.Calibrations
                 await Task.Run(() =>
                 {
                     CheckPlcIsConnected();
-
-                    if (FiveAxisIsRunning())
-                        throw new InvalidOperationException("The 5 axis calibration is running. Stop it first.");
 
                     // Tell the manager which calibration and which station, then press its Start.
                     _plc.WriteSymbol(_manager.Select.Trim(), CalibrationNumber);
@@ -591,11 +579,6 @@ namespace Nova.Wpf.App.Calibrations
         private void WhenPlcConnectionChanges(object sender, EventArgs e)
         {
             ReadStatusInBackground();
-        }
-
-        private void WhenFiveAxisChanges(object sender, EventArgs e)
-        {
-            RunOnScreenThread(RefreshButtons);
         }
 
         private void ReadStatusInBackground()
@@ -1124,11 +1107,6 @@ namespace Nova.Wpf.App.Calibrations
         private bool ManagerIsInSymbolMap()
         {
             return PlcSymbolMap.Has(_manager.Select) && PlcSymbolMap.Has(_manager.Station) && PlcSymbolMap.Has(_manager.Start);
-        }
-
-        private bool FiveAxisIsRunning()
-        {
-            return _fiveAxis != null && _fiveAxis.IsRunning;
         }
 
         private void CheckPlcIsConnected()

@@ -42,6 +42,9 @@ namespace Nova.Wpf.App.Calibrations
     //  it moves the axes through TwincatFiveAxisMotion and talks to the vision PC itself.
     //  This class only starts it, stops it and shows what it reports.
     //
+    //  It stands on its own: it does not use the PLC's calibration manager (GVL_Calibration),
+    //  the PLC's teach tables (GVL_CalTeach) or any other calibration tab, and they do not use it.
+    //
     //  Each station (1 and 2) has two tables:
     //    Translation: point1 .. point9,   X / Y
     //    Rotation:    point10 .. point34, A / C / X / Y / Z
@@ -159,19 +162,15 @@ namespace Nova.Wpf.App.Calibrations
         private readonly FiveAxisCalibration _sequence;          // the sequence (Master.Sequences)
         private readonly TwincatFiveAxisMotion _motion;          // how the sequence moves the axes
         private readonly TwincatPlcConnection _plc;              // to check the PLC is there
-        private readonly PlcSubscriptions _plcValues;            // values the PLC pushes to us
-        private readonly CalibrationManagerSymbols _manager;     // the PLC's own calibrations (busy = no 5-axis start)
+        private readonly PlcSubscriptions _plcValues;            // whether the PLC connection is live
         private readonly IDialogService _dialog;                 // message boxes
         private readonly string _folder;                         // ...\Data\Calibration
-
-        private IDisposable _followingPlcBusy;                   // not null while the tab is on screen
 
         public FiveAxisCalibrationTab(
             FiveAxisCalibration sequence,
             TwincatFiveAxisMotion motion,
             TwincatPlcConnection plc,
             PlcSubscriptions plcValues,
-            CalibrationSymbols plcNames,
             string dataDirectory,
             IDialogService dialog)
         {
@@ -179,7 +178,6 @@ namespace Nova.Wpf.App.Calibrations
             _motion = motion;
             _plc = plc;
             _plcValues = plcValues;
-            _manager = plcNames != null && plcNames.Manager != null ? plcNames.Manager : new CalibrationManagerSymbols();
             _dialog = dialog;
             _folder = Path.Combine(dataDirectory ?? string.Empty, "Calibration");
 
@@ -198,9 +196,8 @@ namespace Nova.Wpf.App.Calibrations
             // A finished run: save its numbers.
             _sequence.ResultReady += WhenSequenceHasResult;
 
-            // The PLC connection, and the PLC's own calibrations starting or ending.
+            // The PLC connection coming or going.
             _plcValues.LiveChanged += WhenPlcChanges;
-            _plcValues.ValueChanged += WhenPlcValueChanges;
 
             LoadTablesFromFiles();
             LoadSetupFromFile();
@@ -341,14 +338,13 @@ namespace Nova.Wpf.App.Calibrations
 
         /// <summary>
         /// Start: the CNC symbols the sequence needs are mapped, the PLC is connected, the
-        /// sequence is not running, the PLC is not running one of its own calibrations,
-        /// the tables are saved, and a station is picked.
+        /// sequence is not running, the tables are saved, and a station is picked.
+        /// (No other calibration is looked at: this one is independent of them.)
         /// </summary>
         public bool CanPressStart =>
             _motion.IsAvailable
             && _plcValues.IsLive
             && !_sequence.IsRunning
-            && !PlcCalibrationIsRunning()
             && !IsEditing
             && SelectedStation != null;
 
@@ -538,11 +534,6 @@ namespace Nova.Wpf.App.Calibrations
                 if (!_plc.IsConnected)
                     throw new InvalidOperationException("the PLC at " + _plc.Address + " is not reachable or not in Run");
 
-                // Ask the PLC now whether it is running one of its own calibrations (the value on
-                // screen may not have arrived yet just after the tab was opened).
-                if (PlcSymbolMap.Has(_manager.Busy) && Convert.ToBoolean(_plc.ReadSymbol(_manager.Busy.Trim())))
-                    throw new InvalidOperationException("The PLC is running one of its own calibrations. Wait for it to finish or abort it first.");
-
                 // The sequence runs on what is saved in the files, not on what is on screen.
                 FiveAxisTranslationFileStation translation = ReadTranslationFile().FirstOrDefault(s => s.Station == station);
                 FiveAxisRotationFileStation rotation = ReadRotationFile().FirstOrDefault(s => s.Station == station);
@@ -604,17 +595,9 @@ namespace Nova.Wpf.App.Calibrations
         //  (called by the Calibration page)
         // ==================================================================
 
-        /// <summary>The tab is on screen: watch whether the PLC is running one of its own calibrations.</summary>
+        /// <summary>The tab is on screen. (Nothing of the PLC is followed: the sequence reports itself.)</summary>
         public void Activate()
         {
-            if (_followingPlcBusy == null)
-            {
-                _followingPlcBusy = _plcValues.Follow(new[]
-                {
-                    new KeyValuePair<string, Type>((_manager.Busy ?? string.Empty).Trim(), typeof(bool))
-                });
-            }
-
             // The setup may have been changed in the file since the tab was last shown.
             LoadSetupFromFile();
             ShowStatus();
@@ -622,10 +605,6 @@ namespace Nova.Wpf.App.Calibrations
 
         public void Deactivate()
         {
-            IDisposable following = _followingPlcBusy;
-            _followingPlcBusy = null;
-            if (following != null)
-                following.Dispose();
         }
 
         /// <summary>Leaving the tab while editing throws the edit away (called by the Calibration page).</summary>
@@ -647,19 +626,6 @@ namespace Nova.Wpf.App.Calibrations
         private void WhenPlcChanges(object sender, EventArgs e)
         {
             RunOnScreenThread(ShowStatus);
-        }
-
-        /// <summary>Called by the PLC connection on its own thread: only pass it on to the screen thread.</summary>
-        private void WhenPlcValueChanges(object sender, string symbol)
-        {
-            if (PlcSymbolMap.Has(_manager.Busy) && string.Equals(symbol, _manager.Busy.Trim(), StringComparison.OrdinalIgnoreCase))
-                RunOnScreenThread(RefreshButtons);
-        }
-
-        /// <summary>True while the PLC's calibration manager runs one of its calibrations (followed while the tab is on screen).</summary>
-        private bool PlcCalibrationIsRunning()
-        {
-            return PlcSymbolMap.Has(_manager.Busy) && _plcValues.Get<bool>(_manager.Busy.Trim());
         }
 
         /// <summary>Puts the sequence's status on screen. Runs on the screen thread.</summary>

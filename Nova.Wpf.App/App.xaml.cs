@@ -801,7 +801,8 @@ namespace Nova.Wpf.App
             // buttons, its own file in Data\Calibration and its own PLC code (Nova.Wpf.App\Calibrations).
             //
             // The 5 axis calibration is the one the HMI runs itself (Master.Sequences\FiveAxisCalibration)
-            // on the machine's servo and CNC axes. The other tabs get it too, only to refuse Start while it runs.
+            // on the station's CNC channel. It stands on its own: only the 5-Axis tab uses it, and it uses
+            // neither the PLC's calibration manager nor any other calibration.
             services.AddSingleton(sp => new TwincatFiveAxisMotion(
                 sp.GetRequiredService<ICncChannelService>(),
                 plcMap.Cnc,
@@ -826,7 +827,6 @@ namespace Nova.Wpf.App
                 sp.GetRequiredService<TwincatFiveAxisMotion>(),
                 plc,
                 subscriptions,
-                plcMap.Calibration,
                 dataDirectory,
                 sp.GetRequiredService<IDialogService>()));
 
@@ -836,8 +836,7 @@ namespace Nova.Wpf.App
                 subscriptions,
                 plcMap.Calibration,
                 dataDirectory,
-                sp.GetRequiredService<IDialogService>(),
-                sp.GetRequiredService<Master.Sequences.FiveAxisCalibration>()));
+                sp.GetRequiredService<IDialogService>()));
 
             // Calibration > Needle Module: the PLC's calibration manager (calibration 3) and its teach table.
             services.AddSingleton(sp => new Calibrations.NeedleModuleCalibration(
@@ -845,8 +844,7 @@ namespace Nova.Wpf.App
                 subscriptions,
                 plcMap.Calibration,
                 dataDirectory,
-                sp.GetRequiredService<IDialogService>(),
-                sp.GetRequiredService<Master.Sequences.FiveAxisCalibration>()));
+                sp.GetRequiredService<IDialogService>()));
 
             // Calibration > Static & Dynamic: the PLC's Static_Seq / Dynamic_Seq (GVL_StaticDynamic).
             services.AddSingleton(sp => new Calibrations.StaticDynamicCalibration(

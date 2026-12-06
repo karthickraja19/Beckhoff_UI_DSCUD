@@ -117,9 +117,9 @@
                            Text="{Binding AutoHint}"
                            Visibility="{Binding NeedsAuto, Converter={StaticResource BoolToVisibility}}"/>
 
-                <!-- The nine points as dots, each at its place in the 3 x 3 grid.
+                <!-- The nine points as dots, each at its place in the 3 x 3 grid (from the PLC's xMove / yMove).
                      Grey = not done, outlined = the point being worked on, green = Vision OK, red = vision NG.
-                     Hover a dot for its target, actual position and vision reply. -->
+                     Hover a dot for its actual position, its offset from point 1 and the vision reply. -->
                 <Border Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="8" Padding="14,12"
                         BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                     <StackPanel HorizontalAlignment="Center">
@@ -198,6 +198,15 @@
                         <TextBlock Margin="0,8,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" Text="{Binding StatusText}"
                                    FontSize="{DynamicResource Nova.FontSize.Caption}"
                                    Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        <!-- The PLC's stStatus.sFailReason: a refused Start, an alarm of the run, or Stop -->
+                        <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" Text="{Binding FailText}"
+                                   FontSize="{DynamicResource Nova.FontSize.Caption}"
+                                   Foreground="{DynamicResource DangerBrush}"
+                                   Visibility="{Binding HasFailText, Converter={StaticResource BoolToVisibility}}"/>
+                        <!-- Only when the PLC's grid path (xMove / yMove) could not be used -->
+                        <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" Text="{Binding LayoutNote}"
+                                   FontSize="{DynamicResource Nova.FontSize.Caption}"
+                                   Foreground="{DynamicResource WarningBrush}"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

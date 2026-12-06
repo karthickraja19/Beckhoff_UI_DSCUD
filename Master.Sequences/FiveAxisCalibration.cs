@@ -236,8 +236,11 @@ namespace Master.Sequences
             // Step 1.1: the plate's dot positions, mm (P1 = (-3d, -3d) .. P49 = (+3d, +3d), Z = 0).
             double[][] plate = PlateDots(s.PlateSpacingMm);
 
-            // The reference position the images 1 to 9 are taken at: A0 and C0 from the taught rotation table
-            // (its middle A and its first C), Z0 where the axis is now, unless FiveAxisSettings.json sets them.
+            // The reference position the images 1 to 9 are taken at: A0 and C0 = 0 and Z0 where the axis is now,
+            // unless FiveAxisSettings.json sets them. (TO CONFIRM: older notes say A0 = the mean A of the rotation
+            // table and C0 = its first row's C; the code has used 0.)
+            if (teach.Translation == null || teach.Translation.Count < 9 || teach.Rotation == null || teach.Rotation.Count < 25)
+                throw new InvalidOperationException("Station " + station + " needs 9 translation points and 25 rotation points.");
             double a0 = s.A0 ?? 0;
             double c0 = s.C0 ?? 0;
             double z0 = s.Z0 ?? _motion.ReadPose(station, s).Z;
