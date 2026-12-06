@@ -102,10 +102,10 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
 
 | Tab | File in `Data\Calibration` | Columns | PLC teach table (`Calibration.Teach`) | E_Calibration |
 |---|---|---|---|---|
-| 9-Point | `NinePoint.json` | one row per station: start X, start Y, X channel, Y channel, FOV Z (the PLC makes the other 8 points from the grid step) | `GVL_CalTeach.aNinePoint[station]` : `ST_TeachNinePoint` (`rX, rY, XchannelNo, YchannelNo, rFovZ`, 28 bytes, no `bTaught`) | not used (run through `GVL_NinePoint`, see below) |
+| 9-Point | `NinePoint.csv` | one row per station: start X, start Y, X channel, Y channel, FOV Z (the PLC makes the other 8 points from the grid step) | `GVL_CalTeach.aNinePoint[station]` : `ST_TeachNinePoint` (`rX, rY, XchannelNo, YchannelNo, rFovZ`, 28 bytes, no `bTaught`) | not used (run through `GVL_NinePoint`, see below) |
 | 5-Axis | `FiveAxisTranslation.csv`, `FiveAxisRotation.csv` | stations 1 and 2: translation point1 .. point9 (X, Y), rotation point10 .. point34 (A, C, X, Y, Z) | not written to the PLC (HMI-owned) | - |
-| Camera Needle | `CameraNeedle.json` | per station, points 1..9: glue X / Y and vision X / Y | `GVL_CalTeach.aCameraNeedle[station].aGlue[n]` / `.aVision[n]` : `ST_TeachXY` | 4 |
-| Needle Module | `NeedleModule.json` | one row per station: X, Y, Z | `GVL_CalTeach.aNeedleModule[station]` : `ST_TeachNeedleModule` | 3 |
+| Camera Needle | `CameraNeedle.csv` | per station, points 1..9: glue X / Y and vision X / Y | `GVL_CalTeach.aCameraNeedle[station].aGlue[n]` / `.aVision[n]` : `ST_TeachXY` | 4 |
+| Needle Module | `NeedleModule.csv` | one row per station: X, Y, Z | `GVL_CalTeach.aNeedleModule[station]` : `ST_TeachNeedleModule` | 3 |
 
 - The files are the HMI's. **Save** writes the file, then one whole station record per ADS
   write into the teach table (the `ST_Teach...` types are `pack_mode 1`: `bTaught`, then

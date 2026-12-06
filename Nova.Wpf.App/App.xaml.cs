@@ -416,10 +416,10 @@ namespace Nova.Wpf.App
                             && File.Exists(Path.Combine(target, "CncRecipe.json")))
                             continue;
 
-                        // Same for the 5 axis tables: a machine that still has its taught
-                        // Calibration\FiveAxisTranslation.json / FiveAxisRotation.json keeps them as the source;
-                        // the 5-Axis tab reads the JSON once and writes the CSV from it.
-                        if (relative.StartsWith("Calibration\\FiveAxis", StringComparison.OrdinalIgnoreCase)
+                        // Same for the calibration tables (NinePoint, NeedleModule, CameraNeedle, FiveAxisTranslation,
+                        // FiveAxisRotation): a machine that still has its taught Calibration\X.json keeps it as the
+                        // source; the tab reads the JSON once and writes the CSV from it.
+                        if (relative.StartsWith("Calibration\\", StringComparison.OrdinalIgnoreCase)
                             && relative.EndsWith(".csv", StringComparison.OrdinalIgnoreCase)
                             && File.Exists(Path.ChangeExtension(destination, ".json")))
                             continue;

@@ -5,6 +5,7 @@ using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -29,7 +30,7 @@ namespace Nova.Wpf.App.Calibrations
     //
     //    Edit button   -> unlocks the station's start position so it can be typed.
     //    Cancel button -> throws away what was typed and shows the file again.
-    //    Save button   -> writes every station to Data\Calibration\NinePoint.json,
+    //    Save button   -> writes every station to Data\Calibration\NinePoint.csv,
     //                     then into the PLC's teach table (GVL_CalTeach.aNinePoint).
     //    Start button  -> writes the station to GVL_NinePoint.nStation and presses bStart.
     //    Stop button   -> presses GVL_NinePoint.bStop (ends the run now).
@@ -67,7 +68,7 @@ namespace Nova.Wpf.App.Calibrations
         public string FovZ { get; set; } = "0";
     }
 
-    /// <summary>One station as it is stored in NinePoint.json (the PLC's ST_TeachNinePoint).</summary>
+    /// <summary>One station as it is stored in NinePoint.csv (the PLC's ST_TeachNinePoint; also the shape of the old NinePoint.json).</summary>
     public sealed class NinePointFileStation
     {
         public int Station { get; set; }
@@ -87,7 +88,7 @@ namespace Nova.Wpf.App.Calibrations
         public double FovZ { get; set; }
     }
 
-    /// <summary>The whole NinePoint.json file: { "Stations": [ ... ] }.</summary>
+    /// <summary>The whole old NinePoint.json file: { "Stations": [ ... ] }, read once to make the CSV.</summary>
     public sealed class NinePointFile
     {
         public List<NinePointFileStation> Stations { get; set; } = new List<NinePointFileStation>();
@@ -143,7 +144,10 @@ namespace Nova.Wpf.App.Calibrations
         public const string Title = "9-Point Calibration";
         public const string Icon = "LayoutGrid";
 
-        private const string FileName = "NinePoint.json";
+        private const string FileName = "NinePoint.csv";
+
+        /// <summary>What older installs have: read once when there is no CSV, then the CSV is written from it.</summary>
+        private const string LegacyFileName = "NinePoint.json";
 
         /// <summary>Stations shown when the file does not exist yet.</summary>
         private const int StationsWhenNoFile = 4;
@@ -174,7 +178,8 @@ namespace Nova.Wpf.App.Calibrations
         private readonly CalibrationTeachSymbols _teach;         // PLC names: GVL_CalTeach
         private readonly IDialogService _dialog;                 // message boxes
         private readonly IMachineOrchestrator _machine;          // the machine state, for the AUTO hint
-        private readonly string _filePath;                       // ...\Data\Calibration\NinePoint.json
+        private readonly string _filePath;                       // ...\Data\Calibration\NinePoint.csv
+        private readonly string _legacyFilePath;                 // ...\Data\Calibration\NinePoint.json (older installs)
 
         private volatile IDisposable _followingPlcStatus;        // not null while the tab is on screen
         private readonly object _readStatusLock = new object();
@@ -194,6 +199,7 @@ namespace Nova.Wpf.App.Calibrations
             _dialog = dialog;
             _machine = machine;
             _filePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", FileName);
+            _legacyFilePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", LegacyFileName);
 
             // The 3 x 3 dots.
             for (int row = 0; row < 3; row++)
@@ -786,7 +792,7 @@ namespace Nova.Wpf.App.Calibrations
 
 
         // ==================================================================
-        //  The file: Data\Calibration\NinePoint.json
+        //  The file: Data\Calibration\NinePoint.csv
         // ==================================================================
 
         /// <summary>Reads the file and puts it on screen. A missing file shows 4 empty stations.</summary>
@@ -830,23 +836,56 @@ namespace Nova.Wpf.App.Calibrations
             for (int station = 1; station <= StationsWhenNoFile; station++)
                 empty.Add(new NinePointFileStation { Station = station });
 
-            if (!File.Exists(_filePath))
-                return empty;
-
-            NinePointFile file;
-            try
+            List<NinePointFileStation> stations;
+            if (File.Exists(_filePath))
             {
-                file = JsonConvert.DeserializeObject<NinePointFile>(File.ReadAllText(_filePath));
+                stations = new List<NinePointFileStation>();
+                foreach (CsvRow row in ReadCsvRows(_filePath, "Station"))
+                {
+                    stations.Add(new NinePointFileStation
+                    {
+                        Station = row.Integer("Station"),
+                        X = row.Number("X"),
+                        Y = row.Number("Y"),
+                        XChannel = row.Integer("XChannel"),
+                        YChannel = row.Integer("YChannel"),
+                        FovZ = row.Number("FovZ")
+                    });
+                }
             }
-            catch (Exception ex)
+            else if (File.Exists(_legacyFilePath))
             {
-                throw new InvalidOperationException(_filePath + " could not be read: " + ex.Message, ex);
+                // An older install has only NinePoint.json: read it once and write the CSV from it.
+                NinePointFile file;
+                try
+                {
+                    file = JsonConvert.DeserializeObject<NinePointFile>(File.ReadAllText(_legacyFilePath));
+                }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException(_legacyFilePath + " could not be read: " + ex.Message, ex);
+                }
+
+                stations = file != null && file.Stations != null ? file.Stations.Where(s => s != null).ToList() : new List<NinePointFileStation>();
+                if (stations.Count > 0)
+                {
+                    try
+                    {
+                        WriteFile(stations);
+                    }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                    {
+                        // The values are still used; Save writes the CSV again.
+                    }
+                }
+            }
+            else
+            {
+                return empty;
             }
 
-            if (file == null || file.Stations == null || file.Stations.Count == 0)
+            if (stations.Count == 0)
                 return empty;
-
-            List<NinePointFileStation> stations = file.Stations.Where(s => s != null).ToList();
 
             // A station without a number gets its place in the file (1, 2, 3 ...).
             for (int i = 0; i < stations.Count; i++)
@@ -858,17 +897,117 @@ namespace Nova.Wpf.App.Calibrations
             return stations.OrderBy(s => s.Station).ToList();
         }
 
-        /// <summary>Writes the file through a .tmp file, so a power cut never leaves half a file.</summary>
+        /// <summary>Writes the CSV through a .tmp file, so a power cut never leaves half a file.</summary>
         private void WriteFile(List<NinePointFileStation> stations)
         {
-            string json = JsonConvert.SerializeObject(new NinePointFile { Stations = stations }, Formatting.Indented);
+            // NinePoint.csv:  Station,X,Y,XChannel,YChannel,FovZ  (one row per station, numbers with a dot)
+            var lines = new List<string> { "Station,X,Y,XChannel,YChannel,FovZ" };
+            foreach (NinePointFileStation s in stations)
+            {
+                lines.Add(string.Join(",",
+                    s.Station.ToString(CultureInfo.InvariantCulture),
+                    s.X.ToString("R", CultureInfo.InvariantCulture),
+                    s.Y.ToString("R", CultureInfo.InvariantCulture),
+                    s.XChannel.ToString(CultureInfo.InvariantCulture),
+                    s.YChannel.ToString(CultureInfo.InvariantCulture),
+                    s.FovZ.ToString("R", CultureInfo.InvariantCulture)));
+            }
 
             Directory.CreateDirectory(Path.GetDirectoryName(_filePath));
             string temporary = _filePath + ".tmp";
-            File.WriteAllText(temporary, json);
+            File.WriteAllText(temporary, string.Join("\r\n", lines) + "\r\n", Encoding.UTF8);
             if (File.Exists(_filePath))
                 File.Delete(_filePath);
             File.Move(temporary, _filePath);
+        }
+
+        /// <summary>One data line of NinePoint.csv, read by column name.</summary>
+        private sealed class CsvRow
+        {
+            private readonly string _file;
+            private readonly int _line;
+            private readonly Dictionary<string, int> _columns;
+            private readonly string[] _cells;
+
+            public CsvRow(string file, int line, Dictionary<string, int> columns, string[] cells)
+            {
+                _file = file;
+                _line = line;
+                _columns = columns;
+                _cells = cells;
+            }
+
+            private string Text(string column)
+            {
+                int index;
+                return _columns.TryGetValue(column, out index) && index < _cells.Length ? _cells[index].Trim() : string.Empty;
+            }
+
+            /// <summary>A blank cell is 0; anything else must be a number.</summary>
+            public double Number(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return 0;
+
+                double value;
+                if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value))
+                    throw new InvalidOperationException(_file + " line " + _line + ": " + column + " '" + text + "' is not a number.");
+
+                return value;
+            }
+
+            /// <summary>A blank cell is 0; anything else must be a whole number.</summary>
+            public int Integer(string column)
+            {
+                string text = Text(column);
+                if (text.Length == 0)
+                    return 0;
+
+                int value;
+                if (!int.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out value))
+                    throw new InvalidOperationException(_file + " line " + _line + ": " + column + " '" + text + "' is not a whole number.");
+
+                return value;
+            }
+        }
+
+        /// <summary>The data rows of a CSV file under its header line, which must have every <paramref name="required"/> column.</summary>
+        private static List<CsvRow> ReadCsvRows(string path, params string[] required)
+        {
+            string[] lines;
+            try
+            {
+                lines = File.ReadAllLines(path, Encoding.UTF8);
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException(path + " could not be read: " + ex.Message, ex);
+            }
+
+            var rows = new List<CsvRow>();
+            int header = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+            if (header < 0)
+                return rows;
+
+            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            string[] names = lines[header].Split(',');
+            for (int i = 0; i < names.Length; i++)
+                columns[names[i].Trim()] = i;
+
+            foreach (string column in required)
+            {
+                if (!columns.ContainsKey(column))
+                    throw new InvalidOperationException(Path.GetFileName(path) + " has no " + column + " column in its header.");
+            }
+
+            for (int i = header + 1; i < lines.Length; i++)
+            {
+                if (!string.IsNullOrWhiteSpace(lines[i]))
+                    rows.Add(new CsvRow(Path.GetFileName(path), i + 1, columns, lines[i].Split(',')));
+            }
+
+            return rows;
         }
 
 
