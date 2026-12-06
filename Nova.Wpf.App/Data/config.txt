@@ -7,7 +7,7 @@
 	<MachineName>AAA</MachineName>
 	<InputPort>12</InputPort>
 	<OutputPort>18</OutputPort>
-	<SqlConnectionString>Server=DESKTOP-K9PGQ17;Database=TEAL_AAA;Trusted_Connection=True;</SqlConnectionString>
+	<SqlConnectionString>Server=DESKTOP-AI7168D\SQLEXPRESS;Database=TEAL_Master;Trusted_Connection=True;</SqlConnectionString>
 	<CCDTriggerRequired>true</CCDTriggerRequired>
 	<CCDResultRequired>true</CCDResultRequired>
 	<SWVersion>1</SWVersion>
