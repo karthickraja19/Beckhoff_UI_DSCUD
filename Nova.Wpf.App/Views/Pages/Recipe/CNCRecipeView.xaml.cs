@@ -18,6 +18,15 @@ namespace Nova.Wpf.App.Views.Pages.Recipe
 
         private CNCRecipeViewModel Vm => DataContext as CNCRecipeViewModel;
 
+        /// <summary>The axis names over the recipe table scroll sideways with its columns.</summary>
+        private void RecipeGrid_ScrollChanged(object sender, ScrollChangedEventArgs e)
+        {
+            // Only the table's own scroll viewer: each cell's TextBox has one too, and its
+            // scrolling arrives here as well.
+            if (e.OriginalSource is ScrollViewer viewer && ReferenceEquals(viewer.TemplatedParent, sender))
+                AxisHeader.ScrollToHorizontalOffset(e.HorizontalOffset);
+        }
+
         private void JogPositive_PreviewMouseDown(object sender, MouseButtonEventArgs e)
         {
             if (e.ChangedButton == MouseButton.Left)

@@ -52,10 +52,6 @@
                 <DataTemplate DataType="{x:Type manualVm:RobotControlViewModel}">
                     <local:RobotControlView/>
                 </DataTemplate>
-
-                <DataTemplate DataType="{x:Type manualVm:ManualLogViewModel}">
-                    <local:ManualLogView/>
-                </DataTemplate>
             </TabControl.Resources>
         </TabControl>
     </Grid>

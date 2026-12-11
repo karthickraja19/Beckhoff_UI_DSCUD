@@ -12,7 +12,8 @@ namespace Master.Sequences
 {
     // ======================================================================
     //  THE 5 AXIS (KINEMATIC) CALIBRATION
-    //  SCUD3.1 Kinematic Calibration SOP, slides 4 to 12.
+    //  SCUD3.1 Kinematic Calibration SOP (the 36 image version: images 1 to 11
+    //  translation, images 12 to 36 rotation).
     //
     //  This is the one machine sequence the HMI runs itself; every other
     //  sequence is in the PLC. The whole calibration is three files:
@@ -219,13 +220,13 @@ namespace Master.Sequences
         //  THE SEQUENCE
         // ==================================================================
         //  teach.Station       1 or 2, the station picked on the screen
-        //  teach.Translation   point1 .. point9    X, Y            gantry positions of images 1 to 9
-        //  teach.Rotation      point10 .. point34  X, Y, Z, A, C   poses of images 10 to 34
+        //  teach.Translation   point1 .. point11   X, Y, Z         gantry positions of images 1 to 11
+        //  teach.Rotation      point12 .. point36  X, Y, Z, A, C   poses of images 12 to 36
         //  s                   plate pitch, image size, vision address, feed ... (FiveAxisSettings.json)
         //  token               cancelled when the Stop button is pressed
         //  throw               ends the run; the message is shown on the screen
         //
-        //  Images 1 to 9 are vision command Calib_9P_5X, images 10 to 34 Calib_Rotate_5X (see CaptureForTrans and
+        //  Images 1 to 11 are vision command Calib_9P_5X, images 12 to 36 Calib_Rotate_5X (see CaptureForTrans and
         //  CaptureForRotate). Moves are one absolute move per axis through the CNC channel (_motion).
         // ==================================================================
 
@@ -236,52 +237,59 @@ namespace Master.Sequences
             // Step 1.1: the plate's dot positions, mm (P1 = (-3d, -3d) .. P49 = (+3d, +3d), Z = 0).
             double[][] plate = PlateDots(s.PlateSpacingMm);
 
-            // The reference position the images 1 to 9 are taken at: A0 and C0 = 0 and Z0 where the axis is now,
-            // unless FiveAxisSettings.json sets them. (TO CONFIRM: older notes say A0 = the mean A of the rotation
-            // table and C0 = its first row's C; the code has used 0.)
-            if (teach.Translation == null || teach.Translation.Count < 9 || teach.Rotation == null || teach.Rotation.Count < 25)
-                throw new InvalidOperationException("Station " + station + " needs 9 translation points and 25 rotation points.");
+            // The reference position of images 1 to 11: A0 and C0 = 0 unless FiveAxisSettings.json sets them
+            // (TO CONFIRM: older notes say A0 = the mean A of the rotation table and C0 = its first row's C).
+            // Z0 is no longer read from the machine: every translation point has its own Z (point5 is the
+            // reference image, so its Z is Z0).
+            if (teach.Translation == null || teach.Translation.Count < TranslationImages || teach.Rotation == null || teach.Rotation.Count < RotationImages)
+                throw new InvalidOperationException("Station " + station + " needs " + TranslationImages + " translation points and " + RotationImages + " rotation points.");
             double a0 = s.A0 ?? 0;
             double c0 = s.C0 ?? 0;
-            double z0 = s.Z0 ?? _motion.ReadPose(station, s).Z;
+            double z0 = teach.Translation[4].Z;
             Log("Station " + station + ": reference Z0 " + z0.ToString("0.###") + ", A0 " + a0.ToString("0.###") + ", C0 " + c0.ToString("0.###") + ".");
 
-            var views = new List<double[][]>();          // the dots' pixels of every image
-            var gantry9 = new double[9][];                // gantry X, Y, Z of images 1 to 9
-            var gantry25 = new double[25][];              // gantry X, Y, Z of images 10 to 34
-            var commandedA = new double[25];
-            var commandedC = new double[25];
+            double zUp = teach.Translation[9].Z, zDown = teach.Translation[10].Z;
+            if (Math.Abs(zUp - z0) < 0.1 || Math.Abs(zDown - z0) < 0.1 || (zUp - z0) * (zDown - z0) >= 0)
+                throw new InvalidOperationException("Station " + station + ": point10 must be Z0 + 1 mm and point11 Z0 - 1 mm (Z0 = point5's Z, now "
+                    + z0.ToString("0.###") + "; point10 is " + zUp.ToString("0.###") + ", point11 " + zDown.ToString("0.###") + ").");
+
+            var views = new List<double[][]>();                  // the dots' pixels of every image
+            var gantry11 = new double[TranslationImages][];      // gantry X, Y, Z of images 1 to 11
+            var gantry25 = new double[RotationImages][];         // gantry X, Y, Z of images 12 to 36
+            var commandedA = new double[RotationImages];
+            var commandedC = new double[RotationImages];
 
             FiveAxisResult result;
             using (var vision = new FiveAxisVision(s))
             {
                 await vision.ConnectAsync(token).ConfigureAwait(false);
 
-                // Step 1.2: the camera moves in X and Y only, plate in view, A0 / C0 / Z0 fixed: images 1 to 9.
-                for (int i = 0; i < 9; i++)
+                // Step 1.2: A0 / C0 fixed, plate in view. Images 1 to 9 move the camera in X and Y, image 10 and 11 move it
+                // up and down 1 mm in Z at X0 / Y0.
+                for (int i = 0; i < TranslationImages; i++)
                 {
                     FiveAxisTranslationPoint p = teach.Translation[i];
-                    gantry9[i] = new[] { p.X, p.Y, z0 };
-                    var pose = new FiveAxisPose { X = p.X, Y = p.Y, Z = z0, B = a0, C = c0 };
+                    gantry11[i] = new[] { p.X, p.Y, p.Z };
+                    var pose = new FiveAxisPose { X = p.X, Y = p.Y, Z = p.Z, B = a0, C = c0 };
                     views.Add(await CaptureForTrans(station, i + 1, pose, vision, s, token).ConfigureAwait(false));
                 }
 
-                // Step 1.3: A (+/-20 deg) and C (0 to 288 deg), X / Y / Z compensating to keep the plate in view: images 10 to 34.
-                for (int m = 0; m < 25; m++)
+                // Step 1.3: A (+/-20 deg) and C (0 to 288 deg), X / Y / Z compensating to keep the plate in view: images 12 to 36.
+                for (int m = 0; m < RotationImages; m++)
                 {
                     FiveAxisRotationPoint p = teach.Rotation[m];
                     gantry25[m] = new[] { p.X, p.Y, p.Z };
                     commandedA[m] = p.A;
                     commandedC[m] = p.C;
                     var pose = new FiveAxisPose { X = p.X, Y = p.Y, Z = p.Z, B = p.A, C = p.C };
-                    views.Add(await CaptureForRotate(station, 10 + m, pose, vision, s, token).ConfigureAwait(false));
+                    views.Add(await CaptureForRotate(station, TranslationImages + 1 + m, pose, vision, s, token).ConfigureAwait(false));
                 }
 
-                // Steps 1.4 to 3.2: pure calculation from the 34 pictures (FiveAxisMaths.cs).
+                // Steps 1.4 to 3.2: pure calculation from the 36 pictures (FiveAxisMaths.cs).
                 Report("Calculating the camera and the kinematics");
                 token.ThrowIfCancellationRequested();
-                CameraCalibrationResult camera = FiveAxisMaths.CalibrateCamera(plate, views, s.ImageWidth, s.ImageHeight);                    // 1.4: K, D, rvecs, tvecs
-                KinematicParameters kinematics = FiveAxisMaths.SolveKinematics(camera, gantry9, gantry25, commandedA, commandedC, a0, c0); // 2, 3.1, 3.2
+                CameraCalibrationResult camera = FiveAxisMaths.CalibrateCamera(plate, views, s.ImageWidth, s.ImageHeight);                     // 1.4: K, D, rvecs, tvecs
+                KinematicParameters kinematics = FiveAxisMaths.SolveKinematics(camera, gantry11, gantry25, commandedA, commandedC, a0, c0); // 2, 3.1, 3.2
                 Log("Camera RMS " + camera.Rms.ToString("0.000") + " px, fx " + camera.Fx.ToString("0.0") + ", fy " + camera.Fy.ToString("0.0")
                     + ". Y_C0 " + kinematics.YC0.ToString("0.###") + ", rx " + kinematics.Rx.ToString("0.###") + ", ry " + kinematics.Ry.ToString("0.###")
                     + ", X_A " + kinematics.XA.ToString("0.###") + ", Z_A " + kinematics.ZA.ToString("0.###")
@@ -312,12 +320,12 @@ namespace Master.Sequences
                 if (camera.Rms > 1.0)
                     result.Warnings.Add("The camera's re-projection error is " + camera.Rms.ToString("0.00") + " px, which is high: check the plate pitch and that the dots are found in every image.");
 
-                // Step 4: quick validation. Step 1.3's A and C again, X / Y / Z from the model (4.2), P25 measured against image 5 (4.3).
-                for (int m = 0; m < 25; m++)
+                // Step 4: quick validation. Step 1.3's A and C again (images 12 to 36), X / Y / Z from the model (4.2), P25 measured against image 5 (4.3).
+                for (int m = 0; m < RotationImages; m++)
                 {
                     double[] predicted = FiveAxisMaths.PredictGantry(kinematics, commandedA[m], commandedC[m]);
                     var pose = new FiveAxisPose { X = predicted[0], Y = predicted[1], Z = predicted[2], B = commandedA[m], C = commandedC[m] };
-                    double[][] dots = await CaptureForRotate(station, 10 + m, pose, vision, s, token, "Validation " + (m + 1) + "/25").ConfigureAwait(false);
+                    double[][] dots = await CaptureForRotate(station, TranslationImages + 1 + m, pose, vision, s, token, "Validation " + (m + 1) + "/" + RotationImages).ConfigureAwait(false);
 
                     double[] rvec, tvec;
                     FiveAxisMaths.SolvePlatePose(camera, plate, dots, out rvec, out tvec);
@@ -348,16 +356,25 @@ namespace Master.Sequences
         //  The steps the sequence is made of
         // ==================================================================
 
+        // The pictures of the SOP: images 1 to 11 are the translation images (1 to 9 in X / Y, 10 and 11 at Z0 +/- 1 mm),
+        // images 12 to 36 the 25 rotation images. 36 in all.
+        private const int TranslationImages = 11;
+        private const int RotationImages = 25;
+        private const int TotalImages = TranslationImages + RotationImages;
+
         // The vision protocol ("5 axis communication protocol.xlsx"). The sheet does not say what the trigger number is;
-        // 2 and 3 are the ones used for the 9 point and the rotation images.
+        // 2 and 3 are the ones used for the translation and the rotation images.
         private const int NinePointTrigger = 2;
         private const int RotationTrigger = 3;
 
-        /// <summary>Images 1 to 9: moves to the pose, then "Calib_9P_5X,ServoX,ServoY,Position,Trigger" (Position = the image, 1 to 9).</summary>
+        /// <summary>
+        /// Images 1 to 11: moves to the pose, then "Calib_9P_5X,ServoX,ServoY,Position,Trigger" (Position = the image, 1 to 11).
+        /// TO CONFIRM with the vision supplier: positions 10 and 11 (the Z +/- 1 mm images) are new and are sent the same way as 1 to 9.
+        /// </summary>
         private async Task<double[][]> CaptureForTrans(
             int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, CancellationToken token, string label = null)
         {
-            string name = label ?? "Image " + image + "/34";
+            string name = label ?? "Image " + image + "/" + TotalImages;
 
             Report(name + ": moving");
             await Go(station, pose, s, token).ConfigureAwait(false);
@@ -370,18 +387,18 @@ namespace Master.Sequences
             return capture.Points;
         }
 
-        /// <summary>Images 10 to 34: moves to the pose, then "Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger" (Position = the image less 9, 1 to 25).</summary>
+        /// <summary>Images 12 to 36: moves to the pose, then "Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger" (Position = the image less 11, 1 to 25).</summary>
         private async Task<double[][]> CaptureForRotate(
             int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, CancellationToken token, string label = null)
         {
-            string name = label ?? "Image " + image + "/34";
+            string name = label ?? "Image " + image + "/" + TotalImages;
 
             Report(name + ": moving");
             await Go(station, pose, s, token).ConfigureAwait(false);
 
             Report(name + ": taking the picture");
             FiveAxisPose at = _motion.ReadPose(station, s);
-            int position = image - 9;
+            int position = image - TranslationImages;
             // ServoA is the camera's rotation angle: the rotary axis the SOP calls A, which is the B axis here.
             string cmd = "Calib_Rotate_5X," + Num(at.X) + "," + Num(at.Y) + "," + Num(at.B) + "," + position + "," + RotationTrigger;
             VisionCapture capture = await vision.CaptureAsync(cmd, position, token).ConfigureAwait(false);

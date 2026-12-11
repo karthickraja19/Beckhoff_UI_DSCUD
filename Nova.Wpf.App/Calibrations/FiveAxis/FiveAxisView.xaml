@@ -142,9 +142,9 @@
                     <ColumnDefinition Width="3*"/>
                 </Grid.ColumnDefinitions>
 
-                <!-- Translation: point1 .. point9 -->
+                <!-- Translation: point1 .. point11 (point10 = Z0 + 1 mm, point11 = Z0 - 1 mm) -->
                 <DockPanel Grid.Column="0">
-                    <TextBlock DockPanel.Dock="Top" Margin="2,0,2,6" Text="Translation (point1 - point9)" Style="{StaticResource FieldLabel}"/>
+                    <TextBlock DockPanel.Dock="Top" Margin="2,0,2,6" Text="Translation (point1 - point11)" Style="{StaticResource FieldLabel}"/>
                     <DataGrid Style="{StaticResource Nova.DataGrid}" CanUserSortColumns="False"
                               ItemsSource="{Binding SelectedStation.TranslationRows}">
                         <DataGrid.Columns>
@@ -163,13 +163,20 @@
                                     </DataTemplate>
                                 </DataGridTemplateColumn.CellTemplate>
                             </DataGridTemplateColumn>
+                            <DataGridTemplateColumn Header="Z" Width="*">
+                                <DataGridTemplateColumn.CellTemplate>
+                                    <DataTemplate>
+                                        <TextBox Style="{StaticResource NumberCell}" Text="{Binding Z, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                                    </DataTemplate>
+                                </DataGridTemplateColumn.CellTemplate>
+                            </DataGridTemplateColumn>
                         </DataGrid.Columns>
                     </DataGrid>
                 </DockPanel>
 
-                <!-- Rotation: point10 .. point34 -->
+                <!-- Rotation: point12 .. point36 -->
                 <DockPanel Grid.Column="2">
-                    <TextBlock DockPanel.Dock="Top" Margin="2,0,2,6" Text="Rotation (point10 - point34)" Style="{StaticResource FieldLabel}"/>
+                    <TextBlock DockPanel.Dock="Top" Margin="2,0,2,6" Text="Rotation (point12 - point36)" Style="{StaticResource FieldLabel}"/>
                     <DataGrid Style="{StaticResource Nova.DataGrid}" CanUserSortColumns="False"
                               ItemsSource="{Binding SelectedStation.RotationRows}">
                         <DataGrid.Columns>

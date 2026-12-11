@@ -401,6 +401,8 @@ namespace Nova.ViewModels.Pages.Audio
                 Manual.OnShown();
             else if (IsCncTab)
                 Cnc.OnShown();
+            else if (IsLogTab)
+                Log.OnShown();
         }
 
         /// <summary>Leaving the page abandons an open Hardware Setting dialog.</summary>
@@ -416,8 +418,8 @@ namespace Nova.ViewModels.Pages.Audio
 
         // ==================================================================
         // Tabs: General, Manual, CNC, Access Control, Valve Model, HIVE Control, Picture Qty.
-        // Check, PDATA Mapping (Level 3) and Hash Key. Which are offered depends on the level (and, for Hash
-        // Key, on the HIVE state), so the list is rebuilt when either changes.
+        // Check, PDATA Mapping (Level 3) and Hash Key, with Log always last. Which are offered depends on the
+        // level (and, for Hash Key, on the HIVE state), so the list is rebuilt when either changes.
         // ==================================================================
 
         public const string GeneralTab = "General";
@@ -429,7 +431,7 @@ namespace Nova.ViewModels.Pages.Audio
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsGeneralTab), nameof(IsManualTab), nameof(IsCncTab), nameof(IsAccessControlTab), nameof(IsValveModelTab),
             nameof(IsHiveControlTab), nameof(IsPictureQtyTab), nameof(IsHashKeyTab), nameof(IsPdataMappingTab), nameof(IsLocalizationTab), nameof(IsConfigDescriptionTab),
-            nameof(IsEarlyWarningTab), nameof(IsMaintenanceTab))]
+            nameof(IsEarlyWarningTab), nameof(IsMaintenanceTab), nameof(IsLogTab))]
         private string _selectedTab = GeneralTab;
 
         public bool IsGeneralTab => SelectedTab == GeneralTab;
@@ -445,9 +447,13 @@ namespace Nova.ViewModels.Pages.Audio
         public bool IsConfigDescriptionTab => ConfigDescription != null && SelectedTab == ConfigDescription.Title;
         public bool IsEarlyWarningTab => EarlyWarning != null && SelectedTab == EarlyWarning.Title;
         public bool IsMaintenanceTab => Maintenance != null && SelectedTab == Maintenance.Title;
+        public bool IsLogTab => Log != null && SelectedTab == Log.Title;
 
-        /// <summary>The manual-operation GUI, with the Homing button and the running log.</summary>
+        /// <summary>The manual-operation GUI.</summary>
         public ManualTabViewModel Manual { get; }
+
+        /// <summary>The Homing and reset buttons, the running log and the alarms standing now.</summary>
+        public LogTabViewModel Log { get; }
 
         /// <summary>The PLC's CNC channel interface and the channel's positions; null without a CNC service.</summary>
         public CncTabViewModel Cnc { get; }
@@ -487,13 +493,19 @@ namespace Nova.ViewModels.Pages.Audio
             return "The " + title + " screen cannot be opened while the auto sequence is running. Stop the machine first.";
         }
 
-        /// <summary>The Manual and CNC tabs hold the machine in manual mode while they are on screen.</summary>
+        /// <summary>The Manual, CNC and Log tabs hold the machine in manual mode while they are on screen.</summary>
         private bool HoldsManual(string title)
         {
-            return title != null && ((Manual != null && title == Manual.Title) || (Cnc != null && title == Cnc.Title));
+            return IsManualOrLog(title) || (title != null && Cnc != null && title == Cnc.Title);
         }
 
-        /// <summary>The auto sequence started while the Manual or CNC tab was open: leave it, which releases manual mode.</summary>
+        /// <summary>The two tabs a homing can be watched from: its button is on Log.</summary>
+        private bool IsManualOrLog(string title)
+        {
+            return title != null && ((Manual != null && title == Manual.Title) || (Log != null && title == Log.Title));
+        }
+
+        /// <summary>The auto sequence started while a tab holding manual mode was open: leave it, which releases manual mode.</summary>
         private void OnMachineStatusChanged(Nova.Abstractions.Machine.Enums.MachineStatus status)
         {
             if (HoldsManual(SelectedTab) && ManualBlocked)
@@ -506,9 +518,9 @@ namespace Nova.ViewModels.Pages.Audio
             if (_revertingTab)
                 return;
 
-            // FAM 2 Bug_Id_004: leaving the Manual tab releases manual mode, which stops a
-            // homing in progress. Stay on it until the homing ends.
-            if (Manual != null && oldValue == Manual.Title && newValue != Manual.Title && IsHomingInProgress)
+            // FAM 2 Bug_Id_004: leaving the Manual or Log tab releases manual mode, which stops
+            // a homing in progress. Stay until the homing ends; moving between the two is fine.
+            if (IsManualOrLog(oldValue) && !IsManualOrLog(newValue) && IsHomingInProgress)
             {
                 _revertingTab = true;
                 try
@@ -572,6 +584,7 @@ namespace Nova.ViewModels.Pages.Audio
             if (title == ConfigDescription.Title) return ConfigDescription;
             if (title == EarlyWarning.Title) return EarlyWarning;
             if (title == Maintenance.Title) return Maintenance;
+            if (title == Log.Title) return Log;
             return null;
         }
 
@@ -590,6 +603,7 @@ namespace Nova.ViewModels.Pages.Audio
             ConfigDescription.Level = AccessLevel;
             EarlyWarning.Level = AccessLevel;
             Maintenance.Level = AccessLevel;
+            Log.Level = AccessLevel;
         }
 
         /// <summary>
@@ -630,6 +644,8 @@ namespace Nova.ViewModels.Pages.Audio
                 wanted.Add(ConfigDescription.Title);
             if (IsLoggedIn && Localization.IsAvailable)
                 wanted.Add(Localization.Title);
+            // Last, and for everyone, as it was inside Manual.
+            wanted.Add(Log.Title);
 
             if (Tabs.SequenceEqual(wanted))
                 return;
@@ -665,8 +681,8 @@ namespace Nova.ViewModels.Pages.Audio
             IHashKeyService hashes = null,
             IMesClient mes = null,
             IPdataMappingService pdata = null,
-            // The Manual tab: the manual-operation GUI (its Log tab has the running log),
-            // the Homing button, and the machine's manual mode while the tab is on screen.
+            // The Manual and Log tabs: the manual-operation GUI and its running log, the
+            // Homing button, and the machine's manual mode while either tab is on screen.
             ManualViewModel manual = null,
             IHomingService homing = null,
             IMachineOrchestrator orchestrator = null,
@@ -690,6 +706,7 @@ namespace Nova.ViewModels.Pages.Audio
             _orchestrator = orchestrator;
 
             Manual = new ManualTabViewModel(manual, homing, orchestrator, dialog, session, accessLog);
+            Log = new LogTabViewModel(manual != null ? manual.Log : null, orchestrator);
             Cnc = cnc;
             AccessControl = new AccessControlTabViewModel(accessAdmin, access, files, dialog, session, accessLog);
             ValveModel = new ValveModelTabViewModel(consumables, dialog, session, accessLog);
@@ -910,6 +927,7 @@ namespace Nova.ViewModels.Pages.Audio
             if (disposing)
             {
                 Manual.Dispose();
+                Log.OnHidden();
                 Maintenance.Dispose();
             }
 

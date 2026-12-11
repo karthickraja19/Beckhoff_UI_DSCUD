@@ -26,6 +26,16 @@
             <Setter Property="Margin" Value="0,10,0,4"/>
         </Style>
 
+        <!-- A cell of the axis-name row over the recipe table, drawn as the column headers are. -->
+        <Style x:Key="AxisGroupHeader" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SecondaryRegionBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Margin" Value="0,0,1,1"/>
+            <Setter Property="MinHeight" Value="26"/>
+        </Style>
+
         <!-- Jog speed: unsigned; the view model refuses anything above the axis parameter speed. -->
         <Style x:Key="InputField" TargetType="TextBox">
             <Setter Property="Height" Value="{DynamicResource Nova.Field.Height}"/>
@@ -304,12 +314,58 @@
                                        Text="{loc:TrBinding SelectedChannel, StringFormat='{}{0} Recipe'}"/>
                         </StackPanel>
 
-                        <!-- Rows are the positions named in CncRecipe.json; the columns X1 ... Z2
-                             come from the view model (DynamicGridHelper builds them). Teach fills
-                             the selected row from the live positions. -->
+                        <!-- The header's first row: each axis name over its four columns. A
+                             DataGrid has no grouped header, so this is a row of its own, scrolled
+                             with the table (RecipeGrid_ScrollChanged); the blank cell sits over the
+                             position name column, which does not scroll. -->
+                        <Grid DockPanel.Dock="Top">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+
+                            <Grid Grid.Column="0" Width="{Binding NameColumnWidth}">
+                                <Border Style="{StaticResource AxisGroupHeader}"/>
+                            </Grid>
+
+                            <ScrollViewer x:Name="AxisHeader" Grid.Column="1" Focusable="False"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                                <!-- The right margin lets it follow the table when that has a vertical scroll bar. -->
+                                <ItemsControl ItemsSource="{Binding Axes}" Focusable="False" Margin="0,0,20,0">
+                                    <ItemsControl.ItemsPanel>
+                                        <ItemsPanelTemplate>
+                                            <StackPanel Orientation="Horizontal"/>
+                                        </ItemsPanelTemplate>
+                                    </ItemsControl.ItemsPanel>
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <Grid Width="{Binding DataContext.AxisGroupWidth, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                                <Border Style="{StaticResource AxisGroupHeader}">
+                                                    <TextBlock Text="{Binding Name}" FontWeight="Bold"
+                                                               FontSize="{DynamicResource Nova.FontSize.Body}"
+                                                               Foreground="{DynamicResource PrimaryTextBrush}"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                                </Border>
+                                            </Grid>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </Grid>
+
+                        <!-- Rows are the channel's positions (Safe_Pos, Pos1); for each axis of the
+                             live tiles above, position, speed, acceleration and deceleration. The
+                             columns come from the view model (DynamicGridHelper builds them); the
+                             table scrolls sideways with the position name held in place. Columns
+                             cannot be resized, or the axis names above would no longer sit on them.
+                             Teach fills the selected row's positions from the live ones. -->
                         <DataGrid Style="{StaticResource Nova.DataGrid}"
                                   CanUserSortColumns="False"
+                                  CanUserResizeColumns="False"
                                   AutoGenerateColumns="False"
+                                  FrozenColumnCount="1"
+                                  HorizontalScrollBarVisibility="Auto"
+                                  ScrollViewer.ScrollChanged="RecipeGrid_ScrollChanged"
                                   ItemsSource="{Binding Rows}"
                                   SelectedItem="{Binding SelectedRow, Mode=TwoWay}"
                                   common:DynamicGridHelper.ColumnsSource="{Binding Columns}"/>

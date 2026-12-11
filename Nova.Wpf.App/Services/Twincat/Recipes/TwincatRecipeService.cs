@@ -74,11 +74,11 @@ namespace Nova.Wpf.App.Services.Twincat
     /// A CNC channel's named positions (Data\CncRecipe.json) go to the same kind of table:
     /// the FB_Recipe the symbol map gives the channel (Cnc.Channels.n.RecipeGantry), which
     /// is where the station's sequence reads them from. Row = position; the column of each
-    /// axis is Cnc.RecipeColumn (Cnc.AxisIndex when that is empty). Only rPos carries a value; rVel,
-    /// rAcc and rDec are the map's TaughtVelocity, because the PLC takes speed 0 as "not
-    /// taught" and the feed itself is in the CNC program. So a CNC cell reads
-    /// (position, TaughtVelocity, TaughtVelocity, TaughtVelocity) - 0, 1, 1, 1 for a position
-    /// of 0 - and the columns past the channel's last axis number are zeros.
+    /// axis is Cnc.RecipeColumn (Cnc.AxisIndex when that is empty). rPos, rVel, rAcc and rDec
+    /// are the axis's position, speed, acceleration and deceleration from the recipe; one of the
+    /// last three that is not above 0 (not set) is sent as the map's TaughtVelocity, because
+    /// the PLC takes speed 0 as "not taught". So an axis with nothing set reads 0, 1, 1, 1, and
+    /// the columns past the channel's last axis number are zeros.
     ///
     /// The PLC does not keep the recipe over a restart, so every mapped gantry, the robot
     /// values and every mapped CNC channel are written again each time the PLC comes back to
@@ -492,11 +492,14 @@ namespace Nova.Wpf.App.Services.Twincat
                     if (rows[row].Values == null || !rows[row].Values.TryGetValue(column.Key, out value))
                         continue;   // sent as zeros: not taught
 
+                    CncAxisMotion motion = null;
+                    rows[row].Motion?.TryGetValue(column.Key, out motion);
+
                     int offset = (row * maxAxes + (column.Value - 1)) * AxisMoveSize;   // Step[row, axis]
                     PutReal(table.Step, offset, value);
-                    PutReal(table.Step, offset + 8, taught);
-                    PutReal(table.Step, offset + 16, taught);
-                    PutReal(table.Step, offset + 24, taught);
+                    PutReal(table.Step, offset + 8, motion != null && motion.Speed > 0 ? motion.Speed : taught);
+                    PutReal(table.Step, offset + 16, motion != null && motion.Acceleration > 0 ? motion.Acceleration : taught);
+                    PutReal(table.Step, offset + 24, motion != null && motion.Deceleration > 0 ? motion.Deceleration : taught);
                 }
             }
 

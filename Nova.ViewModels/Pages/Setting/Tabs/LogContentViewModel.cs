@@ -3,12 +3,11 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nova.Abstractions.Services;
-using Nova.ViewModels.Pages.Audio;
 
-namespace Nova.ViewModels.Pages.Manual
+namespace Nova.ViewModels.Pages.Audio
 {
     /// <summary>
-    /// The manual GUI's Log tab: the Homing and reset buttons on top, then the running log
+    /// The Setting page's Log tab: the Homing and reset buttons on top, then the running log
     /// in one panel and the alarms standing right now in the other, so an operator driving
     /// the station by hand sees what the machine just did and what is stopping it.
     /// </summary>
@@ -17,7 +16,7 @@ namespace Nova.ViewModels.Pages.Manual
     /// appears when the fault latches and goes when the PLC's RESET clears it. History is
     /// the Alarm page.
     /// </remarks>
-    public partial class ManualLogViewModel : ObservableObject, IDisposable
+    public partial class LogContentViewModel : ObservableObject, IDisposable
     {
         private readonly IActiveAlarmService _activeAlarms;
         private bool _disposed;
@@ -37,7 +36,7 @@ namespace Nova.ViewModels.Pages.Manual
         /// <summary>True while an alarm stands; the view shows a hint when false.</summary>
         public bool HasAlarms => ActiveAlarms.Count > 0;
 
-        public ManualLogViewModel(IRunningLogService runningLog = null, IActiveAlarmService activeAlarms = null)
+        public LogContentViewModel(IRunningLogService runningLog = null, IActiveAlarmService activeAlarms = null)
         {
             RunningLog = new RunningLogViewModel(runningLog);
             _activeAlarms = activeAlarms;

@@ -34,6 +34,16 @@
             <Setter Property="Margin" Value="0,10,0,4"/>
         </Style>
 
+        <!-- A cell of the servo-name row over the position table, drawn as the column headers are. -->
+        <Style x:Key="AxisGroupHeader" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource SecondaryRegionBrush}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="BorderThickness" Value="0,0,0,1"/>
+            <Setter Property="CornerRadius" Value="4"/>
+            <Setter Property="Margin" Value="0,0,1,1"/>
+            <Setter Property="MinHeight" Value="26"/>
+        </Style>
+
         <!-- Speed: unsigned, and the view model refuses anything above the axis
              parameter speed. -->
         <Style x:Key="InputField" TargetType="TextBox">
@@ -126,9 +136,44 @@
                     </StackPanel>
                 </Grid>
 
-                <DataGrid Style="{StaticResource Nova.DataGrid}"
-                          Margin="0,2,0,0"
+                <!-- The header's first row: each servo's name over its four columns. A DataGrid
+                     has no grouped header, so this is a row of its own, sized to the columns
+                     (RecipeGrid_LayoutUpdated) and scrolled with them (RecipeGrid_ScrollChanged).
+                     The first, blank cell sits over the position names. -->
+                <ScrollViewer x:Name="HeaderScroll" DockPanel.Dock="Top" Margin="0,2,0,0" Focusable="False"
+                              HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
+                    <!-- The right margin lets it follow the table when that has a vertical scroll bar. -->
+                    <StackPanel Orientation="Horizontal" Margin="0,0,20,0">
+                        <Grid x:Name="NameHeader" Width="0">
+                            <Border Style="{StaticResource AxisGroupHeader}"/>
+                        </Grid>
+                        <ItemsControl x:Name="AxisHeader" ItemsSource="{Binding AxisGroups}" Focusable="False">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource AxisGroupHeader}">
+                                        <TextBlock Text="{Binding}" ToolTip="{Binding}" FontWeight="Bold"
+                                                   FontSize="{DynamicResource Nova.FontSize.Body}"
+                                                   Foreground="{DynamicResource PrimaryTextBrush}"
+                                                   TextTrimming="CharacterEllipsis" Margin="4,0"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </ScrollViewer>
+
+                <DataGrid x:Name="RecipeGrid"
+                          Style="{StaticResource Nova.DataGrid}"
                           CanUserSortColumns="False"
+                          CanUserReorderColumns="False"
+                          LayoutUpdated="RecipeGrid_LayoutUpdated"
+                          ScrollViewer.ScrollChanged="RecipeGrid_ScrollChanged"
                           ItemsSource="{Binding Rows}"
                           common:DynamicGridHelper.ColumnsSource="{Binding Columns}"
                           SelectedItem="{Binding SelectedRow, Mode=TwoWay}"

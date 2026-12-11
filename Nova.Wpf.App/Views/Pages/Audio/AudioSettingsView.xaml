@@ -24,6 +24,21 @@
         <Style x:Key="FieldRow" TargetType="Grid">
             <Setter Property="Margin" Value="0,0,0,10"/>
         </Style>
+
+        <!-- A tab's name; "Log" turns red and bold while an alarm stands, seen from any tab. -->
+        <DataTemplate x:Key="SettingTabName">
+            <TextBlock x:Name="Name" Text="{loc:TrBinding}"/>
+            <DataTemplate.Triggers>
+                <MultiDataTrigger>
+                    <MultiDataTrigger.Conditions>
+                        <Condition Binding="{Binding}" Value="Log"/>
+                        <Condition Binding="{Binding DataContext.Log.Content.HasAlarms, RelativeSource={RelativeSource AncestorType=UserControl}}" Value="True"/>
+                    </MultiDataTrigger.Conditions>
+                    <Setter TargetName="Name" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                    <Setter TargetName="Name" Property="FontWeight" Value="Bold"/>
+                </MultiDataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
     </UserControl.Resources>
 
     <Grid>
@@ -33,12 +48,19 @@
         </Grid.RowDefinitions>
 
         <!-- Tabs: General, Manual, Access Control, Valve Model, HIVE Control, Picture Qty. Check,
-             PDATA Mapping, Hash Key. Which are offered follows the level (and PD-15 for Hash Key). -->
+             PDATA Mapping, Hash Key, and Log last. Which are offered follows the level (and PD-15 for Hash Key). -->
         <Border Grid.Row="0" Style="{StaticResource Audio.Card}" Padding="16,4">
-            <ListBox Style="{StaticResource Audio.SegmentedControl}" ItemTemplate="{StaticResource Loc.ItemText}"
+            <ListBox Style="{StaticResource Audio.SegmentedControl}" ItemTemplate="{StaticResource SettingTabName}"
                      ItemsSource="{Binding Tabs}"
                      SelectedItem="{Binding SelectedTab, Mode=TwoWay}"
-                     AutomationProperties.Name="Setting tab"/>
+                     AutomationProperties.Name="Setting tab">
+                <!-- Wraps to a second row when the tabs do not fit, so the last one is never cut off. -->
+                <ListBox.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <WrapPanel/>
+                    </ItemsPanelTemplate>
+                </ListBox.ItemsPanel>
+            </ListBox>
         </Border>
 
         <!-- ============================================================== -->
@@ -313,9 +335,8 @@
 
         <!-- ============================================================== -->
         <!-- MANUAL. The manual-operation GUI at full width: the device tabs -->
-        <!-- need it. Homing, the PLC's RESET, the running log and the       -->
-        <!-- alarms standing now are the GUI's own Log tab. The machine is   -->
-        <!-- in manual mode while this tab is on screen.                     -->
+        <!-- need it. The machine is in manual mode while this tab is on     -->
+        <!-- screen.                                                          -->
         <!-- ============================================================== -->
         <Grid Grid.Row="1" DataContext="{Binding Manual}"
               Visibility="{Binding DataContext.IsManualTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
@@ -337,6 +358,19 @@
                 <ContentControl Content="{Binding Gui}" Focusable="False"/>
             </Border>
         </Grid>
+
+        <!-- ============================================================== -->
+        <!-- LOG, the last tab. Homing, the PLC's RESET, the running log and  -->
+        <!-- the alarms standing now. The machine is in manual mode while     -->
+        <!-- this tab is on screen.                                           -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="1"
+                Background="{DynamicResource Audio.Surface.GroupedBrush}"
+                CornerRadius="{DynamicResource Audio.Radius.Card}"
+                Padding="4"
+                Visibility="{Binding IsLogTab, Converter={StaticResource BoolToVisibility}}">
+            <local:LogTabView DataContext="{Binding Log.Content}"/>
+        </Border>
 
         <!-- ============================================================== -->
         <!-- CNC. The PLC's CNC channel interface (GVL_Channel_Interface):    -->

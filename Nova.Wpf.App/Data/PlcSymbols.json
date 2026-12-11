@@ -300,10 +300,11 @@
     "AxisIndex": { "X1": 1, "Y1": 2, "Z1": 3, "A": 4, "R": 5, "X2": 6, "Z2": 7 },
     // Column of each HMI axis in the channel's recipe table: Load_Pos copies Step[pos, col]
     // into VE variable (col - 1) * 10 + pos for the CNC program. Blank = AxisIndex.
-    // PLC TODO - NOT CONFIRMED: taken from the order assumed in NinePointCalibration_StationN
-    // (vision X, vision Z, dispensing X, dispensing Z, working Y, A, R); the CNC program that
-    // reads the VE variables is not in the PLC backup. Check it before trusting this.
-    "RecipeColumn": { "X2": 1, "Z2": 2, "X1": 3, "Z1": 4, "Y1": 5, "A": 6, "R": 7 },
+    // The order the CNC recipe screen shows the axes in (decided 2026-12-11).
+    // PLC TODO - NOT CONFIRMED: the CNC program that reads the VE variables is not in the
+    // PLC backup, and NinePointCalibration_StationN assumes another order (vision X,
+    // vision Z, dispensing X, dispensing Z, working Y, A, R). Both have to match this.
+    "RecipeColumn": { "X1": 1, "Y1": 2, "Z1": 3, "A": 4, "R": 5, "X2": 6, "Z2": 7 },
     // The Setting > CNC tab's Move: the axis names in a G-code block (gruppe[0].achse[n].bezeichnung),
     // one axis word ({axis}, {value}; "=" is needed after X2 / Z2 - NOT CONFIRMED that the CNC takes it after Y),
     // and the program file it writes and runs in Auto mode
@@ -313,8 +314,8 @@
     "GCodeAxis": { "X1": "X", "Y1": "Y", "Z1": "Z", "A": "B", "R": "C", "X2": "X2", "Z2": "Z2" },
     "MoveAxisWord": "{axis}={value}",
     "MoveProgramFile": "C:\\TEAL\\Data\\Cnc\\HmiMove_Ch{channel}.nc",
-    // Written as the speed of every taught position: FB_Recipe.Ok() takes speed 0 as
-    // "not taught". The feed itself is in the CNC program.
+    // Written where a position's speed, acceleration or deceleration is not set (0) in the CNC
+    // recipe: FB_Recipe.Ok() takes speed 0 as "not taught". The feed itself is in the CNC program.
     "TaughtVelocity": 1.0,
     // Members of one channel, relative to "Channel"; {axis} is the axis number 1..7, {index}
     // an M-code (31..99) or VE variable (1..100) number. Every bit the PLC takes on a rising

@@ -59,6 +59,9 @@ namespace Nova.ViewModels.Pages.Recipe
         public ObservableCollection<DynamicColumnSchema> Columns { get; } = new ObservableCollection<DynamicColumnSchema>();
         public ObservableCollection<DynamicGridRow> Rows { get; }
 
+        /// <summary>The servo of each group of four columns, in table order: the header's first row.</summary>
+        public ObservableCollection<string> AxisGroups { get; } = new ObservableCollection<string>();
+
         [ObservableProperty]
         private DynamicGridRow _selectedRow;
 
@@ -267,6 +270,7 @@ namespace Nova.ViewModels.Pages.Recipe
         {
             if (string.IsNullOrWhiteSpace(module))
             {
+                AxisGroups.Clear();
                 Columns.Clear();
                 Rows.Clear();
                 SelectedRow = null;
@@ -290,8 +294,19 @@ namespace Nova.ViewModels.Pages.Recipe
                 {
                     foreach (var col in doc.Columns)
                     {
-                        Columns.Add(col);
+                        Columns.Add(WithShortTitle(col));
                     }
+                }
+            }
+
+            // A servo's group starts at its position column, keyed {servo}_Value.
+            string valueSuffix = GantryRecipeColumns.Value(string.Empty);
+            AxisGroups.Clear();
+            foreach (var col in Columns)
+            {
+                if (col.Key.EndsWith(valueSuffix, StringComparison.OrdinalIgnoreCase))
+                {
+                    AxisGroups.Add(col.Key.Substring(0, col.Key.Length - valueSuffix.Length));
                 }
             }
 
@@ -305,6 +320,31 @@ namespace Nova.ViewModels.Pages.Recipe
             }
 
             SelectedRow = Rows.Count > 0 ? Rows[0] : null;
+        }
+
+        /// <summary>
+        /// A value column as the table titles it: Pos, Speed, Acc or Dec, the servo's name being
+        /// in the header row above. The recipe service's own titles keep the name, for its edit log.
+        /// </summary>
+        private static DynamicColumnSchema WithShortTitle(DynamicColumnSchema col)
+        {
+            string title =
+                col.Key.EndsWith(GantryRecipeColumns.Value(string.Empty), StringComparison.OrdinalIgnoreCase) ? "Pos"
+                : col.Key.EndsWith(GantryRecipeColumns.Speed(string.Empty), StringComparison.OrdinalIgnoreCase) ? "Speed"
+                : col.Key.EndsWith(GantryRecipeColumns.Acc(string.Empty), StringComparison.OrdinalIgnoreCase) ? "Acc"
+                : col.Key.EndsWith(GantryRecipeColumns.Dec(string.Empty), StringComparison.OrdinalIgnoreCase) ? "Dec"
+                : col.Title;
+
+            return new DynamicColumnSchema
+            {
+                Key = col.Key,
+                Title = title,
+                IsReadOnly = col.IsReadOnly,
+                IsIdentifier = col.IsIdentifier,
+                DataType = col.DataType,
+                ValidationEnabled = col.ValidationEnabled,
+                Width = col.Width,
+            };
         }
 
         [RelayCommand]

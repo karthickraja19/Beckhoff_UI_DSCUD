@@ -46,8 +46,8 @@ namespace Nova.Wpf.App.Calibrations
     //  the PLC's teach tables (GVL_CalTeach) or any other calibration tab, and they do not use it.
     //
     //  Each station (1 and 2) has two tables:
-    //    Translation: point1 .. point9,   X / Y
-    //    Rotation:    point10 .. point34, A / C / X / Y / Z
+    //    Translation: point1 .. point11,  X / Y / Z  (point1 .. point9 move X / Y; point10 and point11 are Z0 + 1 mm and Z0 - 1 mm)
+    //    Rotation:    point12 .. point36, A / C / X / Y / Z
     //
     //  A finished run writes Data\Calibration\FiveAxisResult_Station{n}.json.
     //
@@ -63,6 +63,8 @@ namespace Nova.Wpf.App.Calibrations
         public string X { get; set; } = "0";
 
         public string Y { get; set; } = "0";
+
+        public string Z { get; set; } = "0";
     }
 
     /// <summary>One row of the rotation table on screen.</summary>
@@ -148,10 +150,10 @@ namespace Nova.Wpf.App.Calibrations
         /// <summary>The 5 axis calibration has stations 1 and 2 only.</summary>
         private const int StationCount = 2;
 
-        /// <summary>Translation table: point1 .. point9.</summary>
-        private const int TranslationRowCount = 9;
+        /// <summary>Translation table: point1 .. point11 (the SOP's images 1 to 11).</summary>
+        private const int TranslationRowCount = 11;
 
-        /// <summary>Rotation table: point10 .. point34.</summary>
+        /// <summary>Rotation table: point12 .. point36 (the SOP's images 12 to 36).</summary>
         private const int RotationRowCount = 25;
 
 
@@ -412,11 +414,12 @@ namespace Nova.Wpf.App.Calibrations
                 foreach (FiveAxisTranslationRow row in station.TranslationRows)
                 {
                     string where = station.Name + ", " + row.Name;
-                    double x, y;
+                    double x, y, z;
                     if (!TryReadNumber(row.X, out x)) { _dialog.ShowError(where + ", X: '" + row.X + "' is not a number.", Title); return; }
                     if (!TryReadNumber(row.Y, out y)) { _dialog.ShowError(where + ", Y: '" + row.Y + "' is not a number.", Title); return; }
+                    if (!TryReadNumber(row.Z, out z)) { _dialog.ShowError(where + ", Z: '" + row.Z + "' is not a number.", Title); return; }
 
-                    translationStation.Points.Add(new FiveAxisTranslationPoint { Name = row.Name, X = x, Y = y });
+                    translationStation.Points.Add(new FiveAxisTranslationPoint { Name = row.Name, X = x, Y = y, Z = z });
                 }
                 translation.Add(translationStation);
 
@@ -703,7 +706,7 @@ namespace Nova.Wpf.App.Calibrations
                 var onScreen = new FiveAxisStationOnScreen { Station = t.Station, Taught = t.Taught && r.Taught };
 
                 foreach (FiveAxisTranslationPoint p in t.Points)
-                    onScreen.TranslationRows.Add(new FiveAxisTranslationRow { Name = p.Name, X = NumberAsText(p.X), Y = NumberAsText(p.Y) });
+                    onScreen.TranslationRows.Add(new FiveAxisTranslationRow { Name = p.Name, X = NumberAsText(p.X), Y = NumberAsText(p.Y), Z = NumberAsText(p.Z) });
 
                 foreach (FiveAxisRotationPoint p in r.Points)
                 {
@@ -724,7 +727,7 @@ namespace Nova.Wpf.App.Calibrations
             SelectedStation = Stations.FirstOrDefault(s => s.Station == stationBefore) ?? Stations.FirstOrDefault();
         }
 
-        /// <summary>Exactly stations 1 and 2, each with exactly point1 .. point9. Missing rows are zeros.</summary>
+        /// <summary>Exactly stations 1 and 2, each with exactly point1 .. point11. Missing rows (and a missing Z column) are zeros.</summary>
         private List<FiveAxisTranslationFileStation> ReadTranslationFile()
         {
             List<FiveAxisTranslationFileStation> inFile = ReadTranslationStations();
@@ -752,7 +755,7 @@ namespace Nova.Wpf.App.Calibrations
             return stations;
         }
 
-        /// <summary>Exactly stations 1 and 2, each with exactly point10 .. point34. Missing rows are zeros.</summary>
+        /// <summary>Exactly stations 1 and 2, each with exactly point12 .. point36. Missing rows are zeros.</summary>
         private List<FiveAxisRotationFileStation> ReadRotationFile()
         {
             List<FiveAxisRotationFileStation> inFile = ReadRotationStations();
@@ -783,7 +786,7 @@ namespace Nova.Wpf.App.Calibrations
         // ------------------------------------------------------------------
         //  The two table files are CSV (the settings and result files stay JSON):
         //
-        //    FiveAxisTranslation.csv   Station,Taught,Point,X,Y
+        //    FiveAxisTranslation.csv   Station,Taught,Point,X,Y,Z
         //    FiveAxisRotation.csv      Station,Taught,Point,A,C,X,Y,Z
         //
         //  One row per point; every row repeats its Station and Taught, so a line stands alone
@@ -812,8 +815,8 @@ namespace Nova.Wpf.App.Calibrations
                         stations.Add(station);
                     }
 
-                    if (row.HasAny("Point", "X", "Y"))
-                        station.Points.Add(new FiveAxisTranslationPoint { Name = row.Text("Point"), X = row.Number("X"), Y = row.Number("Y") });
+                    if (row.HasAny("Point", "X", "Y", "Z"))
+                        station.Points.Add(new FiveAxisTranslationPoint { Name = row.Text("Point"), X = row.Number("X"), Y = row.Number("Y"), Z = row.Number("Z") });
                 }
 
                 return stations;
@@ -874,19 +877,19 @@ namespace Nova.Wpf.App.Calibrations
 
         private static string BuildTranslationCsv(IEnumerable<FiveAxisTranslationFileStation> stations)
         {
-            var lines = new List<string> { "Station,Taught,Point,X,Y" };
+            var lines = new List<string> { "Station,Taught,Point,X,Y,Z" };
             foreach (FiveAxisTranslationFileStation s in stations)
             {
                 string station = s.Station.ToString(CultureInfo.InvariantCulture);
                 string taught = s.Taught ? "TRUE" : "FALSE";
                 if (s.Points == null || s.Points.Count == 0)
                 {
-                    lines.Add(station + "," + taught + ",,,");
+                    lines.Add(station + "," + taught + ",,,,");
                     continue;
                 }
 
                 foreach (FiveAxisTranslationPoint p in s.Points)
-                    lines.Add(string.Join(",", station, taught, CsvEscape(p.Name), CsvNumber(p.X), CsvNumber(p.Y)));
+                    lines.Add(string.Join(",", station, taught, CsvEscape(p.Name), CsvNumber(p.X), CsvNumber(p.Y), CsvNumber(p.Z)));
             }
 
             return string.Join("\r\n", lines) + "\r\n";

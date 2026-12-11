@@ -103,7 +103,7 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
 | Tab | File in `Data\Calibration` | Columns | PLC teach table (`Calibration.Teach`) | E_Calibration |
 |---|---|---|---|---|
 | 9-Point | `NinePoint.csv` | one row per station: start X, start Y, X channel, Y channel, FOV Z (the PLC makes the other 8 points from the grid step) | `GVL_CalTeach.aNinePoint[station]` : `ST_TeachNinePoint` (`rX, rY, XchannelNo, YchannelNo, rFovZ`, 28 bytes, no `bTaught`) | not used (run through `GVL_NinePoint`, see below) |
-| 5-Axis | `FiveAxisTranslation.csv`, `FiveAxisRotation.csv` | stations 1 and 2: translation point1 .. point9 (X, Y), rotation point10 .. point34 (A, C, X, Y, Z) | not written to the PLC (HMI-owned) | - |
+| 5-Axis | `FiveAxisTranslation.csv`, `FiveAxisRotation.csv` | stations 1 and 2: translation point1 .. point11 (X, Y, Z), rotation point12 .. point36 (A, C, X, Y, Z) | not written to the PLC (HMI-owned) | - |
 | Camera Needle | `CameraNeedle.csv` | per station, points 1..9: glue X / Y and vision X / Y | `GVL_CalTeach.aCameraNeedle[station].aGlue[n]` / `.aVision[n]` : `ST_TeachXY` | 4 |
 | Needle Module | `NeedleModule.csv` | one row per station: X, Y, Z | `GVL_CalTeach.aNeedleModule[station]` : `ST_TeachNeedleModule` | 3 |
 
@@ -118,12 +118,12 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
   not sent again when the PLC comes back - and a table already in the PLC is not replaced
   by the file's values until someone saves.
 - **5 axis is not run by the PLC at all.** The HMI runs it itself (`Master.Sequences\FiveAxisCalibration`,
-  with its own Start / Stop, no pause; SOP "Kinematic calibration SOP", slides 4 to 12). It is independent of every other
+  with its own Start / Stop, no pause; SOP "Kinematic calibration SOP", the 36 image version). It is independent of every other
   calibration: it does not read the PLC's calibration manager (`GVL_Calibration`) or teach tables (`GVL_CalTeach` has no
   `aFiveAxis`; `Calibration.Teach.FiveAxis` is blank), and Camera Needle / Needle Module no longer look at it. The 5 axis
-  tables (translation point1..9, rotation point10..34, stations 1 and 2) are HMI-only files (`FiveAxisTranslation.csv`,
-  `FiveAxisRotation.csv`) and are not written to the PLC. A0 = 0, C0 = 0, Z0 = the live Z, unless `FiveAxisSettings.json` sets
-  them (TO CONFIRM: older notes, and AGENTS.md, say A0 = the mean A of the rotation table and C0 = its first row's C).
+  tables (translation point1..11 with X / Y / Z, rotation point12..36, stations 1 and 2) are HMI-only files (`FiveAxisTranslation.csv`,
+  `FiveAxisRotation.csv`) and are not written to the PLC. A0 = 0 and C0 = 0 unless `FiveAxisSettings.json` sets
+  them (TO CONFIRM: older notes say A0 = the mean A of the rotation table and C0 = its first row's C). Z0 is point5's Z of the translation table; point10 and point11 are Z0 + 1 mm and Z0 - 1 mm (the SOP's new Z images), and Start refuses otherwise.
   - **Moves** (`TwincatFiveAxisMotion`): every pose is the axes enabled (`bEnable`), the station's channel put in Auto mode, then
     five single-axis absolute moves one after the other, X, Y, Z, B, C (`ICncChannelService.MoveAxisAsync`, the CNC tab's Axes
     move: `stAxisCmd[axis].stAbsCmd` with `AxisVelocity` / `AxisAcceleration` / `AxisDeceleration` / `AxisJerk`), each waited on
@@ -135,8 +135,8 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
     `MoveInAutoAsync` - both replaced.
     **To confirm**: the channel's axis names. `DSCUD3_1.tsproj` names them X, Y, Z, B, C, X2, Z2, but the older
     `D:\TwincatStandardDSCUD-master\BeckhoffSTD\CNC\Seq_NC_Program.nc` writes `Y1=`, `B1=`, `C1=` (and `X100 Y100 B90` in its test lines).
-  - **Vision** (`FiveAxisVision`, own TCP connection to `VisionIp:VisionPort`, 127.0.0.1:8000): images 1-9
-    `Calib_9P_5X,X,Y,<1..9>,2`, images 10-34 and the validation `Calib_Rotate_5X,X,Y,A,<1..25>,3` (X / Y / A = the axes' actual
+  - **Vision** (`FiveAxisVision`, own TCP connection to `VisionIp:VisionPort`, 127.0.0.1:8000): images 1-11
+    `Calib_9P_5X,X,Y,<1..11>,2` (positions 10 and 11 are new: TO CONFIRM with the vision supplier), images 12-36 and the validation `Calib_Rotate_5X,X,Y,A,<1..25>,3` (X / Y / A = the axes' actual
     position). The parser takes the answer as `<header>,X,Y,OK|NG,<position>,u1,v1,u2,v2,...` (49 pairs); the file's header comment
     gives another layout (`<header>,<position>,OK|NG`, 49 u then 49 v). TO CONFIRM with the vision supplier which one is real.
     No command terminator: `VisionTerminator` in the settings is empty.
@@ -279,8 +279,10 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
   (`stAxisCmdStatus[i]` = `coord_r[i-1]`), `FB_PLCOpenFunctions` and the jog
   (`coord_r[nJogAxisIndex-1]`) all follow it. Before 2026-12-05 it held the recipe column order,
   so status, jog and the 5 axis in-position check used the wrong axis. Jog one axis once and
-  watch which moves. The recipe column is `Cnc.RecipeColumn` (X2 1, Z2 2, X1 3, Z1 4, Y1 5, A 6,
-  R 7), still taken from `NinePointCalibration_StationN` and unconfirmed (see CNC positions below).
+  watch which moves. The recipe column is `Cnc.RecipeColumn` (X1 1, Y1 2, Z1 3, A 4, R 5, X2 6,
+  Z2 7: the CNC recipe screen's order, decided 2026-12-11). PLC TODO, unconfirmed:
+  `NinePointCalibration_StationN` assumes X2, Z2, X1, Z1, Y1, A, R, and the CNC program reading the
+  VE variables has not been seen; both have to match (see CNC positions below).
 - **CNC Move program file.** The CNC tab's Move gives the CNC an absolute path,
   `C:\TEAL\Data\Cnc\HmiMove_Ch{channel}.nc` (`Cnc.MoveProgramFile`). The channel's only program
   path is `pfad[0].prg[0]` "sub". If the CNC does not start the file, Move says so (with the
@@ -317,7 +319,10 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
   not build until they use `Safe_Pos`, `Pick_Pos`, `Place_Pos_Station_1/2`.
 - **CNC positions.** `Load_Pos` copies `Recipe[4].Step[position, axis]` into V.E.
   variables as `(axis - 1) * 10 + position`, but `Seq_NC_Program.nc` reads `V.E.VALUE[1..3]`
-  as three axes of one position. One of the two has to change in the PLC.
+  as three axes of one position. One of the two has to change in the PLC. The CNC recipe
+  holds position, speed, acceleration and deceleration per axis and the HMI writes all four
+  into `Step` (one of the last three left at 0 is sent as `Cnc.TaughtVelocity`), but
+  `Load_Pos` passes only `rPos` on: nothing in the PLC moves at those speeds yet.
 - **Device lists.** `Servos.json`, `Vacuums.json`, `Steppers.json`, `Robots.json` and
   `Gantry.json` still describe the earlier pressing/inspection machine. The PLC
   has five PTP servos (loading X/Z, unloading X/Z, weighing) in gantries 1-3, three

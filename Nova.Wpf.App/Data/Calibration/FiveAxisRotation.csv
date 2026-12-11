@@ -1,6 +1,4 @@
 ﻿Station,Taught,Point,A,C,X,Y,Z
-1,FALSE,point10,0,0,0,0,0
-1,FALSE,point11,0,0,0,0,0
 1,FALSE,point12,0,0,0,0,0
 1,FALSE,point13,0,0,0,0,0
 1,FALSE,point14,0,0,0,0,0
@@ -24,8 +22,8 @@
 1,FALSE,point32,0,0,0,0,0
 1,FALSE,point33,0,0,0,0,0
 1,FALSE,point34,0,0,0,0,0
-2,FALSE,point10,0,0,0,0,0
-2,FALSE,point11,0,0,0,0,0
+1,FALSE,point35,0,0,0,0,0
+1,FALSE,point36,0,0,0,0,0
 2,FALSE,point12,0,0,0,0,0
 2,FALSE,point13,0,0,0,0,0
 2,FALSE,point14,0,0,0,0,0
@@ -49,3 +47,5 @@
 2,FALSE,point32,0,0,0,0,0
 2,FALSE,point33,0,0,0,0,0
 2,FALSE,point34,0,0,0,0,0
+2,FALSE,point35,0,0,0,0,0
+2,FALSE,point36,0,0,0,0,0

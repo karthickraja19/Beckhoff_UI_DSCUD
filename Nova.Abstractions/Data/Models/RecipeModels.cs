@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 
 namespace Nova.Abstractions.Data.Models
 {
@@ -69,6 +70,16 @@ namespace Nova.Abstractions.Data.Models
         /// <summary>True for A and R (degrees); every other axis is linear (mm).</summary>
         public static bool IsRotational(string axis) => axis == "A" || axis == "R";
 
+        // An axis's four columns, in the recipe table and in CncRecipe.csv. The position's is
+        // the axis name itself.
+        public static string SpeedColumn(string axis) => axis + "_Speed";
+        public static string AccelerationColumn(string axis) => axis + "_Acc";
+        public static string DecelerationColumn(string axis) => axis + "_Dec";
+
+        /// <summary>Every value column: position, speed, acceleration, deceleration of each axis in <see cref="AxisNames"/> order.</summary>
+        public static IEnumerable<string> ValueColumns() => AxisNames.SelectMany(axis =>
+            new[] { axis, SpeedColumn(axis), AccelerationColumn(axis), DecelerationColumn(axis) });
+
         public string Name { get; set; } = string.Empty;
 
         /// <summary>
@@ -97,8 +108,21 @@ namespace Nova.Abstractions.Data.Models
     {
         public string Name { get; set; } = string.Empty;
 
-        /// <summary>The taught value per axis name: mm, degrees for A and R. An axis left out is 0.</summary>
+        /// <summary>The taught position per axis name: mm, degrees for A and R. An axis left out is 0.</summary>
         public Dictionary<string, double> Values { get; set; } = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>The speed, acceleration and deceleration per axis name. An axis left out has all three 0 (not set).</summary>
+        public Dictionary<string, CncAxisMotion> Motion { get; set; } = new Dictionary<string, CncAxisMotion>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>How one axis goes to a CNC position; 0 = not set.</summary>
+    public sealed class CncAxisMotion
+    {
+        public double Speed { get; set; }
+
+        public double Acceleration { get; set; }
+
+        public double Deceleration { get; set; }
     }
 
     /// <summary>A gantry module of Gantry.json: its axes, and the PLC gantry its recipe goes to.</summary>

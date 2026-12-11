@@ -11,8 +11,8 @@ namespace Nova.ViewModels.Pages.Audio
 {
     /// <summary>
     /// The Setting page's Manual tab: the manual-operation GUI (the Manual screens' device
-    /// tabs, and its Log tab with the Homing and reset buttons, the running log and the
-    /// alarms). The buttons' commands are here; the Log tab shows them.
+    /// tabs). The Homing and reset buttons' commands are here too; the Setting page's Log
+    /// tab shows them.
     /// </summary>
     /// <remarks>
     /// The machine is in manual mode while this tab is on screen - the PLC acts on the HMI's
@@ -49,7 +49,7 @@ namespace Nova.ViewModels.Pages.Audio
             Gui = gui;
             _homing = homing;
 
-            // The Homing and reset buttons are drawn on the GUI's Log tab.
+            // The Homing and reset buttons are drawn on the Setting page's Log tab.
             var manualGui = gui as ManualViewModel;
             if (manualGui != null)
                 manualGui.Log.MachineControls = this;

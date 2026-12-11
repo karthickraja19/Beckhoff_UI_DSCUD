@@ -18,9 +18,10 @@ namespace Nova.ViewModels.Pages.Recipe
     /// <see cref="Nova.ViewModels.Pages.Audio.CncTabViewModel"/>). A CNC channel is selected (Data\CncRecipe.json), its
     /// X1, Y1, Z1, X2, Z2 (linear) and A, R (rotational) axes jog while their buttons are
     /// held, their live positions are shown, and the channel's recipe - a table of the
-    /// positions named in the JSON, one column per axis - is typed, or taught row by row
-    /// from the live positions, and saved. Save also writes the channel's positions into
-    /// its CNC recipe in the PLC (IPlcRecipeService).
+    /// positions named in the file (Safe_Pos, Pos1), four columns per axis: position, speed,
+    /// acceleration, deceleration - is typed, its positions also taught row by row from the
+    /// live ones, and saved. Save also writes the channel's recipe into its CNC recipe in the
+    /// PLC (IPlcRecipeService).
     /// </summary>
     public partial class CNCRecipeViewModel : ObservableObject, Nova.ViewModels.Common.IEditableTab, Nova.ViewModels.Common.IActivatableTab
     {
@@ -68,7 +69,7 @@ namespace Nova.ViewModels.Pages.Recipe
         [ObservableProperty]
         private string _jogSpeed = "10";
 
-        // ---- Recipe table: Position (named in the JSON, read-only), then one column per axis ----
+        // ---- Recipe table: Position (named in the file, read-only), then four columns per axis ----
         public ObservableCollection<DynamicColumnSchema> Columns { get; }
         public ObservableCollection<DynamicGridRow> Rows { get; } = new ObservableCollection<DynamicGridRow>();
 
@@ -86,6 +87,14 @@ namespace Nova.ViewModels.Pages.Recipe
         public bool IsReadOnlyMode => !IsEditing;
 
         private const string PositionColumn = "Position";
+
+        // Fixed widths: 28 value columns do not fit the card, so the table scrolls sideways.
+        private const double PositionColumnWidth = 110;
+        private const double ValueColumnWidth = 80;
+
+        // The view's row of axis names over the table is sized from these, to sit on the columns.
+        public double NameColumnWidth => PositionColumnWidth;
+        public double AxisGroupWidth => 4 * ValueColumnWidth;
 
         public CNCRecipeViewModel(
             IRecipeService recipeService,
@@ -119,14 +128,19 @@ namespace Nova.ViewModels.Pages.Recipe
 
             Axes = CncChannelRecipe.AxisNames.Select(name => new CncAxisItem(name)).ToList();
 
-            Columns = new ObservableCollection<DynamicColumnSchema>(
-                new[] { new DynamicColumnSchema { Key = PositionColumn, Title = "Position", IsReadOnly = true, IsIdentifier = true, DataType = ColumnDataType.Text } }
-                    .Concat(CncChannelRecipe.AxisNames.Select(name => new DynamicColumnSchema
-                    {
-                        Key = name,
-                        Title = name + (CncChannelRecipe.IsRotational(name) ? " (deg)" : " (mm)"),
-                        DataType = ColumnDataType.Numeric,
-                    })));
+            // The axes of the live position tiles, each with its four values. The axis name is
+            // not in the column titles: the view shows it once, over the axis's four columns.
+            Columns = new ObservableCollection<DynamicColumnSchema>
+            {
+                new DynamicColumnSchema { Key = PositionColumn, Title = "Position", IsReadOnly = true, IsIdentifier = true, DataType = ColumnDataType.Text, Width = PositionColumnWidth },
+            };
+            foreach (CncAxisItem axis in Axes)
+            {
+                Columns.Add(ValueColumn(axis.Name, "Pos", ColumnDataType.Numeric));
+                Columns.Add(ValueColumn(CncChannelRecipe.SpeedColumn(axis.Name), "Speed", ColumnDataType.NonNegative));
+                Columns.Add(ValueColumn(CncChannelRecipe.AccelerationColumn(axis.Name), "Acc", ColumnDataType.NonNegative));
+                Columns.Add(ValueColumn(CncChannelRecipe.DecelerationColumn(axis.Name), "Dec", ColumnDataType.NonNegative));
+            }
 
             axisMonitor.AxisStatusUpdated += OnAxisStatusUpdated;
 
@@ -263,7 +277,13 @@ namespace Nova.ViewModels.Pages.Recipe
                 {
                     double value = 0d;
                     position.Values?.TryGetValue(axis, out value);
+                    CncAxisMotion motion = null;
+                    position.Motion?.TryGetValue(axis, out motion);
+
                     cells[axis] = FormatPosition(value);
+                    cells[CncChannelRecipe.SpeedColumn(axis)] = FormatPosition(motion?.Speed ?? 0d);
+                    cells[CncChannelRecipe.AccelerationColumn(axis)] = FormatPosition(motion?.Acceleration ?? 0d);
+                    cells[CncChannelRecipe.DecelerationColumn(axis)] = FormatPosition(motion?.Deceleration ?? 0d);
                 }
 
                 Rows.Add(new DynamicGridRow(cells, Columns));
@@ -390,15 +410,16 @@ namespace Nova.ViewModels.Pages.Recipe
                 var position = new CncPositionRecipe { Name = row[PositionColumn] };
                 foreach (string axis in CncChannelRecipe.AxisNames)
                 {
-                    string raw = (row[axis] ?? string.Empty).Trim();
-                    double value = 0d;
-                    if (raw.Length > 0 && !TryParse(raw, out value))
+                    if (!TryReadCell(row, axis, out double value)
+                        || !TryReadCell(row, CncChannelRecipe.SpeedColumn(axis), out double speed)
+                        || !TryReadCell(row, CncChannelRecipe.AccelerationColumn(axis), out double acceleration)
+                        || !TryReadCell(row, CncChannelRecipe.DecelerationColumn(axis), out double deceleration))
                     {
-                        _dialogService.ShowError("Please enter a valid " + axis + " value for " + position.Name + ".", "CNC");
                         return;
                     }
 
                     position.Values[axis] = value;
+                    position.Motion[axis] = new CncAxisMotion { Speed = speed, Acceleration = acceleration, Deceleration = deceleration };
                 }
 
                 positions.Add(position);
@@ -551,6 +572,23 @@ namespace Nova.ViewModels.Pages.Recipe
         // Helpers
         // ==================================================================
 
+        private static DynamicColumnSchema ValueColumn(string key, string title, ColumnDataType type)
+        {
+            return new DynamicColumnSchema { Key = key, Title = title, DataType = type, Width = ValueColumnWidth };
+        }
+
+        /// <summary>The cell's number, a blank cell 0; says which cell when it is not a number.</summary>
+        private bool TryReadCell(DynamicGridRow row, string key, out double value)
+        {
+            value = 0d;
+            string raw = (row[key] ?? string.Empty).Trim();
+            if (raw.Length == 0 || TryParse(raw, out value))
+                return true;
+
+            _dialogService.ShowError("Please enter a valid " + key + " value for " + row[PositionColumn] + ".", "CNC");
+            return false;
+        }
+
         private CncChannelRecipe FindChannel(string channelName)
         {
             return _channels.FirstOrDefault(c => string.Equals(c.Name, channelName, StringComparison.OrdinalIgnoreCase));
@@ -576,6 +614,6 @@ namespace Nova.ViewModels.Pages.Recipe
         }
 
         private static string FormatPosition(double value)
-            => value.ToString("0.00", CultureInfo.InvariantCulture);
+            => value.ToString("0.###", CultureInfo.InvariantCulture);
     }
 }

@@ -14,7 +14,9 @@ namespace Master.Sequences
     //  THE 5 AXIS CALIBRATION'S VISION
     //
     //  Protocol: "5 axis communication protocol.xlsx" (OPT vision system, Ethernet).
-    //    9 point images   the HMI sends        Calib_9P_5X,ServoX,ServoY,Position,Trigger          (Position 1 to 9)
+    //    translation images (images 1 to 11)
+    //                     the HMI sends        Calib_9P_5X,ServoX,ServoY,Position,Trigger          (Position 1 to 11; 10 and 11 are the
+    //                                          Z0 +/- 1 mm images added to the SOP: TO CONFIRM with the vision supplier)
     //                     the vision answers   Calib_9P_5X,Position,OK|NG,P1X..P49X,P1Y..P49Y
     //    rotation images  the HMI sends        Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger  (Position 1 to 25)
     //                     the vision answers   Calib_Rotate_5X,Position,OK|NG,P1X..P49X,P1Y..P49Y
@@ -27,7 +29,7 @@ namespace Master.Sequences
     //    4. VisionCapture                      (one answer)
     // ======================================================================
 
-    /// <summary>The camera PC the 5 axis calibration takes its 34 pictures with.</summary>
+    /// <summary>The camera PC the 5 axis calibration takes its 36 pictures with.</summary>
     public sealed class FiveAxisVision : IDisposable
     {
         /// <summary>The plate has 7 x 7 dots (P1 .. P49).</summary>

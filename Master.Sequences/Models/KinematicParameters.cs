@@ -30,21 +30,16 @@ namespace Master.Sequences.Models
 
         public double Lz { get; set; }
 
-        /// <summary>M_hand_eye, 3 x 4: gantry = R * camera + t, as fitted (step 2).</summary>
+        /// <summary>M_hand_eye, 3 x 4, as fitted by estimateAffine3D (step 2): -gantry = R * camera + t.</summary>
         public double[,] HandEye { get; set; }
 
-        /// <summary>The rotation steps 3 and 4 use: the fitted R_hand_eye, made a proper rotation and, when needed, turned 180 deg about the camera axis.</summary>
+        /// <summary>R_hand_eye = M_hand_eye[:, :3], the rotation steps 3 and 4 use.</summary>
         public double[,] Rotation { get; set; }
-
-        public bool HandEyeFlipped { get; set; }
-
-        /// <summary>True when A and C were read as R = Ry(A) * Rz(C) instead of the SOP's Y / Z Euler angles of RQDecomp3x3.</summary>
-        public bool AOuterAngles { get; set; }
 
         /// <summary>RMS difference, degrees, between the A / C angles the camera saw and the ones the images were taken at.</summary>
         public double AngleMismatchDegrees { get; set; }
 
-        /// <summary>The A and C angles seen in images 10 to 34 (step 3.1), degrees.</summary>
+        /// <summary>The A and C angles seen in images 12 to 36 (step 3.1), degrees.</summary>
         public double[] AList { get; set; }
 
         public double[] CList { get; set; }

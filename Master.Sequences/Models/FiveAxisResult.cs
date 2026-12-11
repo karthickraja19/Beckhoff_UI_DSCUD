@@ -57,7 +57,7 @@ namespace Master.Sequences.Models
 
         public double ErrorAverage { get; set; }
 
-        /// <summary>Things the operator should know about the numbers (a coplanar hand-eye fit, a large RMS).</summary>
+        /// <summary>Things the operator should know about the numbers (a large camera RMS, an A / C angle mismatch).</summary>
         public List<string> Warnings { get; set; } = new List<string>();
     }
 }

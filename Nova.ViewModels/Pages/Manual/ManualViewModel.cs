@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using Nova.Abstractions.Data;
 using Nova.Abstractions.Services;
 using Nova.ViewModels.Common;
+using Nova.ViewModels.Pages.Audio;
 
 namespace Nova.ViewModels.Pages.Manual
 {
@@ -21,8 +22,8 @@ namespace Nova.ViewModels.Pages.Manual
 
         public ObservableCollection<TabItemViewModel> Tabs { get; }
 
-        /// <summary>The Log tab: Homing, reset, the running log and the alarms.</summary>
-        public ManualLogViewModel Log { get; }
+        /// <summary>Homing, reset, the running log and the alarms: shown on the Setting page's Log tab.</summary>
+        public LogContentViewModel Log { get; }
 
         [ObservableProperty]
         private TabItemViewModel _selectedTab;
@@ -77,23 +78,13 @@ namespace Nova.ViewModels.Pages.Manual
             IConnectionStatusService connectionStatus = null,
             // The robots' EtherCAT I/O for the Robot tab.
             IRobotIOService robotIO = null,
-            // The Log tab: the running log, and the PLC's alarms standing now.
+            // For the Setting page's Log tab: the running log, and the PLC's alarms standing now.
             IRunningLogService runningLog = null,
             IActiveAlarmService activeAlarms = null,
             // The dispensers, weighing scale and vibration sensors the PLC drives over serial links.
             IThirdPartyDevices thirdPartyDevices = null)
         {
-            var log = new ManualLogViewModel(runningLog, activeAlarms);
-            Log = log;
-            var logTab = new TabItemViewModel("Log", "FileText", log, "Manual.Log");
-
-            // The Log tab's header is marked while an alarm stands, seen from any tab.
-            logTab.HasAlert = log.HasAlarms;
-            log.PropertyChanged += (sender, e) =>
-            {
-                if (e.PropertyName == nameof(ManualLogViewModel.HasAlarms))
-                    logTab.HasAlert = log.HasAlarms;
-            };
+            Log = new LogContentViewModel(runningLog, activeAlarms);
 
             // Icons mirror the sidebar's Manual entries (Lucide kinds). Order is the
             // one QA signed off on: Axis, IO Stepper, Cylinder, Vacuum, Scanner, CCD,
@@ -101,7 +92,6 @@ namespace Nova.ViewModels.Pages.Manual
             // deliberately keep their original values ("Manual.Stepper", "Manual.Camera")
             // even though the visible titles changed — they pair with the sidebar's
             // NavTreeItem keys, and renaming them would break navigation for a label change.
-            // Log comes last: it is not a device.
             Tabs = new ObservableCollection<TabItemViewModel>
             {
                 new TabItemViewModel("Axis", "Move", new AxisControlViewModel(axisService, axisMonitor, dialogService, settingsService), "Manual.Axis"),
@@ -117,8 +107,7 @@ namespace Nova.ViewModels.Pages.Manual
                 new TabItemViewModel("Weighing", "Scale",
                     new WeighingScaleControlViewModel(thirdPartyDevices?.WeighingScales, dialogService), "Manual.Weighing"),
                 new TabItemViewModel("Vibration", "AudioWaveform",
-                    new VibrationSensorControlViewModel(thirdPartyDevices?.VibrationSensors, dialogService), "Manual.Vibration"),
-                logTab
+                    new VibrationSensorControlViewModel(thirdPartyDevices?.VibrationSensors, dialogService), "Manual.Vibration")
             };
 
             SelectedTab = Tabs[0];

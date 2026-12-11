@@ -31,10 +31,7 @@ namespace Master.Sequences.Models
 
         public int ImageHeight { get; set; }
 
-        // ---- Reference position (SOP: Z0, A0, C0 of images 1 to 9)
-        /// <summary>Null = the position the axes are at when Start is pressed.</summary>
-        public double? Z0 { get; set; }
-
+        // ---- Reference position (SOP: A0, C0 of images 1 to 11). Z0 is no longer a setting: it is point5's Z in the translation table.
         /// <summary>Null = 0 (TO CONFIRM: older notes said the mean A of the station's rotation table).</summary>
         public double? A0 { get; set; }
 
