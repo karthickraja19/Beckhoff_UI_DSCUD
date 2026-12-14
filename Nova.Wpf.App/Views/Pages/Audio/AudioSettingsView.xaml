@@ -50,17 +50,14 @@
         <!-- Tabs: General, Manual, Access Control, Valve Model, HIVE Control, Picture Qty. Check,
              PDATA Mapping, Hash Key, and Log last. Which are offered follows the level (and PD-15 for Hash Key). -->
         <Border Grid.Row="0" Style="{StaticResource Audio.Card}" Padding="16,4">
-            <ListBox Style="{StaticResource Audio.SegmentedControl}" ItemTemplate="{StaticResource SettingTabName}"
-                     ItemsSource="{Binding Tabs}"
-                     SelectedItem="{Binding SelectedTab, Mode=TwoWay}"
-                     AutomationProperties.Name="Setting tab">
-                <!-- Wraps to a second row when the tabs do not fit, so the last one is never cut off. -->
-                <ListBox.ItemsPanel>
-                    <ItemsPanelTemplate>
-                        <WrapPanel/>
-                    </ItemsPanelTemplate>
-                </ListBox.ItemsPanel>
-            </ListBox>
+            <!-- Always one row: when the tabs do not fit, the whole strip is scaled down to the
+                 width there is, so none wraps or is cut off. It is never scaled up. -->
+            <Viewbox StretchDirection="DownOnly" HorizontalAlignment="Left">
+                <ListBox Style="{StaticResource Audio.SegmentedControl}" ItemTemplate="{StaticResource SettingTabName}"
+                         ItemsSource="{Binding Tabs}"
+                         SelectedItem="{Binding SelectedTab, Mode=TwoWay}"
+                         AutomationProperties.Name="Setting tab"/>
+            </Viewbox>
         </Border>
 
         <!-- ============================================================== -->
