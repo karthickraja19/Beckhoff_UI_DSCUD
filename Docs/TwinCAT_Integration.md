@@ -325,6 +325,10 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
   holds position, speed, acceleration and deceleration per axis and the HMI writes all four
   into `Step` (one of the last three left at 0 is sent as `Cnc.TaughtVelocity`), but
   `Load_Pos` passes only `rPos` on: nothing in the PLC moves at those speeds yet.
+  **PLC TODO:** `Recipe[4]` / `[5]` hold X1, Y1, Z1, B and C only. Columns 6 and 7 (X2, Z2) are sent
+  untaught (speed 0), so `Load_Pos` no longer writes their V.E. variables (51-70), which keep
+  whatever they held. It has to take X2 and Z2 from `Recipe[6]` (Pre-Inspection) and `Recipe[7]`
+  (Post-Inspection), where X2 is column 1 and Z2 column 2 (`nAxisUsed` = 2).
 - **Device lists.** `Servos.json`, `Vacuums.json`, `Steppers.json`, `Robots.json` and
   `Gantry.json` still describe the earlier pressing/inspection machine. The PLC
   has five PTP servos (loading X/Z, unloading X/Z, weighing) in gantries 1-3, three

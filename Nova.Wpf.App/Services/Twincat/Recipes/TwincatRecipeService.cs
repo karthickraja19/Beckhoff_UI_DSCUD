@@ -71,7 +71,7 @@ namespace Nova.Wpf.App.Services.Twincat
     /// optional "Min" and "Max". A row without a PlcMember stays in the HMI. So a new robot
     /// value needs its PLC member and a row naming it - no change here.
     ///
-    /// A CNC channel's named positions (Data\CncRecipe.json) go to the same kind of table:
+    /// A CNC channel's named positions (Data\CncChannel{n}Recipe.csv; X1, Y1, Z1, B, C only) go to the same kind of table:
     /// the FB_Recipe the symbol map gives the channel (Cnc.Channels.n.RecipeGantry), which
     /// is where the station's sequence reads them from. Row = position; the column of each
     /// axis is Cnc.RecipeColumn (Cnc.AxisIndex when that is empty). rPos, rVel, rAcc and rDec
@@ -82,7 +82,7 @@ namespace Nova.Wpf.App.Services.Twincat
     ///
     /// The Pre-Inspection and Post-Inspection X2 / Z2 positions (Data\Cnc...InspectionRecipe.csv)
     /// go to one table each for both channels (Cnc.PreInspectionRecipeGantry, 6, and
-    /// PostInspectionRecipeGantry, 7), in the same columns.
+    /// PostInspectionRecipeGantry, 7), with their own column numbers: X2 = 1, Z2 = 2.
     ///
     /// The PLC does not keep the recipe over a restart, so every mapped gantry, the robot
     /// values and every mapped CNC channel are written again each time the PLC comes back to
@@ -284,7 +284,7 @@ namespace Nova.Wpf.App.Services.Twincat
                     if (channel.PlcChannel < 1)
                     {
                         Logger.WriteLog(LogType.Info, "PLC", "Recipe",
-                            channel.Name + " has no PlcChannel in CncRecipe.json - its positions are not written to the PLC.", string.Empty);
+                            channel.Name + " has no PlcChannel in its CncChannel*Recipe.csv - its positions are not written to the PLC.", string.Empty);
                         continue;
                     }
 
@@ -485,26 +485,46 @@ namespace Nova.Wpf.App.Services.Twincat
             CncChannelSymbols map = channel.PlcChannel >= 1 ? _cnc.ChannelMap(channel.PlcChannel) : null;
             if (map == null || map.RecipeGantry < 1)
             {
-                throw new InvalidOperationException(channel.Name + " has no recipe table in the PLC. Give its \"PlcChannel\" (Data\\CncRecipe.json) "
+                throw new InvalidOperationException(channel.Name + " has no recipe table in the PLC. Give its \"PlcChannel\" (Data\\CncChannel*Recipe.csv) "
                     + "a RecipeGantry under Cnc.Channels in Data\\" + PlcSymbolMap.FileName + ".");
             }
 
+            // X2 and Z2 are not a channel's: their columns stay zero, which the PLC takes as not taught.
             return PositionTable("the " + channel.Name + " CNC recipe", map.RecipeGantry,
-                channel.Positions ?? new List<CncPositionRecipe>());
+                channel.Positions ?? new List<CncPositionRecipe>(), ChannelColumns());
         }
 
-        /// <summary>
-        /// An inspection view's table. X2 and Z2 keep the columns they have in a channel's
-        /// table; the other columns are zeros.
-        /// </summary>
+        /// <summary>A channel table's columns: where Cnc.RecipeColumn puts each axis of a channel recipe.</summary>
+        private Dictionary<string, int> ChannelColumns()
+        {
+            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+            foreach (string axis in CncChannelRecipe.TeachAxisNames)
+            {
+                int index = _cnc.RecipeColumnOf(axis);
+                if (index >= 1)
+                    columns[axis] = index;
+            }
+
+            return columns;
+        }
+
+        /// <summary>An inspection table has its own two axes, numbered from 1 like a gantry's: X2 = 1, Z2 = 2.</summary>
+        private static Dictionary<string, int> InspectionColumns()
+        {
+            return CncChannelRecipe.InspectionAxisNames
+                .Select((axis, index) => new { axis, column = index + 1 })
+                .ToDictionary(a => a.axis, a => a.column, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>An inspection view's table: X2 in column 1, Z2 in column 2, nAxisUsed 2.</summary>
         private RecipeTable InspectionTable(CncInspectionStage stage)
         {
             return PositionTable("the " + InspectionName(stage) + " recipe", InspectionTableIndex(stage),
-                _recipes.LoadCncInspectionRecipe(stage).ToList());
+                _recipes.LoadCncInspectionRecipe(stage).ToList(), InspectionColumns());
         }
 
-        /// <summary>Named CNC positions as the table of FB_Recipe number <paramref name="tableIndex"/>.</summary>
-        private RecipeTable PositionTable(string description, int tableIndex, List<CncPositionRecipe> rows)
+        /// <summary>Named CNC positions, each axis in its column, as the table of FB_Recipe number <paramref name="tableIndex"/>.</summary>
+        private RecipeTable PositionTable(string description, int tableIndex, List<CncPositionRecipe> rows, Dictionary<string, int> columns)
         {
             if (!_plc.IsConnected)
                 throw new InvalidOperationException("the PLC at " + _plc.Address + " is not reachable or not in Run");
@@ -513,22 +533,21 @@ namespace Nova.Wpf.App.Services.Twincat
             if (rows.Count == 0)
                 throw new InvalidOperationException(description + " has no positions.");
 
-            // The column of each axis is Cnc.RecipeColumn (the VE variables the CNC program reads).
-            var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
-            foreach (string axis in CncChannelRecipe.AxisNames)
-            {
-                int index = _cnc.RecipeColumnOf(axis);
-                if (index >= 1)
-                    columns[axis] = index;
-            }
-
             if (columns.Count == 0)
                 throw new InvalidOperationException("no CNC axis has a recipe column (Cnc.RecipeColumn in Data\\" + PlcSymbolMap.FileName + ").");
 
-            int axesUsed = columns.Values.Max();
             int maxPositions;
             int maxAxes;
             ReadTableSize(recipe, out maxPositions, out maxAxes);
+            double taught = _cnc.TaughtVelocity > 0 ? _cnc.TaughtVelocity : 1.0;
+            return PositionLayout(description, tableIndex, recipe, rows, columns, taught, maxPositions, maxAxes);
+        }
+
+        /// <summary>The CNC table as the PLC lays it out; no PLC access.</summary>
+        private static RecipeTable PositionLayout(string description, int tableIndex, string recipe, List<CncPositionRecipe> rows,
+            Dictionary<string, int> columns, double taught, int maxPositions, int maxAxes)
+        {
+            int axesUsed = columns.Values.Max();
             if (rows.Count > maxPositions)
                 throw new InvalidOperationException(description + " has " + rows.Count + " positions; the PLC holds " + maxPositions + " (MAX_POS).");
             if (axesUsed > maxAxes)
@@ -538,7 +557,6 @@ namespace Nova.Wpf.App.Services.Twincat
             foreach (var column in columns)
                 table.AxisLabels[column.Value - 1] = column.Key;
 
-            double taught = _cnc.TaughtVelocity > 0 ? _cnc.TaughtVelocity : 1.0;
             for (int row = 0; row < rows.Count; row++)
             {
                 table.RowNames.Add(rows[row].Name);

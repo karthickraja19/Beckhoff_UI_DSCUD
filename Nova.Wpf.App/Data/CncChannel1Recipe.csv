@@ -1,0 +1,4 @@
+﻿Channel,PlcChannel,Position,X1,X1_Speed,X1_Acc,X1_Dec,Y1,Y1_Speed,Y1_Acc,Y1_Dec,Z1,Z1_Speed,Z1_Acc,Z1_Dec,B,B_Speed,B_Acc,B_Dec,C,C_Speed,C_Acc,C_Dec
+Channel 1,1,[Servo],CNC1_X1,,,,CNC1_Y1,,,,CNC1_Z1,,,,CNC1_B,,,,CNC1_C,,,
+Channel 1,1,Safe_Pos,10,1,1,1,2,1,1,1,8,1,1,1,9,1,1,1,0,1,1,1
+Channel 1,1,Pos1,20,1,1,1,2,1,1,1,0,1,1,1,0,1,1,1,0,1,1,1

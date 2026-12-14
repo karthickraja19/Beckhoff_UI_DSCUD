@@ -402,6 +402,10 @@ namespace Nova.Wpf.App
 
                 Directory.CreateDirectory(target);
                 var copied = new List<string>();
+                // Looked at before copying: a data folder that already has its CNC positions in the older
+                // single file must not get the shipped CNC files, which would be read instead.
+                bool hasOlderCncRecipe = File.Exists(Path.Combine(target, "CncRecipe.csv"))
+                    || File.Exists(Path.Combine(target, "CncRecipe.json"));
                 if (Directory.Exists(shipped))
                 {
                     foreach (string file in Directory.GetFiles(shipped, "*", SearchOption.AllDirectories))
@@ -411,10 +415,10 @@ namespace Nova.Wpf.App
                         if (File.Exists(destination))
                             continue;
 
-                        // A machine that still has its taught CncRecipe.json must not get the shipped
-                        // (all zero) CncRecipe.csv: JsonRecipeService reads the JSON once and writes the CSV from it.
-                        if (relative.Equals("CncRecipe.csv", StringComparison.OrdinalIgnoreCase)
-                            && File.Exists(Path.Combine(target, "CncRecipe.json")))
+                        // JsonRecipeService reads the older file once and writes the channel and inspection files from it,
+                        // so none of those may arrive from the shipped folder first (nor a CncRecipe.csv over a .json).
+                        if (hasOlderCncRecipe && relative.StartsWith("Cnc", StringComparison.OrdinalIgnoreCase)
+                            && relative.EndsWith("Recipe.csv", StringComparison.OrdinalIgnoreCase))
                             continue;
 
                         // Same for the calibration tables (NinePoint, NeedleModule, CameraNeedle, FiveAxisTranslation,

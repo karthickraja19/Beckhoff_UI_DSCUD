@@ -390,6 +390,7 @@
                              cannot be resized, or the axis names above would no longer sit on them.
                              Teach fills the selected row's positions from the live ones. -->
                         <DataGrid Style="{StaticResource Nova.DataGrid}"
+                                  HorizontalAlignment="Left"
                                   CanUserSortColumns="False"
                                   CanUserResizeColumns="False"
                                   AutoGenerateColumns="False"
