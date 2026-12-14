@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Text.RegularExpressions;
@@ -16,9 +15,10 @@ namespace Nova.Core.Services
     /// </summary>
     /// <remarks>
     /// <list type="bullet">
-    /// <item>Unit SN, time and OK/NG are read from a file name of the form
-    /// <c>SN_yyyyMMddHHmmss[_OK|_NG]</c> when it has that form; otherwise the image's time is
-    /// when its file was written, and the unit and result are unknown.</item>
+    /// <item>Newest means last modified: the image's time, and its place among the others, is
+    /// when its file was last written, whatever its name says.</item>
+    /// <item>Unit SN and OK/NG are read from a file name of the form
+    /// <c>SN_yyyyMMddHHmmss[_OK|_NG]</c> when it has that form; otherwise they are unknown.</item>
     /// <item>A text file next to the image with the same name (<c>.txt</c>) holding
     /// <c>key=value</c> lines gives the capture's information (Angle, X_Gap, T1_Exposure, ...).</item>
     /// </list>
@@ -216,17 +216,10 @@ namespace Nova.Core.Services
             string name = Path.GetFileNameWithoutExtension(image) ?? string.Empty;
             Match match = NamePattern.Match(name);
 
-            DateTime time;
-            if (!match.Success || !DateTime.TryParseExact(match.Groups["time"].Value, "yyyyMMddHHmmss",
-                    CultureInfo.InvariantCulture, DateTimeStyles.None, out time))
-            {
-                time = SafeWriteTime(image);
-            }
-
             return new CcdCapture
             {
                 ImagePath = image,
-                Time = time,
+                Time = SafeWriteTime(image),
                 UnitSn = match.Success ? match.Groups["sn"].Value : null,
                 Result = match.Success && match.Groups["result"].Success ? match.Groups["result"].Value.ToUpperInvariant() : null,
                 Information = ReadSidecar(Path.ChangeExtension(image, ".txt")),

@@ -345,7 +345,7 @@
       "JogType": "UiToPlc.nJogMode",
       "JogAxisIndex": "UiToPlc.nJogAxisIndex",
       // TRUE while the key is held: FB_WriteCNCData releases it on the falling edge. The channel
-      // must already be in jog mode. PLC TODO: a watchdog for a lost HMI.
+      // is put in jog mode first. PLC TODO: a watchdog for a lost HMI.
       "JogPlus": "UiToPlc.bJogPlus",
       "JogMinus": "UiToPlc.bJogMinus",
       "JogSpeed": "UiToPlc.nJogUserDefinedSpeed",

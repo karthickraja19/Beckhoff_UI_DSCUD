@@ -19,8 +19,8 @@ namespace Nova.Wpf.App.Services.Twincat
     /// <remarks>
     /// <para>
     /// Jog goes through <see cref="ICncChannelService"/>: the axis index, jog type "user speed"
-    /// and the speed, then the plus or minus key, TRUE until let go. The channel must already be
-    /// in jog mode. A lost HMI cannot write FALSE: only the E-stop or the soft limit stops it.
+    /// and the speed, then the plus or minus key, TRUE until let go. The channel service selects
+    /// jog mode first. A lost HMI cannot write FALSE: only the E-stop or the soft limit stops it.
     /// </para>
     /// <para>
     /// Positioning and homing are not offered here (<see cref="SupportsPositioning"/> is false):

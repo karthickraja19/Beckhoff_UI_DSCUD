@@ -7,7 +7,7 @@ namespace Nova.Wpf.App.Views.Pages.Audio
 {
     /// <summary>
     /// Setting &gt; CNC. A jog key jogs while it is held: pressed starts the jog, released, left
-    /// or the pointer lost (another window, a dialog) releases it - keys off, Cycle Stop, Reset.
+    /// or the pointer lost (another window, a dialog) releases it - both keys off.
     /// </summary>
     public partial class CncTabView : UserControl
     {

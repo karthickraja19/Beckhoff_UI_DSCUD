@@ -363,10 +363,10 @@ table. `PlcSymbolCheck` looks every member up for every channel.
   set / clear - is a 200 ms pulse (`FB_WriteCNCData` acts on rising edges) except `bAutoMode`, which stays TRUE until `bAutoModeEnabled` and is written FALSE whenever both are TRUE, whoever set it (by decision, 2026-12-13). A mode request waits for its
   `b...ModeActive`. Single block, optional stop, feed hold and resume are status only: `UiToPlc` has no
   command for them.
-- **Jog**: the Control view's keys write only `bJogPlus` / `bJogMinus` (the PLC sets axis, type and speed: PLC TODO); the Jog & Teach, Pre-Inspection and Post-Inspection keys first write `nJogMode` (1 rapid, 2 user speed in
-  mm/min, 3 inching of `nJogInchingValue` x 0.001 mm), the speed and the axis, then the key TRUE; release
-  writes both keys FALSE (row 25). No mode is selected by the app: the channel must already be in jog
-  mode and Ready. A per-channel lock and stop counter keep a quick tap from leaving a key TRUE.
+- **Jog** (Control view, and the Jog & Teach, Pre-Inspection and Post-Inspection keys): a press selects jog
+  mode, writes `nJogMode` (1 rapid, 2 user speed in mm/min, 3 inching of `nJogInchingValue` x 0.001 mm),
+  the speed and the axis, waits for Ready, then sets the key TRUE; release writes both keys FALSE, with no
+  Cycle Stop or Reset (row 25). A per-channel lock and stop counter keep a quick tap from leaving a key TRUE.
 - **Single-axis moves** (Axes view): `stAxisCmd[axis].stAbsCmd` / `stRelCmd` - `bExecute` FALSE, wait for
   done / aborted / error to clear, the parameters, `bExecute` TRUE, wait for `stAxisCmdStatus[axis]`'s
   done / aborted / error (60 s), `bExecute` FALSE. Reference set / clear need MDI mode.

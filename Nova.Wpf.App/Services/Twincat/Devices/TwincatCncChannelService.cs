@@ -26,8 +26,8 @@ namespace Nova.Wpf.App.Services.Twincat
     /// reference commands on a rising edge (FB_WriteCNCData's R_TRIGs), so each is held TRUE for
     /// 200 ms. The one exception is bAutoMode: it stays TRUE until the PLC reports Auto, and the
     /// HMI writes it FALSE whenever both are TRUE, whoever set it (by decision, 2026-12-13). The jog keys
-    /// are TRUE while held and FALSE when let go, and FB_WriteCNCData acts on both edges; the
-    /// channel must already be in jog mode and Ready.
+    /// are TRUE while held and FALSE when let go, and FB_WriteCNCData acts on both edges; a
+    /// press selects jog mode and waits for Ready first.
     /// </remarks>
     public sealed class TwincatCncChannelService : ICncChannelService
     {
@@ -472,26 +472,41 @@ namespace Nova.Wpf.App.Services.Twincat
                 string speed = Path(channel, m.JogSpeed, "Cnc.Members.JogSpeed");
                 string inching = Path(channel, m.JogInchingValue, "Cnc.Members.JogInchingValue");
 
-                if (!request.KeyOnly && (request.AxisIndex < 1 || request.AxisIndex > ST_PLC_To_UI.AxisCount))
+                if (request.AxisIndex < 1 || request.AxisIndex > ST_PLC_To_UI.AxisCount)
                     throw new ArgumentOutOfRangeException(nameof(request), "Axis number " + request.AxisIndex + " is not 1 to " + ST_PLC_To_UI.AxisCount + ".");
 
                 try
                 {
+                    // The whole start under the channel's jog lock: a stop never lands between the
+                    // mode, the settings and the key. A stop asked for meanwhile waits, and the key
+                    // is not set (the count has moved), so the wait is harmless.
+                    using (FollowStatus(channel))
                     lock (JogLock(channel))
                     {
                         if (Released(channel, stopsAtStart))
                             return;
 
-                        // A key that stands for one axis (Jog & Teach) also says which and how to move it.
-                        if (!request.KeyOnly)
-                        {
-                            _plc.WriteSymbol(axis, (ushort)request.AxisIndex);
-                            _plc.WriteSymbol(type, (ushort)request.Type);
-                            _plc.WriteSymbol(speed, (ushort)Math.Max(0, Math.Min(ushort.MaxValue, Math.Round(request.SpeedMmPerMin))));
-                            _plc.WriteSymbol(inching, request.InchingValue);
-                        }
+                        CncChannelStatus status = WaitForStatus(channel, TimeSpan.FromSeconds(3), CancellationToken.None);
+                        if (status.CycleRunning && !status.JogModeActive)
+                            throw new InvalidOperationException("a CNC program is running in channel " + channel);
+                        if (status.ErrorState)
+                            throw new InvalidOperationException("CNC channel " + channel + " is in error: reset it first");
 
-                        // TRUE while held. The PLC takes its rising edge only in jog mode and Ready.
+                        // Jog mode first: the PLC takes the keys only in jog mode and Ready.
+                        SelectMode(channel, CncMode.Jog, TimeSpan.FromSeconds(3), CancellationToken.None);
+
+                        _plc.WriteSymbol(plus, false);
+                        _plc.WriteSymbol(minus, false);
+                        _plc.WriteSymbol(axis, (ushort)request.AxisIndex);
+                        _plc.WriteSymbol(type, (ushort)request.Type);
+                        _plc.WriteSymbol(speed, (ushort)Math.Max(0, Math.Min(ushort.MaxValue, Math.Round(request.SpeedMmPerMin))));
+                        _plc.WriteSymbol(inching, request.InchingValue);
+
+                        // FB_WriteCNCData acts on the key's rising edge in a scan where the channel is in jog mode and Ready.
+                        WaitReady(channel, CncMode.Jog, TimeSpan.FromSeconds(2), CancellationToken.None);
+                        if (Released(channel, stopsAtStart))
+                            return;
+
                         _plc.WriteSymbol(request.Forward ? plus : minus, true);
                     }
                 }

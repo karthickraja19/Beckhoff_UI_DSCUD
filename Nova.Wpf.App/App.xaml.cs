@@ -1255,12 +1255,24 @@ namespace Nova.Wpf.App
             //    its panel says so.
             services.AddSingleton<AudioAlarmViewModel>();
             services.AddSingleton<AudioDataViewModel>();
-            // Vision page: the newest images the vision software saved, from one folder
-            // (VisionImageFolder; no sub-folder per camera is needed), newest first.
-            // VisionImageCount is how many are shown.
+            // Vision page: the images last modified in one folder (VisionImageFolder; no
+            // sub-folder per camera is needed), newest first. VisionImageCount is how many are
+            // shown. Blank = VisionImages beside the data folder, made here so there is
+            // somewhere to put them.
             string visionFolder = SettingOrDefault("VisionImageFolder", string.Empty);
-            if (visionFolder.Length > 0)
-                services.AddSingleton<ICcdImageSource>(new FolderCcdImageSource(visionFolder));
+            if (visionFolder.Length == 0)
+            {
+                visionFolder = Path.Combine(Path.GetDirectoryName(dataDirectory.TrimEnd('\\')) ?? dataDirectory, "VisionImages");
+                try
+                {
+                    Directory.CreateDirectory(visionFolder);
+                }
+                catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+                {
+                    // The Vision page then says the folder does not exist.
+                }
+            }
+            services.AddSingleton<ICcdImageSource>(new FolderCcdImageSource(visionFolder));
             services.AddSingleton(sp => new AudioVisionViewModel(
                 sp.GetRequiredService<IAppSession>(), sp.GetService<ICcdImageSource>(),
                 IntSetting("VisionImageCount") > 0 ? IntSetting("VisionImageCount") : AudioVisionViewModel.DefaultTileCount));

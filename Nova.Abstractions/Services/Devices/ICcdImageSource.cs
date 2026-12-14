@@ -9,7 +9,7 @@ namespace Nova.Abstractions.Services
         /// <summary>Full path of the image file.</summary>
         public string ImagePath { get; set; }
 
-        /// <summary>When the image was taken: from its file name when it carries a time, otherwise when the file was written.</summary>
+        /// <summary>When the image file was last modified: what "newest" is judged by.</summary>
         public DateTime Time { get; set; }
 
         /// <summary>The unit the capture belongs to, when its file name says.</summary>

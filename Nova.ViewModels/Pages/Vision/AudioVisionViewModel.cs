@@ -93,7 +93,7 @@ namespace Nova.ViewModels.Pages.Audio
         /// <summary>Where the images come from, or why there are none.</summary>
         public string SourceText { get; }
 
-        /// <param name="images">The folder source; null when VisionImageFolder is not set.</param>
+        /// <param name="images">The folder source (App.config VisionImageFolder, or its default); null shows none.</param>
         /// <param name="tileCount">How many of the newest images to show (App.config VisionImageCount).</param>
         public AudioVisionViewModel(IAppSession session, ICcdImageSource images = null, int tileCount = DefaultTileCount)
             : base(session)
@@ -105,9 +105,7 @@ namespace Nova.ViewModels.Pages.Audio
             for (int i = 0; i < TileCount; i++)
                 Tiles.Add(new CcdTile("Image " + (i + 1), BuildInformation()));
 
-            SourceText = images != null
-                ? images.Description
-                : "No image source is configured (App.config VisionImageFolder): set it to the folder the vision software saves its images in.";
+            SourceText = images?.Description ?? string.Empty;
 
             if (images != null)
             {
