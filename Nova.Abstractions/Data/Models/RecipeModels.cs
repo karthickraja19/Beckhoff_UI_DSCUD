@@ -62,13 +62,52 @@ namespace Nova.Abstractions.Data.Models
     public sealed class CncChannelRecipe
     {
         /// <summary>
-        /// The channel's axes, in the PLC's order: X1, Y1, Z1 linear, A, R rotational, then
+        /// The channel's axes, in the PLC's order: X1, Y1, Z1 linear, B, C rotational, then
         /// the second linear pair X2, Z2.
         /// </summary>
-        public static readonly IReadOnlyList<string> AxisNames = new[] { "X1", "Y1", "Z1", "A", "R", "X2", "Z2" };
+        public static readonly IReadOnlyList<string> AxisNames = new[] { "X1", "Y1", "Z1", "B", "C", "X2", "Z2" };
 
-        /// <summary>True for A and R (degrees); every other axis is linear (mm).</summary>
-        public static bool IsRotational(string axis) => axis == "A" || axis == "R";
+        /// <summary>The axes of the Jog &amp; Teach recipe table.</summary>
+        public static readonly IReadOnlyList<string> TeachAxisNames = new[] { "X1", "Y1", "Z1", "B", "C" };
+
+        /// <summary>The axes of the Pre-Inspection and Post-Inspection tables.</summary>
+        public static readonly IReadOnlyList<string> InspectionAxisNames = new[] { "X2", "Z2" };
+
+        /// <summary>True for B and C (degrees); every other axis is linear (mm).</summary>
+        public static bool IsRotational(string axis) => axis == "B" || axis == "C";
+
+        // B and C were called A and R until 2026-12-13, and files saved on a machine before
+        // then (CncRecipe.csv / .json, PlcSymbols.json, FiveAxisSettings.json) still say so.
+
+        /// <summary>
+        /// An axis or axis column name as it is called now: "A" gives "B", "R_Speed" gives
+        /// "C_Speed". Every other name is returned unchanged.
+        /// </summary>
+        public static string CurrentName(string name)
+        {
+            if (string.IsNullOrEmpty(name))
+                return name;
+
+            int cut = name.IndexOf('_');
+            string axis = cut < 0 ? name : name.Substring(0, cut);
+            string rest = cut < 0 ? string.Empty : name.Substring(cut);
+
+            if (string.Equals(axis, "A", StringComparison.OrdinalIgnoreCase))
+                return "B" + rest;
+            if (string.Equals(axis, "R", StringComparison.OrdinalIgnoreCase))
+                return "C" + rest;
+            return name;
+        }
+
+        /// <summary>A CNC axis's servo id as it is called now ("CNC1_A" gives "CNC1_B"); any other servo name is unchanged.</summary>
+        public static string CurrentServoName(string servo)
+        {
+            int cut = servo == null ? -1 : servo.IndexOf('_');
+            if (cut < 0 || !servo.StartsWith("CNC", StringComparison.OrdinalIgnoreCase))
+                return servo;
+
+            return servo.Substring(0, cut + 1) + CurrentName(servo.Substring(cut + 1));
+        }
 
         // An axis's four columns, in the recipe table and in CncRecipe.csv. The position's is
         // the axis name itself.
@@ -77,7 +116,10 @@ namespace Nova.Abstractions.Data.Models
         public static string DecelerationColumn(string axis) => axis + "_Dec";
 
         /// <summary>Every value column: position, speed, acceleration, deceleration of each axis in <see cref="AxisNames"/> order.</summary>
-        public static IEnumerable<string> ValueColumns() => AxisNames.SelectMany(axis =>
+        public static IEnumerable<string> ValueColumns() => ValueColumns(AxisNames);
+
+        /// <summary>The same for the axes given.</summary>
+        public static IEnumerable<string> ValueColumns(IEnumerable<string> axes) => axes.SelectMany(axis =>
             new[] { axis, SpeedColumn(axis), AccelerationColumn(axis), DecelerationColumn(axis) });
 
         public string Name { get; set; } = string.Empty;
@@ -94,6 +136,13 @@ namespace Nova.Abstractions.Data.Models
         public List<CncPositionRecipe> Positions { get; set; } = new List<CncPositionRecipe>();
     }
 
+    /// <summary>The Setting page's CNC tabs that teach their own X2 / Z2 positions.</summary>
+    public enum CncInspectionStage
+    {
+        PreInspection = 0,
+        PostInspection = 1,
+    }
+
     public sealed class CncAxisRecipe
     {
         /// <summary>One of <see cref="CncChannelRecipe.AxisNames"/>.</summary>
@@ -108,7 +157,7 @@ namespace Nova.Abstractions.Data.Models
     {
         public string Name { get; set; } = string.Empty;
 
-        /// <summary>The taught position per axis name: mm, degrees for A and R. An axis left out is 0.</summary>
+        /// <summary>The taught position per axis name: mm, degrees for B and C. An axis left out is 0.</summary>
         public Dictionary<string, double> Values { get; set; } = new Dictionary<string, double>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The speed, acceleration and deceleration per axis name. An axis left out has all three 0 (not set).</summary>

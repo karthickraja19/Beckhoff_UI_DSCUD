@@ -35,5 +35,12 @@ namespace Nova.Abstractions.Services
         /// <summary>The CNC channels and their taught positions; empty when there is no CNC recipe.</summary>
         IReadOnlyList<CncChannelRecipe> LoadCncRecipe();
         RecipeSaveResult SaveCncRecipe(IReadOnlyList<CncChannelRecipe> channels);
+
+        /// <summary>
+        /// An inspection tab's X2 / Z2 positions, one table for both channels. Before the stage's
+        /// first Save it is the first channel's X2 / Z2 of the CNC recipe.
+        /// </summary>
+        IReadOnlyList<CncPositionRecipe> LoadCncInspectionRecipe(CncInspectionStage stage);
+        RecipeSaveResult SaveCncInspectionRecipe(CncInspectionStage stage, IReadOnlyList<CncPositionRecipe> positions);
     }
 }

@@ -16,12 +16,17 @@ namespace Nova.ViewModels.Pages.Recipe
     /// <summary>
     /// The Setting page's CNC tab, "Jog &amp; Teach" view (it was the Recipe page's CNC tab; hosted by
     /// <see cref="Nova.ViewModels.Pages.Audio.CncTabViewModel"/>). A CNC channel is selected (Data\CncRecipe.json), its
-    /// X1, Y1, Z1, X2, Z2 (linear) and A, R (rotational) axes jog while their buttons are
+    /// X1, Y1, Z1, X2, Z2 (linear) and B, C (rotational) axes jog while their buttons are
     /// held, their live positions are shown, and the channel's recipe - a table of the
     /// positions named in the file (Safe_Pos, Pos1), four columns per axis: position, speed,
     /// acceleration, deceleration - is typed, its positions also taught row by row from the
     /// live ones, and saved. Save also writes the channel's recipe into its CNC recipe in the
     /// PLC (IPlcRecipeService).
+    /// Every view jogs all seven axes. The Jog &amp; Teach table has X1, Y1, Z1, B and C; X2 and Z2
+    /// are on the Pre-Inspection and Post-Inspection tables (<see cref="CncPreInspectionViewModel"/>,
+    /// <see cref="CncPostInspectionViewModel"/>): each has one table of its own for both channels,
+    /// written to one PLC recipe table for that view, and shows both channels' live X2
+    /// and Z2. Jog and Teach there use the selected channel, which cannot be changed on them.
     /// </summary>
     public partial class CNCRecipeViewModel : ObservableObject, Nova.ViewModels.Common.IEditableTab, Nova.ViewModels.Common.IActivatableTab
     {
@@ -34,6 +39,9 @@ namespace Nova.ViewModels.Pages.Recipe
         private readonly IMachineOrchestrator _orchestrator;
         private readonly ICncHmiLauncher _cncHmi;
         private readonly Dictionary<string, IAxis> _axesById;
+
+        /// <summary>The inspection tab this is; null for Jog &amp; Teach.</summary>
+        private readonly CncInspectionStage? _stage;
 
         private List<CncChannelRecipe> _channels = new List<CncChannelRecipe>();
         private bool _isActive;
@@ -52,20 +60,40 @@ namespace Nova.ViewModels.Pages.Recipe
         public ObservableCollection<string> Channels { get; } = new ObservableCollection<string>();
 
         [ObservableProperty]
+        [NotifyPropertyChangedFor(nameof(RecipeName))]
         private string _selectedChannel;
+
+        /// <summary>Whose recipe the table is: the channel's, or the inspection view's one table for both.</summary>
+        public string RecipeName => _stage == null ? SelectedChannel
+            : _stage == CncInspectionStage.PreInspection ? "Pre-Inspection" : "Post-Inspection";
+
+        /// <summary>X2 and Z2 of every channel, the live tiles of an inspection view; replaced whole on reload.</summary>
+        private CncAxisItem[] _bothChannels = new CncAxisItem[0];
+
+        /// <summary>The live position tiles under their headings; replaced whole on reload.</summary>
+        private CncLiveGroup[] _liveGroups;
 
         /// <summary>The channel's axes in <see cref="CncChannelRecipe.AxisNames"/> order. Fixed: only their values change.</summary>
         public IReadOnlyList<CncAxisItem> Axes { get; }
 
+        /// <summary>The axes of this view's recipe table: what it shows there, teaches and saves.</summary>
+        public IReadOnlyList<CncAxisItem> ShownAxes { get; }
+
+        /// <summary>
+        /// The live position tiles: the channel's seven axes on Jog &amp; Teach, without a
+        /// heading; X2 and Z2 of both channels on an inspection view, under each channel's name.
+        /// </summary>
+        public IReadOnlyList<CncLiveGroup> LiveGroups => _liveGroups;
+
         public CncAxisItem X1 => Axes[0];
         public CncAxisItem Y1 => Axes[1];
         public CncAxisItem Z1 => Axes[2];
-        public CncAxisItem A => Axes[3];
-        public CncAxisItem R => Axes[4];
+        public CncAxisItem B => Axes[3];
+        public CncAxisItem C => Axes[4];
         public CncAxisItem X2 => Axes[5];
         public CncAxisItem Z2 => Axes[6];
 
-        /// <summary>Jog speed, mm/s for the linear axes and deg/s for A, R; refused above the axis parameter speed.</summary>
+        /// <summary>Jog speed, mm/s for the linear axes and deg/s for B, C; refused above the axis parameter speed.</summary>
         [ObservableProperty]
         private string _jogSpeed = "10";
 
@@ -107,7 +135,22 @@ namespace Nova.ViewModels.Pages.Recipe
             ICncAxisProvider cncAxes = null,
             // Beckhoff's CNC HMI, started from the button on this tab; without it the button is disabled.
             ICncHmiLauncher cncHmi = null)
+            : this(null, recipeService, dialogService, axisService, axisMonitor, plcRecipeService, orchestrator, cncAxes, cncHmi)
         {
+        }
+
+        protected CNCRecipeViewModel(
+            CncInspectionStage? stage,
+            IRecipeService recipeService,
+            IDialogService dialogService,
+            IAxisService axisService,
+            IAxisMonitorService axisMonitor,
+            IPlcRecipeService plcRecipeService,
+            IMachineOrchestrator orchestrator,
+            ICncAxisProvider cncAxes,
+            ICncHmiLauncher cncHmi)
+        {
+            _stage = stage;
             _cncHmi = cncHmi;
             _recipeService = recipeService ?? throw new ArgumentNullException(nameof(recipeService));
             _dialogService = dialogService ?? throw new ArgumentNullException(nameof(dialogService));
@@ -128,13 +171,17 @@ namespace Nova.ViewModels.Pages.Recipe
 
             Axes = CncChannelRecipe.AxisNames.Select(name => new CncAxisItem(name)).ToList();
 
+            IReadOnlyList<string> shown = stage == null ? CncChannelRecipe.TeachAxisNames : CncChannelRecipe.InspectionAxisNames;
+            ShownAxes = Axes.Where(item => shown.Contains(item.Name)).ToList();
+            _liveGroups = new[] { new CncLiveGroup(null, Axes) };
+
             // The axes of the live position tiles, each with its four values. The axis name is
             // not in the column titles: the view shows it once, over the axis's four columns.
             Columns = new ObservableCollection<DynamicColumnSchema>
             {
                 new DynamicColumnSchema { Key = PositionColumn, Title = "Position", IsReadOnly = true, IsIdentifier = true, DataType = ColumnDataType.Text, Width = PositionColumnWidth },
             };
-            foreach (CncAxisItem axis in Axes)
+            foreach (CncAxisItem axis in ShownAxes)
             {
                 Columns.Add(ValueColumn(axis.Name, "Pos", ColumnDataType.Numeric));
                 Columns.Add(ValueColumn(CncChannelRecipe.SpeedColumn(axis.Name), "Speed", ColumnDataType.NonNegative));
@@ -240,6 +287,13 @@ namespace Nova.ViewModels.Pages.Recipe
             try
             {
                 _channels = _recipeService.LoadCncRecipe().ToList();
+
+                // An inspection view has one table for both channels in place of each one's own.
+                if (_stage != null)
+                {
+                    List<CncPositionRecipe> table = _recipeService.LoadCncInspectionRecipe(_stage.Value).ToList();
+                    _channels = _channels.Select(c => WithPositions(c, table)).ToList();
+                }
             }
             catch (Exception ex)
             {
@@ -250,6 +304,21 @@ namespace Nova.ViewModels.Pages.Recipe
             Channels.Clear();
             foreach (CncChannelRecipe channel in _channels)
                 Channels.Add(channel.Name);
+
+            if (_stage != null)
+            {
+                _liveGroups = _channels
+                    .OrderBy(channel => channel.PlcChannel)
+                    .Select(channel => new CncLiveGroup(channel.Name, CncChannelRecipe.InspectionAxisNames.Select(name =>
+                    {
+                        var item = new CncAxisItem(name);
+                        MapAxis(item, channel);
+                        return item;
+                    }).ToArray()))
+                    .ToArray();
+                _bothChannels = _liveGroups.SelectMany(group => group.Axes).ToArray();
+                OnPropertyChanged(nameof(LiveGroups));
+            }
 
             // Driven by the CNC tab: its channel, or none; otherwise the one shown before, or the first.
             string next = _plcChannel >= 1
@@ -273,7 +342,7 @@ namespace Nova.ViewModels.Pages.Recipe
             foreach (CncPositionRecipe position in channel?.Positions ?? new List<CncPositionRecipe>())
             {
                 var cells = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase) { [PositionColumn] = position.Name ?? string.Empty };
-                foreach (string axis in CncChannelRecipe.AxisNames)
+                foreach (string axis in ShownAxes.Select(item => item.Name))
                 {
                     double value = 0d;
                     position.Values?.TryGetValue(axis, out value);
@@ -293,17 +362,21 @@ namespace Nova.ViewModels.Pages.Recipe
             SelectedRow = Rows.Count == 0 ? null : Rows[Math.Max(0, Math.Min(selectedIndex, Rows.Count - 1))];
 
             foreach (CncAxisItem item in Axes)
-            {
-                CncAxisRecipe saved = FindAxis(channel, item.Name);
-                item.Servo = (saved?.Servo ?? string.Empty).Trim();
-                item.IsMapped = GetAxis(item.Servo) != null;
-
-                // The monitor reports an axis when its status changes, which for one standing
-                // still may be never, so start from what it has now.
-                item.LivePosition = item.IsMapped ? GetAxis(item.Servo).ReadStatus()?.ActualPosition ?? 0d : 0d;
-            }
+                MapAxis(item, channel);
 
             FollowAxes();
+        }
+
+        /// <summary>Gives the item the channel's servo for its axis, and where that stands now.</summary>
+        private void MapAxis(CncAxisItem item, CncChannelRecipe channel)
+        {
+            CncAxisRecipe saved = FindAxis(channel, item.Name);
+            item.Servo = (saved?.Servo ?? string.Empty).Trim();
+            item.IsMapped = GetAxis(item.Servo) != null;
+
+            // The monitor reports an axis when its status changes, which for one standing
+            // still may be never, so start from what it has now.
+            item.LivePosition = item.IsMapped ? GetAxis(item.Servo).ReadStatus()?.ActualPosition ?? 0d : 0d;
         }
 
         /// <summary>
@@ -317,6 +390,7 @@ namespace Nova.ViewModels.Pages.Recipe
 
             List<IDisposable> previous = _following;
             _following = Axes
+                .Concat(_bothChannels)
                 .Where(item => item.IsMapped)
                 .Select(item => item.Servo)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
@@ -334,7 +408,7 @@ namespace Nova.ViewModels.Pages.Recipe
             if (snapshot == null || string.IsNullOrWhiteSpace(snapshot.ComponentId))
                 return;
 
-            foreach (CncAxisItem item in Axes)
+            foreach (CncAxisItem item in Axes.Concat(_bothChannels))
             {
                 if (item.IsMapped && string.Equals(item.Servo, snapshot.ComponentId, StringComparison.OrdinalIgnoreCase))
                     item.LivePosition = snapshot.ActualPosition;
@@ -378,7 +452,7 @@ namespace Nova.ViewModels.Pages.Recipe
                 return;
             }
 
-            List<CncAxisItem> mapped = Axes.Where(item => item.IsMapped).ToList();
+            List<CncAxisItem> mapped = ShownAxes.Where(item => item.IsMapped).ToList();
             if (mapped.Count == 0)
             {
                 _dialogService.ShowInfo("No axis of " + SelectedChannel + " is mapped to a servo in Data\\CncRecipe.json.", "CNC");
@@ -403,12 +477,20 @@ namespace Nova.ViewModels.Pages.Recipe
                 return;
             }
 
-            // The rows as saved positions; a blank cell is 0.
+            // The rows as saved positions; a blank cell is 0. Only this view's axes come from
+            // the table: the others keep what was saved, as the table has no cells for them.
             var positions = new List<CncPositionRecipe>(Rows.Count);
-            foreach (DynamicGridRow row in Rows)
+            for (int index = 0; index < Rows.Count; index++)
             {
-                var position = new CncPositionRecipe { Name = row[PositionColumn] };
-                foreach (string axis in CncChannelRecipe.AxisNames)
+                DynamicGridRow row = Rows[index];
+                CncPositionRecipe saved = channel.Positions[index];
+                var position = new CncPositionRecipe
+                {
+                    Name = row[PositionColumn],
+                    Values = new Dictionary<string, double>(saved.Values, StringComparer.OrdinalIgnoreCase),
+                    Motion = new Dictionary<string, CncAxisMotion>(saved.Motion, StringComparer.OrdinalIgnoreCase),
+                };
+                foreach (string axis in ShownAxes.Select(item => item.Name))
                 {
                     if (!TryReadCell(row, axis, out double value)
                         || !TryReadCell(row, CncChannelRecipe.SpeedColumn(axis), out double speed)
@@ -428,16 +510,19 @@ namespace Nova.ViewModels.Pages.Recipe
             if (!_dialogService.Confirm("Do you want to save the data?", "Confirmation"))
                 return;
 
-            // The saved channels with this one's positions replaced; the in-memory list is
-            // only taken over once the file is written.
+            // The saved channels with this one's positions replaced - every channel's on an
+            // inspection view, which has one table for both; the in-memory list is only taken
+            // over once the file is written.
             List<CncChannelRecipe> updated = _channels
-                .Select(c => ReferenceEquals(c, channel) ? WithPositions(c, positions) : c)
+                .Select(c => _stage != null || ReferenceEquals(c, channel) ? WithPositions(c, positions) : c)
                 .ToList();
 
             RecipeSaveResult result;
             try
             {
-                result = _recipeService.SaveCncRecipe(updated);
+                result = _stage == null
+                    ? _recipeService.SaveCncRecipe(updated)
+                    : _recipeService.SaveCncInspectionRecipe(_stage.Value, positions);
             }
             catch (Exception ex)
             {
@@ -459,7 +544,11 @@ namespace Nova.ViewModels.Pages.Recipe
             string channelName = channel.Name;
             try
             {
-                await _plcRecipeService.WriteCncRecipeAsync(channelName);
+                if (_stage == null)
+                    await _plcRecipeService.WriteCncRecipeAsync(channelName);
+                else
+                    await _plcRecipeService.WriteCncInspectionRecipeAsync(_stage.Value);
+
                 _dialogService.ShowInfo(result.Message + "\nWritten to the PLC.", "CNC");
             }
             catch (Exception ex)

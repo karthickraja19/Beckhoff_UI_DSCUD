@@ -6,7 +6,7 @@ using Nova.ViewModels.Pages.Recipe;
 namespace Nova.Wpf.App.Views.Pages.Recipe
 {
     /// <summary>
-    /// The CNC positions (Setting &gt; CNC &gt; Jog &amp; Teach). A jog key jogs while it is held:
+    /// The CNC positions (Setting &gt; CNC &gt; Jog &amp; Teach, Pre-Inspection, Post-Inspection). A jog key jogs while it is held:
     /// pressed starts the jog of the axis in its Tag, released, left or the pointer lost stops it.
     /// </summary>
     public partial class CNCRecipeView : UserControl

@@ -179,6 +179,7 @@ namespace Nova.Wpf.App
                 _serviceProvider.GetRequiredService<IHomingService>().Start();
                 _serviceProvider.GetRequiredService<TwincatMachineOrchestrator>().Start();
                 _serviceProvider.GetRequiredService<TwincatMachineModeLink>().Start();
+                _serviceProvider.GetRequiredService<TwincatHmiHeartbeat>().Start();
 
                 // HIVE reporting and the alarm pop-up. HIVE Control first: it applies the
                 // HIVE Control tab's saved on/off choice before anything can be sent.
@@ -880,6 +881,9 @@ namespace Nova.Wpf.App
                 plcMap.Commands));
             services.AddSingleton<IMachineOrchestrator>(sp => sp.GetRequiredService<TwincatMachineOrchestrator>());
 
+            // Tells the PLC the HMI is running.
+            services.AddSingleton(sp => new TwincatHmiHeartbeat(plc, subscriptions, plcMap.Commands.Heartbeat));
+
             // Config > Device Settings: the PLC's run mode, bypass selections and maintenance
             // stations. Saved to the PLC and read back; the tab shows what the PLC reports.
             var machineModeLink = new TwincatMachineModeLink(plc, subscriptions, plcMap.RunMode, plcMap.Bypass, _startupWarnings);
@@ -1268,6 +1272,8 @@ namespace Nova.Wpf.App
             //    Its CNC tab, beside Manual: the PLC's CNC channel interface and the
             //    channels' taught positions (formerly the Recipe page's CNC tab).
             services.AddSingleton<Nova.ViewModels.Pages.Recipe.CNCRecipeViewModel>();
+            services.AddSingleton<Nova.ViewModels.Pages.Recipe.CncPreInspectionViewModel>();
+            services.AddSingleton<Nova.ViewModels.Pages.Recipe.CncPostInspectionViewModel>();
             services.AddSingleton<Nova.ViewModels.Pages.Audio.CncTabViewModel>();
             services.AddSingleton<AudioSettingsViewModel>();
 
@@ -1586,6 +1592,7 @@ namespace Nova.Wpf.App
             if (_serviceProvider == null)
                 return;
 
+            _serviceProvider.GetService<TwincatHmiHeartbeat>()?.Stop();
             _serviceProvider.GetService<IAxisMonitorService>()?.Stop();
             _serviceProvider.GetService<ILoadCellMonitorService>()?.Stop();
             _serviceProvider.GetService<IDigitalIOService>()?.Stop();

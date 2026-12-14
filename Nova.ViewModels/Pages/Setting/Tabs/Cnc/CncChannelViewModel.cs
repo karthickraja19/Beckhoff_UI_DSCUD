@@ -405,11 +405,11 @@ namespace Nova.ViewModels.Pages.Audio
         // Move (Auto mode), Stop, Clear Error
         // ==================================================================
 
-        /// <summary>Target of the selected axis, mm (deg for A and R), program coordinates.</summary>
+        /// <summary>Target of the selected axis, mm (deg for B and C), program coordinates.</summary>
         [ObservableProperty]
         private string _movePosition = string.Empty;
 
-        /// <summary>mm/min (deg/min for A and R).</summary>
+        /// <summary>mm/min (deg/min for B and C).</summary>
         [ObservableProperty]
         private string _moveFeed = "1000";
 
@@ -628,7 +628,7 @@ namespace Nova.ViewModels.Pages.Audio
         [ObservableProperty]
         private CncAxisRow _selectedAxis;
 
-        /// <summary>mm/min (deg/min for A and R).</summary>
+        /// <summary>mm/min (deg/min for B and C).</summary>
         [ObservableProperty]
         private string _jogSpeed = "600";
 
@@ -637,45 +637,25 @@ namespace Nova.ViewModels.Pages.Audio
         [ObservableProperty]
         private CncOption<uint> _selectedInchingStep;
 
-        /// <summary>A jog key was pressed: jog mode, the settings, then the key (held until released).</summary>
+        /// <summary>A jog key was pressed: the key is TRUE until released. The PLC decides what it moves.</summary>
         public async Task JogPressAsync(bool forward)
         {
             if (Channel < 1 || _jogging || IsMoving)
                 return;
 
-            if (SelectedAxis == null)
-            {
-                _dialog?.ShowInfo("Select the axis to jog.", "CNC");
-                return;
-            }
-
-            double speed = 0d;
-            if (UsesSpeed && (!double.TryParse(JogSpeed, NumberStyles.Float, CultureInfo.InvariantCulture, out speed) || speed <= 0d || speed > ushort.MaxValue))
-            {
-                _dialog?.ShowError("Please enter a jog speed in mm/min, 1 to " + ushort.MaxValue + ".", "CNC");
-                return;
-            }
-
             _jogging = true;
             try
             {
-                await _service.JogStartAsync(Channel, new CncJogRequest
-                {
-                    AxisIndex = SelectedAxis.Index,
-                    Forward = forward,
-                    Type = SelectedJogType != null ? SelectedJogType.Value : CncJogType.UserSpeed,
-                    SpeedMmPerMin = speed,
-                    InchingValue = SelectedInchingStep != null ? SelectedInchingStep.Value : 10u,
-                });
+                await _service.JogStartAsync(Channel, new CncJogRequest { Forward = forward, KeyOnly = true });
             }
             catch (Exception ex)
             {
                 await ReleaseJogAsync();
-                _dialog?.ShowError("Axis " + SelectedAxis.Name + " could not be jogged: " + ex.Message, "CNC");
+                _dialog?.ShowError("The jog key could not be written: " + ex.Message, "CNC");
             }
         }
 
-        /// <summary>The jog key was let go (or the pointer left it): keys off, Cycle Stop, Reset.</summary>
+        /// <summary>The jog key was let go (or the pointer left it): keys off.</summary>
         public Task JogReleaseAsync() => ReleaseJogAsync();
 
         private async Task ReleaseJogAsync()

@@ -24,9 +24,10 @@ namespace Nova.Wpf.App.Services.Twincat
     /// <remarks>
     /// The PLC takes the mode requests, reset, cycle start / stop, the M-code acknowledges and the
     /// reference commands on a rising edge (FB_WriteCNCData's R_TRIGs), so each is held TRUE for
-    /// 200 ms. The jog keys are latched by the PLC on their rising edge and cleared only by a reset
-    /// (or leaving jog mode), so <see cref="JogStopAsync"/> releases the keys and then pulses Cycle
-    /// Stop and Reset.
+    /// 200 ms. The one exception is bAutoMode: it stays TRUE until the PLC reports Auto, and the
+    /// HMI writes it FALSE whenever both are TRUE, whoever set it (by decision, 2026-12-13). The jog keys
+    /// are TRUE while held and FALSE when let go, and FB_WriteCNCData acts on both edges; the
+    /// channel must already be in jog mode and Ready.
     /// </remarks>
     public sealed class TwincatCncChannelService : ICncChannelService
     {
@@ -38,6 +39,10 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly Dictionary<int, int> _plcChannels = new Dictionary<int, int>();
         private readonly ConcurrentDictionary<string, int> _channelOfStatus =
             new ConcurrentDictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+        // Each channel's (bAutoMode, bAutoModeEnabled), found by either symbol. Filled in the constructor only.
+        private readonly Dictionary<string, KeyValuePair<string, string>> _autoRequests =
+            new Dictionary<string, KeyValuePair<string, string>>(StringComparer.OrdinalIgnoreCase);
 
         public TwincatCncChannelService(TwincatPlcConnection plc, PlcSubscriptions subscriptions, CncSymbols cnc)
         {
@@ -56,6 +61,16 @@ namespace Nova.Wpf.App.Services.Twincat
                     string status = _cnc.PathOf(channel.Value.PlcChannel, _cnc.Members.Status);
                     if (status.Length > 0)
                         _channelOfStatus[status] = number;
+
+                    // Watched for the life of the HMI: the Auto request is cleared whoever set it.
+                    string request = _cnc.PathOf(channel.Value.PlcChannel, _cnc.Members.AutoModeRequest);
+                    string active = _cnc.PathOf(channel.Value.PlcChannel, _cnc.Members.AutoModeActive);
+                    if (request.Length > 0 && active.Length > 0)
+                    {
+                        _autoRequests[request] = _autoRequests[active] = new KeyValuePair<string, string>(request, active);
+                        _subscriptions.Watch(request, typeof(bool));
+                        _subscriptions.Watch(active, typeof(bool));
+                    }
                 }
             }
 
@@ -127,6 +142,15 @@ namespace Nova.Wpf.App.Services.Twincat
             int channel;
             if (symbol != null && _channelOfStatus.TryGetValue(symbol, out channel))
                 StatusChanged?.Invoke(this, channel);
+
+            // Request TRUE and Auto reported: the request has been taken, so it goes FALSE again.
+            // This is the ADS thread; Write does the PLC call on a worker thread.
+            KeyValuePair<string, string> auto;
+            if (symbol != null && _autoRequests.TryGetValue(symbol, out auto)
+                && _subscriptions.Get<bool>(auto.Key) && _subscriptions.Get<bool>(auto.Value))
+            {
+                _ = Write("Auto mode request", () => _plc.WriteSymbol(auto.Key, false));
+            }
         }
 
         private CncChannelStatus Convert(int channel, ST_PLC_To_UI raw)
@@ -293,22 +317,36 @@ namespace Nova.Wpf.App.Services.Twincat
             }
 
             string request = Path(channel, member, "Cnc.Members." + mode + "ModeRequest");
+            // Auto is held TRUE until the PLC reports it (PlcToUi.bAutoModeEnabled); the other modes are pulsed.
+            bool hold = mode == CncMode.Auto;
             _plc.WriteSymbol(request, false);
-            Pulse(request);
-
-            DateTime deadline = DateTime.UtcNow + timeout;
-            while (true)
+            try
             {
-                token.ThrowIfCancellationRequested();
-                status = ReadStatus(channel);
-                if (status != null && IsActive(status, mode))
-                    return;
-                if (status != null && status.ErrorState)
-                    throw new InvalidOperationException("CNC channel " + channel + " is in error: reset it before changing the mode");
-                if (DateTime.UtcNow > deadline)
-                    throw new TimeoutException("CNC channel " + channel + " did not go to " + ModeText(mode) + " mode"
-                        + (status != null && status.CycleRunning ? " (a program is running)" : string.Empty));
-                Thread.Sleep(20);
+                if (hold)
+                    _plc.WriteSymbol(request, true);
+                else
+                    Pulse(request);
+
+                DateTime deadline = DateTime.UtcNow + timeout;
+                while (true)
+                {
+                    token.ThrowIfCancellationRequested();
+                    status = ReadStatus(channel);
+                    if (status != null && IsActive(status, mode))
+                        return;
+                    if (status != null && status.ErrorState)
+                        throw new InvalidOperationException("CNC channel " + channel + " is in error: reset it before changing the mode");
+                    if (DateTime.UtcNow > deadline)
+                        throw new TimeoutException("CNC channel " + channel + " did not go to " + ModeText(mode) + " mode"
+                            + (status != null && status.CycleRunning ? " (a program is running)" : string.Empty));
+                    Thread.Sleep(20);
+                }
+            }
+            finally
+            {
+                // Confirmed or given up: FALSE again, so the next request is a new rising edge.
+                if (hold)
+                    _plc.WriteSymbol(request, false);
             }
         }
 
@@ -384,10 +422,9 @@ namespace Nova.Wpf.App.Services.Twincat
         // ==================================================================
 
         /// <summary>
-        /// Per channel: a lock taken by the last step of a jog start (writing the key) and by the
-        /// whole of a jog stop, and a count every stop raises. A start that began before a stop
-        /// (a press let go while jog mode was still being selected) sees the count changed and
-        /// does not write its key, so a quick tap can never leave the axis jogging.
+        /// Per channel: a lock taken by the whole of a jog start and of a jog stop, and a count
+        /// every stop raises. A start that had not run yet when the key was let go sees the count
+        /// changed and does not write its key, so a quick tap can never leave the key TRUE.
         /// </summary>
         private readonly Dictionary<int, object> _jogLocks = new Dictionary<int, object>();
         private readonly Dictionary<int, int> _jogStops = new Dictionary<int, int>();
@@ -435,41 +472,26 @@ namespace Nova.Wpf.App.Services.Twincat
                 string speed = Path(channel, m.JogSpeed, "Cnc.Members.JogSpeed");
                 string inching = Path(channel, m.JogInchingValue, "Cnc.Members.JogInchingValue");
 
-                if (request.AxisIndex < 1 || request.AxisIndex > ST_PLC_To_UI.AxisCount)
+                if (!request.KeyOnly && (request.AxisIndex < 1 || request.AxisIndex > ST_PLC_To_UI.AxisCount))
                     throw new ArgumentOutOfRangeException(nameof(request), "Axis number " + request.AxisIndex + " is not 1 to " + ST_PLC_To_UI.AxisCount + ".");
 
                 try
                 {
-                    // The whole start under the channel's jog lock: a stop (Cycle Stop + Reset) never
-                    // lands between the mode, the settings and the key. A stop asked for meanwhile
-                    // waits, and the key is not set (the count has moved), so the wait is harmless.
-                    using (FollowStatus(channel))
                     lock (JogLock(channel))
                     {
                         if (Released(channel, stopsAtStart))
                             return;
 
-                        CncChannelStatus status = WaitForStatus(channel, TimeSpan.FromSeconds(3), CancellationToken.None);
-                        if (status.CycleRunning && !status.JogModeActive)
-                            throw new InvalidOperationException("a CNC program is running in channel " + channel);
-                        if (status.ErrorState)
-                            throw new InvalidOperationException("CNC channel " + channel + " is in error: reset it first");
+                        // A key that stands for one axis (Jog & Teach) also says which and how to move it.
+                        if (!request.KeyOnly)
+                        {
+                            _plc.WriteSymbol(axis, (ushort)request.AxisIndex);
+                            _plc.WriteSymbol(type, (ushort)request.Type);
+                            _plc.WriteSymbol(speed, (ushort)Math.Max(0, Math.Min(ushort.MaxValue, Math.Round(request.SpeedMmPerMin))));
+                            _plc.WriteSymbol(inching, request.InchingValue);
+                        }
 
-                        // Jog mode first: the PLC takes the keys only in jog mode and Ready.
-                        SelectMode(channel, CncMode.Jog, TimeSpan.FromSeconds(3), CancellationToken.None);
-
-                        _plc.WriteSymbol(plus, false);
-                        _plc.WriteSymbol(minus, false);
-                        _plc.WriteSymbol(axis, (ushort)request.AxisIndex);
-                        _plc.WriteSymbol(type, (ushort)request.Type);
-                        _plc.WriteSymbol(speed, (ushort)Math.Max(0, Math.Min(ushort.MaxValue, Math.Round(request.SpeedMmPerMin))));
-                        _plc.WriteSymbol(inching, request.InchingValue);
-
-                        // FB_WriteCNCData acts on the key's rising edge in a scan where the channel is in jog mode and Ready.
-                        WaitReady(channel, CncMode.Jog, TimeSpan.FromSeconds(2), CancellationToken.None);
-                        if (Released(channel, stopsAtStart))
-                            return;
-
+                        // TRUE while held. The PLC takes its rising edge only in jog mode and Ready.
                         _plc.WriteSymbol(request.Forward ? plus : minus, true);
                     }
                 }
@@ -526,21 +548,16 @@ namespace Nova.Wpf.App.Services.Twincat
             });
         }
 
-        /// <summary>Keys off, then Cycle Stop and Reset pulsed: the PLC clears its latched jog key only on a reset.</summary>
+        /// <summary>Both keys FALSE: the PLC releases the jog on their falling edge.</summary>
         private void StopJog(int channel)
         {
             RequireLive();
             CncMemberSymbols m = _cnc.Members;
             var errors = new List<string>();
 
-            // Each step on its own: a failed key write must not skip the stop.
-            Try(errors, () =>
-            {
-                _plc.WriteSymbol(Path(channel, m.JogPlus, "Cnc.Members.JogPlus"), false);
-                _plc.WriteSymbol(Path(channel, m.JogMinus, "Cnc.Members.JogMinus"), false);
-            });
-            Try(errors, () => Pulse(Path(channel, m.CycleStop, "Cnc.Members.CycleStop")));
-            Try(errors, () => Pulse(Path(channel, m.Reset, "Cnc.Members.Reset")));
+            // Each key on its own: a failed write must not skip the other.
+            Try(errors, () => _plc.WriteSymbol(Path(channel, m.JogPlus, "Cnc.Members.JogPlus"), false));
+            Try(errors, () => _plc.WriteSymbol(Path(channel, m.JogMinus, "Cnc.Members.JogMinus"), false));
 
             if (errors.Count > 0)
             {

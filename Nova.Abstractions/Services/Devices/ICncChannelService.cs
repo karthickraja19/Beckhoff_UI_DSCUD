@@ -34,6 +34,9 @@ namespace Nova.Abstractions.Services
 
         public bool Forward { get; set; }
 
+        /// <summary>Only the plus / minus key is written: the PLC decides the axis, jog type and speed.</summary>
+        public bool KeyOnly { get; set; }
+
         public CncJogType Type { get; set; } = CncJogType.UserSpeed;
 
         /// <summary>mm/min (deg/min for a rotary axis); used by <see cref="CncJogType.UserSpeed"/> and <see cref="CncJogType.Inching"/>.</summary>
@@ -219,13 +222,10 @@ namespace Nova.Abstractions.Services
 
         Task WriteMdiProgramAsync(int channel, string block);
 
-        /// <summary>Jog mode is selected if needed, the jog settings written and the key set.</summary>
+        /// <summary>The axis and jog settings are written and the key set TRUE. The channel must already be in jog mode.</summary>
         Task JogStartAsync(int channel, CncJogRequest request);
 
-        /// <summary>
-        /// Releases the jog keys, then pulses Cycle Stop and Reset: the PLC latches its jog key on
-        /// the rising edge and clears it only on a reset, so letting go alone would not stop the axis.
-        /// </summary>
+        /// <summary>Both jog keys FALSE; the PLC releases the jog on their falling edge.</summary>
         Task JogStopAsync(int channel);
 
         /// <summary>Pulses the M-code's acknowledge.</summary>

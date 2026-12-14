@@ -401,8 +401,6 @@ namespace Nova.ViewModels.Pages.Audio
                 Manual.OnShown();
             else if (IsCncTab)
                 Cnc.OnShown();
-            else if (IsLogTab)
-                Log.OnShown();
         }
 
         /// <summary>Leaving the page abandons an open Hardware Setting dialog.</summary>
@@ -493,16 +491,10 @@ namespace Nova.ViewModels.Pages.Audio
             return "The " + title + " screen cannot be opened while the auto sequence is running. Stop the machine first.";
         }
 
-        /// <summary>The Manual, CNC and Log tabs hold the machine in manual mode while they are on screen.</summary>
+        /// <summary>The Manual and CNC tabs hold the machine in manual mode while they are on screen.</summary>
         private bool HoldsManual(string title)
         {
-            return IsManualOrLog(title) || (title != null && Cnc != null && title == Cnc.Title);
-        }
-
-        /// <summary>The two tabs a homing can be watched from: its button is on Log.</summary>
-        private bool IsManualOrLog(string title)
-        {
-            return title != null && ((Manual != null && title == Manual.Title) || (Log != null && title == Log.Title));
+            return title != null && ((Manual != null && title == Manual.Title) || (Cnc != null && title == Cnc.Title));
         }
 
         /// <summary>The auto sequence started while a tab holding manual mode was open: leave it, which releases manual mode.</summary>
@@ -518,9 +510,10 @@ namespace Nova.ViewModels.Pages.Audio
             if (_revertingTab)
                 return;
 
-            // FAM 2 Bug_Id_004: leaving the Manual or Log tab releases manual mode, which stops
-            // a homing in progress. Stay until the homing ends; moving between the two is fine.
-            if (IsManualOrLog(oldValue) && !IsManualOrLog(newValue) && IsHomingInProgress)
+            // FAM 2 Bug_Id_004: leaving the Manual or CNC tab releases manual mode, which stops
+            // a homing in progress, and entering one changes the PLC's mode under it. Stay until
+            // the homing ends; the other tabs, Log included, are free.
+            if (oldValue != null && (HoldsManual(oldValue) || HoldsManual(newValue)) && IsHomingInProgress)
             {
                 _revertingTab = true;
                 try
@@ -682,7 +675,7 @@ namespace Nova.ViewModels.Pages.Audio
             IMesClient mes = null,
             IPdataMappingService pdata = null,
             // The Manual and Log tabs: the manual-operation GUI and its running log, the
-            // Homing button, and the machine's manual mode while either tab is on screen.
+            // Homing button, and the machine's manual mode while the Manual tab is on screen.
             ManualViewModel manual = null,
             IHomingService homing = null,
             IMachineOrchestrator orchestrator = null,
@@ -706,7 +699,7 @@ namespace Nova.ViewModels.Pages.Audio
             _orchestrator = orchestrator;
 
             Manual = new ManualTabViewModel(manual, homing, orchestrator, dialog, session, accessLog);
-            Log = new LogTabViewModel(manual != null ? manual.Log : null, orchestrator);
+            Log = new LogTabViewModel(manual != null ? manual.Log : null);
             Cnc = cnc;
             AccessControl = new AccessControlTabViewModel(accessAdmin, access, files, dialog, session, accessLog);
             ValveModel = new ValveModelTabViewModel(consumables, dialog, session, accessLog);
@@ -927,7 +920,6 @@ namespace Nova.ViewModels.Pages.Audio
             if (disposing)
             {
                 Manual.Dispose();
-                Log.OnHidden();
                 Maintenance.Dispose();
             }
 

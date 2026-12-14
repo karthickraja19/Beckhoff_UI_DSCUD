@@ -180,8 +180,9 @@
                               ItemsSource="{Binding ChannelOptions}"
                               SelectedItem="{Binding SelectedChannel, Mode=TwoWay}"
                               DisplayMemberPath="Name"
-                              IsEnabled="{Binding Positions.CanEdit, FallbackValue=True}"
-                              ToolTip="Locked while the channel's positions are being edited (Save or leave the tab first)."
+                              IsEnabled="{Binding CanChangeChannel}"
+                              ToolTip="Locked on Pre- and Post-Inspection (one table for both channels), and while positions are being edited (Save or leave the tab first)."
+                              ToolTipService.ShowOnDisabled="True"
                               AutomationProperties.Name="CNC channel"/>
                 </StackPanel>
 
@@ -666,5 +667,13 @@
             <ContentControl Content="{Binding Positions}" Focusable="False"
                             Visibility="{Binding HasPositions, Converter={StaticResource BoolToVisibility}}"/>
         </Grid>
+
+        <!-- ============================================================== -->
+        <!-- PRE- / POST-INSPECTION: X2 / Z2 positions of their own          -->
+        <!-- ============================================================== -->
+        <ContentControl Grid.Row="1" Content="{Binding PreInspection}" Focusable="False"
+                        Visibility="{Binding IsPreInspectionView, Converter={StaticResource BoolToVisibility}}"/>
+        <ContentControl Grid.Row="1" Content="{Binding PostInspection}" Focusable="False"
+                        Visibility="{Binding IsPostInspectionView, Converter={StaticResource BoolToVisibility}}"/>
     </Grid>
 </UserControl>

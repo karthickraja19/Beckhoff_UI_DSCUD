@@ -1,4 +1,5 @@
 using System.Threading.Tasks;
+using Nova.Abstractions.Data.Models;
 
 namespace Nova.Abstractions.Services
 {
@@ -37,5 +38,12 @@ namespace Nova.Abstractions.Services
         /// configured, the channel has no PlcChannel, or the PLC cannot be written.
         /// </summary>
         Task WriteCncRecipeAsync(string channelName);
+
+        /// <summary>
+        /// Writes an inspection view's saved X2 / Z2 positions into its recipe table in the PLC.
+        /// The task faults, with the reason as its message, when the PLC has no table for them,
+        /// the positions do not fit, or the PLC cannot be written.
+        /// </summary>
+        Task WriteCncInspectionRecipeAsync(CncInspectionStage stage);
     }
 }

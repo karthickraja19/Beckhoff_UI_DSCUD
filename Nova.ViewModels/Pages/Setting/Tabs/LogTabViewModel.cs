@@ -1,5 +1,3 @@
-using Nova.Abstractions.Machine.Interfaces;
-
 namespace Nova.ViewModels.Pages.Audio
 {
     /// <summary>
@@ -7,41 +5,19 @@ namespace Nova.ViewModels.Pages.Audio
     /// log and the alarms standing now. The buttons' commands are the Manual tab's.
     /// </summary>
     /// <remarks>
-    /// The machine is in manual mode while this tab is on screen, as on the Manual tab:
-    /// homing is started from here, and letting go of manual mode would stop it.
+    /// Unlike the Manual and CNC tabs it does not put the machine into manual mode: opening
+    /// it changes nothing on the machine or on the indicator bar.
     /// </remarks>
     public class LogTabViewModel : SettingsTabBase
     {
-        private readonly IMachineOrchestrator _orchestrator;
-        private bool _isShown;
-
         public override string Title => "Log";
 
         /// <summary>What the tab shows. Null on a build with no manual screens.</summary>
         public LogContentViewModel Content { get; }
 
-        public LogTabViewModel(LogContentViewModel content = null, IMachineOrchestrator orchestrator = null)
+        public LogTabViewModel(LogContentViewModel content = null)
         {
             Content = content;
-            _orchestrator = orchestrator;
-        }
-
-        public override void OnShown()
-        {
-            if (_isShown)
-                return;
-
-            _isShown = true;
-            _orchestrator?.SetManualMode(true);
-        }
-
-        public override void OnHidden()
-        {
-            if (!_isShown)
-                return;
-
-            _isShown = false;
-            _orchestrator?.SetManualMode(false);
         }
     }
 }

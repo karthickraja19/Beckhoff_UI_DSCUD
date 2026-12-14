@@ -37,7 +37,7 @@ Rename or implement a PLC variable and only this file changes.
 
 | Section | Direction | What it drives | Service |
 |---|---|---|---|
-| `Commands` | HMI to PLC | Start / Pause / Stop / Reset, manual mode, home command | `TwincatMachineOrchestrator`, `TwincatHomingService` |
+| `Commands` | HMI to PLC | Start / Pause / Stop / Reset, manual mode, home command, HMI heartbeat | `TwincatMachineOrchestrator`, `TwincatHomingService`, `TwincatHmiHeartbeat` |
 | `Status` | PLC to HMI | Machine state, homing done, unit entered, unit done | orchestrator, `Nova.Hive`, `PlcUnitDoneWatcher` |
 | `RunMode` | both | Config > Device Settings mode | `TwincatMachineModeLink` |
 | `Bypass` | both | Bypass switches, maintenance stations | `TwincatMachineModeLink` |
@@ -241,6 +241,7 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
 | 12 | The manager's calibrations do not read `GVL_CalTeach` yet (the 9 point is done: `NinePoint_Calibration` reads `aNinePoint` and is run through `GVL_NinePoint`, not the manager): `FB_Cal_CameraNeedle.ReadRecipe` is TODO (they return "start position / recipe positions not available"), and `FB_Cal_FiveAxis` and `FB_Cal_Needle` answer "sequence not written yet". | The HMI writes and stores the teach tables and starts the calibration; the PLC then reports that message. | `Calibration.Manager`, `Calibration.Teach` |
 | 13 | Dispenser interface (purge, valve on/off, weighing). Valve on/off in `Dispensing_Stn_A_Auto` is a comment. | No dispenser screen. | new section |
 | 14 | Station 2 sequence (`Dispensing_Stn_B_Auto` is empty) and its recipe table. | Channel 2 positions go to `Recipe[5]`, which nothing reads. | `Cnc.Channels.2.RecipeGantry` |
+| 14a | Recipe tables for the Pre-Inspection / Post-Inspection positions: the sequences must read `Recipe[6]` (Pre) and `Recipe[7]` (Post), one table each for both channels. | The HMI writes both tables and nothing reads them. | `Cnc.PreInspectionRecipeGantry`, `Cnc.PostInspectionRecipeGantry` |
 | 15 | The finished unit's result, cycle time, tossing, station, failure code and fixture id, held until the next unit. | No production rows: Home I/O summary, Data I/O / Tossing / Yield empty. No HIVE unit data without the result and the cycle time. | `UnitRecord` |
 | 16 | Measured coordinates of the finished unit. | Data > Axis empty. | `Coordinates.Points` |
 | 17 | Glue weighing (counter, station, path, speed, weight, nominal, limits), glue counters per gantry, pot life and nozzle hours, regressions, weighing settings. | Data > Glue / Health and Home's glue panel say not connected; no glue warnings. | `Glue` |
@@ -250,7 +251,8 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
 | 21 | The vision software's glue path AOI state code of each dispensing pose, a DINT of seven digits held with the unit (S16). | No `poseN_aoi_inspection_state` key goes to HIVE. | `UnitRecord.AoiStates` |
 | 22 | The valve SN the dispenser controller reports, as a STRING member of the dispenser block (S3.1 point 4). | The 5 minute valve SN check is not available for a valve model with an internal SN. | `ThirdPartyDevices.Dispenser.Members.SerialNumber` |
 | 23 | CCD repeatability captures: a counter per capture, with the capture's X and Y, its station and the SN under the CCD, held until the next capture (S3.4). | PD-13 only changes the HIVE state: no delta is uploaded. | `Calibration.Repeatability` |
-| 25 | CNC jog keys (`FB_WriteCNCData`): `bJogPlus` / `bJogMinus` are latched on their rising edge and cleared only by a reset, resetting or an error; there is no watchdog on the HMI. | The HMI holds a key TRUE while pressed and on release writes both FALSE, then pulses `bCycleStop` and `bReset`. A lost HMI does not stop a jog: only the E-stop or a soft limit. | `Cnc.Members.JogPlus/JogMinus` |
+| 25 | CNC jog keys (`FB_WriteCNCData`): released on the falling edge of `bJogPlus` / `bJogMinus` (13 Dec 2026 PLC); there is no watchdog on the HMI. | The HMI holds a key TRUE while pressed and writes both FALSE on release. A lost HMI does not stop a jog: only the E-stop or a soft limit. | `Cnc.Members.JogPlus/JogMinus` |
+| 28 | HMI heartbeat: `MAIN.nHmiHeartbeat : UDINT` and a 3 s off-delay on its changes (`fbHmiAlive(IN := nHmiHeartbeat <> nLast, PT := T#3S); nLast := nHmiHeartbeat; bHmiRunning := fbHmiAlive.Q;`, `fbHmiAlive : TOF`), with what the PLC does when `bHmiRunning` drops (suggested: release a jog, clear manual mode). | The HMI writes the counter every 500 ms from its UI thread while the PLC is live, so a closed, crashed or frozen HMI stops it. Until the variable exists, the write fails and is logged once. | `Commands.Heartbeat` |
 | 26 | `FB_PLCOpenAxisControl` passes `rAccelration` as deceleration and `rDeAccelration` as acceleration. | A single-axis move on Setting > CNC > Axes ramps with the two swapped. | `Cnc.AxisCommand` |
 | 27 | The dispensing POU addresses `GVL_Channel_Interface.CNCData.Ch[ch]`; the array is `CNC_Ch`. | Nothing in the HMI: the map names `CNC_Ch`. The PLC project does not build as it is. | - |
 | 24 | Pose calibration: the flatness and pose routines, a counter raised when a whole calibration has finished, and every result held (S3.5 P-12). The pop-up to change the laser module's mounting between flatness and pose is the routine's own operator prompt. | PD-14 only changes the HIVE state: nothing is checked or uploaded. | `Calibration.Pose` |
@@ -275,13 +277,13 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
 
 - **CNC axis numbers.** `Cnc.AxisIndex` is the channel's axis order in the CNC configuration
   (`DSCUD3_1.tsproj`, `gruppe[0].achse[0..6]` = X, Y, Z, B, C, X2, Z2 = `S1_X1` ... `S1_Z2`):
-  X1 = 1, Y1 = 2, Z1 = 3, A = 4, R = 5, X2 = 6, Z2 = 7. `F_ReadChannelData`
+  X1 = 1, Y1 = 2, Z1 = 3, B = 4, C = 5, X2 = 6, Z2 = 7. `F_ReadChannelData`
   (`stAxisCmdStatus[i]` = `coord_r[i-1]`), `FB_PLCOpenFunctions` and the jog
   (`coord_r[nJogAxisIndex-1]`) all follow it. Before 2026-12-05 it held the recipe column order,
   so status, jog and the 5 axis in-position check used the wrong axis. Jog one axis once and
-  watch which moves. The recipe column is `Cnc.RecipeColumn` (X1 1, Y1 2, Z1 3, A 4, R 5, X2 6,
+  watch which moves. The recipe column is `Cnc.RecipeColumn` (X1 1, Y1 2, Z1 3, B 4, C 5, X2 6,
   Z2 7: the CNC recipe screen's order, decided 2026-12-11). PLC TODO, unconfirmed:
-  `NinePointCalibration_StationN` assumes X2, Z2, X1, Z1, Y1, A, R, and the CNC program reading the
+  `NinePointCalibration_StationN` assumes X2, Z2, X1, Z1, Y1, B, C, and the CNC program reading the
   VE variables has not been seen; both have to match (see CNC positions below).
 - **CNC Move program file.** The CNC tab's Move gives the CNC an absolute path,
   `C:\TEAL\Data\Cnc\HmiMove_Ch{channel}.nc` (`Cnc.MoveProgramFile`). The channel's only program
@@ -354,13 +356,13 @@ table. `PlcSymbolCheck` looks every member up for every channel.
 - **Commands** (every `UiToPlc` member: the four mode requests, reset, cycle start / stop, feed
   override, program path, jog, M-code acks, VE variables, the axis commands; `sMDIProgram` is mapped but nothing writes it now) are written
   member by member. Every request bit - mode requests, cycle start / stop, reset, M-code acks, reference
-  set / clear - is a 200 ms pulse: `FB_WriteCNCData` acts on rising edges. A mode request waits for its
+  set / clear - is a 200 ms pulse (`FB_WriteCNCData` acts on rising edges) except `bAutoMode`, which stays TRUE until `bAutoModeEnabled` and is written FALSE whenever both are TRUE, whoever set it (by decision, 2026-12-13). A mode request waits for its
   `b...ModeActive`. Single block, optional stop, feed hold and resume are status only: `UiToPlc` has no
   command for them.
-- **Jog** (Control view, and the Jog & Teach keys): jog mode, `nJogMode` (1 rapid, 2 user speed in
-  mm/min, 3 inching of `nJogInchingValue` x 0.001 mm), the axis, then - once Ready and in jog mode - the
-  key held TRUE. Release: both keys FALSE, `bCycleStop` pulse, `bReset` pulse (row 25). The whole start
-  runs under a per-channel lock and a stop counter: a release during the start means the key is never set.
+- **Jog**: the Control view's keys write only `bJogPlus` / `bJogMinus` (the PLC sets axis, type and speed: PLC TODO); the Jog & Teach, Pre-Inspection and Post-Inspection keys first write `nJogMode` (1 rapid, 2 user speed in
+  mm/min, 3 inching of `nJogInchingValue` x 0.001 mm), the speed and the axis, then the key TRUE; release
+  writes both keys FALSE (row 25). No mode is selected by the app: the channel must already be in jog
+  mode and Ready. A per-channel lock and stop counter keep a quick tap from leaving a key TRUE.
 - **Single-axis moves** (Axes view): `stAxisCmd[axis].stAbsCmd` / `stRelCmd` - `bExecute` FALSE, wait for
   done / aborted / error to clear, the parameters, `bExecute` TRUE, wait for `stAxisCmdStatus[axis]`'s
   done / aborted / error (60 s), `bExecute` FALSE. Reference set / clear need MDI mode.
@@ -369,7 +371,7 @@ table. `PlcSymbolCheck` looks every member up for every channel.
   the CNC in Auto mode. Refused unless the PLC reports the machine in MANUAL, the axes are enabled, no
   program runs, the channel is not in error, no jog key is held and `nFeedOverride` is above 0. The HMI
   writes `G90 G01 {axis}={target} F{feed}` and `M30` to `Cnc.MoveProgramFile`, clears and sets
-  `sProgramPath` to it, pulses `bAutoMode` and waits for `bAutoModeEnabled` and `bReadyState`, pulses
+  `sProgramPath` to it, sets `bAutoMode` TRUE (FALSE again once Auto is reported) and waits for `bAutoModeEnabled` and `bReadyState`, pulses
   `bCycleStart`, and waits for `bCycleRunning` TRUE then FALSE (a move too short to be seen running counts
   when the axis is already at the target) and the axis's PCS position within 0.05 of the target. An
   error, the timeout (twice the move's time at the feed and override, plus 15 s) or leaving the tab or

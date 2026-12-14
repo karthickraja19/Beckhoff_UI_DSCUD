@@ -10,11 +10,12 @@ namespace Nova.ViewModels.Pages.Audio
 {
     /// <summary>
     /// The Setting page's CNC tab, beside Manual: the PLC's CNC channel interface
-    /// (GVL_Channel_Interface) for the two dispensing stations. One channel selector over five
+    /// (GVL_Channel_Interface) for the two dispensing stations. One channel selector over seven
     /// views - Control (mode, cycle, reset, feed override, program, MDI, jog), Axes (status and
-    /// single-axis moves, reference), M-Codes, VE Variables, and Jog &amp; Teach (the channel's
-    /// positions, taught from the live axes and written to the PLC's recipe; it was the Recipe
-    /// page's CNC tab).
+    /// single-axis moves, reference), M-Codes, VE Variables, Jog &amp; Teach (the channel's
+    /// X1, Y1, Z1, B, C positions, taught from the live axes and written to the PLC's recipe; it
+    /// was the Recipe page's CNC tab), and Pre-Inspection and Post-Inspection (X2, Z2 positions,
+    /// one table for both channels, written to one PLC table for that view).
     /// </summary>
     /// <remarks>
     /// Like the Manual tab it holds the machine in manual mode while it is on screen, cannot be
@@ -27,6 +28,8 @@ namespace Nova.ViewModels.Pages.Audio
         public const string MCodesView = "M-Codes";
         public const string VeView = "VE Variables";
         public const string TeachView = "Jog & Teach";
+        public const string PreInspectionView = "Pre-Inspection";
+        public const string PostInspectionView = "Post-Inspection";
 
         private readonly IMachineOrchestrator _orchestrator;
         private bool _isShown;
@@ -40,10 +43,24 @@ namespace Nova.ViewModels.Pages.Audio
 
         public bool HasPositions => Positions != null;
 
-        public IReadOnlyList<string> Views { get; } = new[] { ControlView, AxesView, MCodesView, VeView, TeachView };
+        /// <summary>The X2 / Z2 positions of the two inspection views; null without a recipe service.</summary>
+        public CncPreInspectionViewModel PreInspection { get; }
+        public CncPostInspectionViewModel PostInspection { get; }
+
+        /// <summary>
+        /// False on the inspection views, whose one table serves both channels, and while any
+        /// view's positions are being edited: another channel would reload them.
+        /// </summary>
+        public bool CanChangeChannel => !IsPreInspectionView && !IsPostInspectionView && PositionViews.All(view => view.CanEdit);
+
+        private IEnumerable<CNCRecipeViewModel> PositionViews =>
+            new CNCRecipeViewModel[] { Positions, PreInspection, PostInspection }.Where(view => view != null);
+
+        public IReadOnlyList<string> Views { get; } = new[] { ControlView, AxesView, MCodesView, VeView, TeachView, PreInspectionView, PostInspectionView };
 
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsControlView), nameof(IsAxesView), nameof(IsMCodesView), nameof(IsVeView), nameof(IsTeachView))]
+        [NotifyPropertyChangedFor(nameof(IsPreInspectionView), nameof(IsPostInspectionView), nameof(CanChangeChannel))]
         private string _selectedView = ControlView;
 
         public bool IsControlView => SelectedView == ControlView;
@@ -51,6 +68,8 @@ namespace Nova.ViewModels.Pages.Audio
         public bool IsMCodesView => SelectedView == MCodesView;
         public bool IsVeView => SelectedView == VeView;
         public bool IsTeachView => SelectedView == TeachView;
+        public bool IsPreInspectionView => SelectedView == PreInspectionView;
+        public bool IsPostInspectionView => SelectedView == PostInspectionView;
 
         public ObservableCollection<CncOption<int>> ChannelOptions { get; } = new ObservableCollection<CncOption<int>>();
 
@@ -62,11 +81,24 @@ namespace Nova.ViewModels.Pages.Audio
             IDialogService dialog,
             IMachineOrchestrator orchestrator,
             CNCRecipeViewModel positions = null,
-            IRecipeService recipes = null)
+            IRecipeService recipes = null,
+            CncPreInspectionViewModel preInspection = null,
+            CncPostInspectionViewModel postInspection = null)
         {
             _orchestrator = orchestrator;
             Channel = new CncChannelViewModel(service, dialog, orchestrator);
             Positions = positions;
+            PreInspection = preInspection;
+            PostInspection = postInspection;
+
+            foreach (CNCRecipeViewModel view in PositionViews)
+            {
+                view.PropertyChanged += (sender, e) =>
+                {
+                    if (e.PropertyName == nameof(CNCRecipeViewModel.CanEdit))
+                        OnPropertyChanged(nameof(CanChangeChannel));
+                };
+            }
 
             // The channels the symbol map gives, named as Data\CncRecipe.json names them.
             Dictionary<int, string> names = new Dictionary<int, string>();
@@ -99,7 +131,8 @@ namespace Nova.ViewModels.Pages.Audio
         {
             int number = value != null ? value.Value : 0;
             Channel.ShowChannel(number);
-            Positions?.SelectPlcChannel(number);
+            foreach (CNCRecipeViewModel view in PositionViews)
+                view.SelectPlcChannel(number);
         }
 
         /// <summary>The tab came on screen: manual mode on, the channel's status and axes followed.</summary>
@@ -110,11 +143,17 @@ namespace Nova.ViewModels.Pages.Audio
 
             _isShown = true;
 
-            // The positions view takes manual mode itself (the PLC takes jog commands only in MANUAL).
-            if (Positions != null)
-                Positions.Activate();
+            // Each positions view takes manual mode itself (the PLC takes jog commands only in
+            // MANUAL); the orchestrator counts the holders.
+            if (PositionViews.Any())
+            {
+                foreach (CNCRecipeViewModel view in PositionViews)
+                    view.Activate();
+            }
             else
+            {
                 _orchestrator?.SetManualMode(true);
+            }
 
             Channel.Activate();
         }
@@ -128,10 +167,13 @@ namespace Nova.ViewModels.Pages.Audio
             _isShown = false;
             Channel.Deactivate();
 
-            if (Positions != null)
+            if (PositionViews.Any())
             {
-                Positions.CancelEdit();
-                Positions.Deactivate();
+                foreach (CNCRecipeViewModel view in PositionViews)
+                {
+                    view.CancelEdit();
+                    view.Deactivate();
+                }
             }
             else
             {

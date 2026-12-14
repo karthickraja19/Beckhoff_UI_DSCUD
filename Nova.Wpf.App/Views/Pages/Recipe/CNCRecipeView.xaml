@@ -145,7 +145,7 @@
                          the end of its half of the axis. Hold to jog, release to stop. -->
                     <TextBlock DockPanel.Dock="Top" Text="{loc:Tr Txt_LINEAR}" Style="{StaticResource FieldLabel}" Margin="0,4,0,0"/>
 
-                    <!-- X2 / Z2 (- then +) and the rotational A / R (counter-clockwise, clockwise),
+                    <!-- X2 / Z2 (- then +) and the rotational B / C (counter-clockwise, clockwise),
                          one pair per row. -->
                     <Grid DockPanel.Dock="Bottom" HorizontalAlignment="Center" Margin="0,8,0,0">
                         <Grid.ColumnDefinitions>
@@ -183,30 +183,30 @@
                                 ToolTip="{loc:TrBinding Z2.ServoText, StringFormat='Jog Z2 + ({0})'}"
                                 PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave"/>
 
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="A" Style="{StaticResource CardHeaderText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="B" Style="{StaticResource CardHeaderText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button Grid.Row="2" Grid.Column="1" Style="{StaticResource JogKey}" Margin="0,0,6,0"
-                                Background="{DynamicResource WarningBrush}" Tag="{Binding A}" IsEnabled="{Binding A.IsMapped}"
-                                ToolTip="{loc:TrBinding A.ServoText, StringFormat='Rotate A counter-clockwise ({0})'}"
+                                Background="{DynamicResource WarningBrush}" Tag="{Binding B}" IsEnabled="{Binding B.IsMapped}"
+                                ToolTip="{loc:TrBinding B.ServoText, StringFormat='Rotate B counter-clockwise ({0})'}"
                                 PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave">
                             <iconPacks:PackIconLucide Kind="RotateCcw" Width="16" Height="16"/>
                         </Button>
                         <Button Grid.Row="2" Grid.Column="2" Style="{StaticResource JogKey}"
-                                Background="{DynamicResource WarningBrush}" Tag="{Binding A}" IsEnabled="{Binding A.IsMapped}"
-                                ToolTip="{loc:TrBinding A.ServoText, StringFormat='Rotate A clockwise ({0})'}"
+                                Background="{DynamicResource WarningBrush}" Tag="{Binding B}" IsEnabled="{Binding B.IsMapped}"
+                                ToolTip="{loc:TrBinding B.ServoText, StringFormat='Rotate B clockwise ({0})'}"
                                 PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave">
                             <iconPacks:PackIconLucide Kind="RotateCw" Width="16" Height="16"/>
                         </Button>
 
-                        <TextBlock Grid.Row="2" Grid.Column="4" Text="R" Style="{StaticResource CardHeaderText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Grid.Row="2" Grid.Column="4" Text="C" Style="{StaticResource CardHeaderText}" VerticalAlignment="Center" Margin="0,0,8,0"/>
                         <Button Grid.Row="2" Grid.Column="5" Style="{StaticResource JogKey}" Margin="0,0,6,0"
-                                Tag="{Binding R}" IsEnabled="{Binding R.IsMapped}"
-                                ToolTip="{loc:TrBinding R.ServoText, StringFormat='Rotate R counter-clockwise ({0})'}"
+                                Tag="{Binding C}" IsEnabled="{Binding C.IsMapped}"
+                                ToolTip="{loc:TrBinding C.ServoText, StringFormat='Rotate C counter-clockwise ({0})'}"
                                 PreviewMouseDown="JogNegative_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave">
                             <iconPacks:PackIconLucide Kind="RotateCcw" Width="16" Height="16"/>
                         </Button>
                         <Button Grid.Row="2" Grid.Column="6" Style="{StaticResource JogKey}"
-                                Tag="{Binding R}" IsEnabled="{Binding R.IsMapped}"
-                                ToolTip="{loc:TrBinding R.ServoText, StringFormat='Rotate R clockwise ({0})'}"
+                                Tag="{Binding C}" IsEnabled="{Binding C.IsMapped}"
+                                ToolTip="{loc:TrBinding C.ServoText, StringFormat='Rotate C clockwise ({0})'}"
                                 PreviewMouseDown="JogPositive_PreviewMouseDown" PreviewMouseUp="Jog_PreviewMouseUp" MouseLeave="Jog_MouseLeave" LostMouseCapture="Jog_MouseLeave">
                             <iconPacks:PackIconLucide Kind="RotateCw" Width="16" Height="16"/>
                         </Button>
@@ -275,7 +275,9 @@
                             <TextBlock Style="{StaticResource CardHeaderText}" Text="{loc:Tr Txt_LivePosition}"/>
                         </StackPanel>
 
-                        <ItemsControl ItemsSource="{Binding Axes}">
+                        <!-- One group on Jog & Teach, with no heading; on an inspection view one
+                             per channel, its name once over its tiles, as the table's header. -->
+                        <ItemsControl ItemsSource="{Binding LiveGroups}">
                             <ItemsControl.ItemsPanel>
                                 <ItemsPanelTemplate>
                                     <UniformGrid Rows="1"/>
@@ -283,22 +285,50 @@
                             </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                            CornerRadius="6" Padding="12,8" Margin="0,0,8,0">
-                                        <StackPanel>
-                                            <TextBlock Text="{Binding Name}" FontWeight="Bold"
-                                                       FontSize="{DynamicResource Nova.FontSize.Heading}"
-                                                       Foreground="{DynamicResource PrimaryBrush}"/>
-                                            <TextBlock Text="{loc:TrBinding ServoText}" Style="{StaticResource Nova.FieldLabel}" Margin="0,0,0,4"
-                                                       TextTrimming="CharacterEllipsis" ToolTip="{loc:TrBinding ServoText}"/>
-                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                                                <TextBlock Text="{Binding LivePosition, StringFormat={}{0:0.00}}" Style="{StaticResource ReadoutValue}"/>
-                                                <TextBlock Text="{Binding Unit}" FontSize="{DynamicResource Nova.FontSize.Caption}" FontWeight="SemiBold"
-                                                           Margin="4,0,0,2" VerticalAlignment="Bottom"
-                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                            </StackPanel>
-                                        </StackPanel>
-                                    </Border>
+                                    <DockPanel>
+                                        <Border DockPanel.Dock="Top" Margin="0,0,8,6">
+                                            <Border.Style>
+                                                <Style TargetType="Border" BasedOn="{StaticResource AxisGroupHeader}">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Heading}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <TextBlock Text="{loc:TrBinding Heading}" FontWeight="Bold"
+                                                       FontSize="{DynamicResource Nova.FontSize.Body}"
+                                                       Foreground="{DynamicResource PrimaryTextBrush}"
+                                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                        </Border>
+                                        <ItemsControl ItemsSource="{Binding Axes}" Focusable="False">
+                                            <ItemsControl.ItemsPanel>
+                                                <ItemsPanelTemplate>
+                                                    <UniformGrid Rows="1"/>
+                                                </ItemsPanelTemplate>
+                                            </ItemsControl.ItemsPanel>
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <Border BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                                            CornerRadius="6" Padding="12,8" Margin="0,0,8,0">
+                                                        <StackPanel>
+                                                            <TextBlock Text="{Binding Name}" FontWeight="Bold"
+                                                                       FontSize="{DynamicResource Nova.FontSize.Heading}"
+                                                                       Foreground="{DynamicResource PrimaryBrush}"/>
+                                                            <TextBlock Text="{loc:TrBinding ServoText}" Style="{StaticResource Nova.FieldLabel}" Margin="0,0,0,4"
+                                                                       TextTrimming="CharacterEllipsis" ToolTip="{loc:TrBinding ServoText}"/>
+                                                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                                                                <TextBlock Text="{Binding LivePosition, StringFormat={}{0:0.00}}" Style="{StaticResource ReadoutValue}"/>
+                                                                <TextBlock Text="{Binding Unit}" FontSize="{DynamicResource Nova.FontSize.Caption}" FontWeight="SemiBold"
+                                                                           Margin="4,0,0,2" VerticalAlignment="Bottom"
+                                                                           Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                                            </StackPanel>
+                                                        </StackPanel>
+                                                    </Border>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                    </DockPanel>
                                 </DataTemplate>
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
@@ -311,7 +341,7 @@
                         <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,10">
                             <iconPacks:PackIconLucide Kind="ClipboardList" Style="{StaticResource CardHeaderIcon}"/>
                             <TextBlock Style="{StaticResource CardHeaderText}"
-                                       Text="{loc:TrBinding SelectedChannel, StringFormat='{}{0} Recipe'}"/>
+                                       Text="{loc:TrBinding RecipeName, StringFormat='{}{0} Recipe'}"/>
                         </StackPanel>
 
                         <!-- The header's first row: each axis name over its four columns. A
@@ -331,7 +361,7 @@
                             <ScrollViewer x:Name="AxisHeader" Grid.Column="1" Focusable="False"
                                           HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Disabled">
                                 <!-- The right margin lets it follow the table when that has a vertical scroll bar. -->
-                                <ItemsControl ItemsSource="{Binding Axes}" Focusable="False" Margin="0,0,20,0">
+                                <ItemsControl ItemsSource="{Binding ShownAxes}" Focusable="False" Margin="0,0,20,0">
                                     <ItemsControl.ItemsPanel>
                                         <ItemsPanelTemplate>
                                             <StackPanel Orientation="Horizontal"/>

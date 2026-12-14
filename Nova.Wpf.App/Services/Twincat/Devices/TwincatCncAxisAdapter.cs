@@ -18,11 +18,9 @@ namespace Nova.Wpf.App.Services.Twincat
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Jog goes through <see cref="ICncChannelService"/>: jog mode, the axis index, jog type
-    /// "user speed" and the speed, then the plus or minus key. The PLC latches the key on its
-    /// rising edge and does not clear it when the key is let go (FB_WriteCNCData), so
-    /// <see cref="JogStopAsync"/> releases the key and then pulses Cycle Stop and Reset. A lost
-    /// HMI therefore does not stop a jog: only the E-stop or the soft limit does.
+    /// Jog goes through <see cref="ICncChannelService"/>: the axis index, jog type "user speed"
+    /// and the speed, then the plus or minus key, TRUE until let go. The channel must already be
+    /// in jog mode. A lost HMI cannot write FALSE: only the E-stop or the soft limit stops it.
     /// </para>
     /// <para>
     /// Positioning and homing are not offered here (<see cref="SupportsPositioning"/> is false):
@@ -128,9 +126,12 @@ namespace Nova.Wpf.App.Services.Twincat
             return Run("Reset", () => _channels.ResetAsync(_hmiChannel).GetAwaiter().GetResult());
         }
 
-        public Task StopAsync()
+        /// <summary>A full stop: the jog keys off, then Cycle Stop and Reset.</summary>
+        public async Task StopAsync()
         {
-            return JogStopAsync();
+            await JogStopAsync().ConfigureAwait(false);
+            await _channels.CycleStopAsync(_hmiChannel).ConfigureAwait(false);
+            await _channels.ResetAsync(_hmiChannel).ConfigureAwait(false);
         }
 
         public Task<bool> MoveAbsAsync(double position, double speed)
@@ -170,7 +171,7 @@ namespace Nova.Wpf.App.Services.Twincat
             });
         }
 
-        /// <summary>Keys off, then Cycle Stop and Reset: the PLC clears its latched jog key only on a reset.</summary>
+        /// <summary>Keys off: the PLC releases the jog on their falling edge.</summary>
         public Task JogStopAsync()
         {
             // Not swallowed: a jog that could not be released must be said on screen.

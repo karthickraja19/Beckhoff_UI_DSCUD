@@ -187,12 +187,12 @@ namespace Nova.Wpf.App.Services.Twincat
         }
 
         /// <summary>
-        /// The axis's number in its channel (Cnc.AxisIndex). The axis may be named as the HMI names it (X1, A, R ...)
-        /// or as the CNC does in G-code (Cnc.GCodeAxis: X, Y, Z, B, C), so the 5 axis settings can say B and C.
+        /// The axis's number in its channel (Cnc.AxisIndex). The axis may be named as the HMI names it (X1, B, C ...)
+        /// or as the CNC does in G-code (Cnc.GCodeAxis: X, Y, Z, B, C). Settings saved before the rename say A and R.
         /// </summary>
         private int AxisIndex(string axisName)
         {
-            string name = axisName ?? string.Empty;
+            string name = Nova.Abstractions.Data.Models.CncChannelRecipe.CurrentName(axisName ?? string.Empty);
             int index;
 
             if (_cnc.AxisIndex != null && _cnc.AxisIndex.TryGetValue(name, out index) && index >= 1)

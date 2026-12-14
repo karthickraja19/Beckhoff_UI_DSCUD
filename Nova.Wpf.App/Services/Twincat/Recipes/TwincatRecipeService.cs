@@ -80,6 +80,10 @@ namespace Nova.Wpf.App.Services.Twincat
     /// the PLC takes speed 0 as "not taught". So an axis with nothing set reads 0, 1, 1, 1, and
     /// the columns past the channel's last axis number are zeros.
     ///
+    /// The Pre-Inspection and Post-Inspection X2 / Z2 positions (Data\Cnc...InspectionRecipe.csv)
+    /// go to one table each for both channels (Cnc.PreInspectionRecipeGantry, 6, and
+    /// PostInspectionRecipeGantry, 7), in the same columns.
+    ///
     /// The PLC does not keep the recipe over a restart, so every mapped gantry, the robot
     /// values and every mapped CNC channel are written again each time the PLC comes back to
     /// Run; one that fails then is tried again twice, 5 s apart, while the PLC stays in Run.
@@ -184,6 +188,31 @@ namespace Nova.Wpf.App.Services.Twincat
             return QueueWrite(() => WriteTable(CncTable(CncChannel(channelName))));
         }
 
+        public Task WriteCncInspectionRecipeAsync(CncInspectionStage stage)
+        {
+            if (InspectionTableIndex(stage) < 1)
+                return Task.FromException(new InvalidOperationException(
+                    "The " + InspectionName(stage) + " positions have nowhere to go in the PLC: Recipe.Gantry, Cnc.Channels or Cnc."
+                    + InspectionProperty(stage) + " is not set in Data\\" + PlcSymbolMap.FileName + "."));
+
+            return QueueWrite(() => WriteTable(InspectionTable(stage)));
+        }
+
+        /// <summary>The recipe table of an inspection view; 0 when its positions are not written.</summary>
+        private int InspectionTableIndex(CncInspectionStage stage)
+        {
+            if (!HasCncRecipes)
+                return 0;
+
+            return stage == CncInspectionStage.PreInspection ? _cnc.PreInspectionRecipeGantry : _cnc.PostInspectionRecipeGantry;
+        }
+
+        private static string InspectionName(CncInspectionStage stage)
+            => stage == CncInspectionStage.PreInspection ? "Pre-Inspection" : "Post-Inspection";
+
+        private static string InspectionProperty(CncInspectionStage stage)
+            => stage == CncInspectionStage.PreInspection ? "PreInspectionRecipeGantry" : "PostInspectionRecipeGantry";
+
         // ==================================================================
         // When the PLC comes back to Run
         // ==================================================================
@@ -261,6 +290,18 @@ namespace Nova.Wpf.App.Services.Twincat
 
                     string name = channel.Name;
                     jobs.Add(new RecipeJob { Name = name + " CNC recipe", Write = () => WriteTable(CncTable(CncChannel(name))) });
+                }
+
+                if (channels != null && channels.Count > 0)
+                {
+                    foreach (CncInspectionStage stage in new[] { CncInspectionStage.PreInspection, CncInspectionStage.PostInspection })
+                    {
+                        if (InspectionTableIndex(stage) < 1)
+                            continue;
+
+                        CncInspectionStage written = stage;
+                        jobs.Add(new RecipeJob { Name = InspectionName(stage) + " recipe", Write = () => WriteTable(InspectionTable(written)) });
+                    }
                 }
             }
 
@@ -448,13 +489,29 @@ namespace Nova.Wpf.App.Services.Twincat
                     + "a RecipeGantry under Cnc.Channels in Data\\" + PlcSymbolMap.FileName + ".");
             }
 
+            return PositionTable("the " + channel.Name + " CNC recipe", map.RecipeGantry,
+                channel.Positions ?? new List<CncPositionRecipe>());
+        }
+
+        /// <summary>
+        /// An inspection view's table. X2 and Z2 keep the columns they have in a channel's
+        /// table; the other columns are zeros.
+        /// </summary>
+        private RecipeTable InspectionTable(CncInspectionStage stage)
+        {
+            return PositionTable("the " + InspectionName(stage) + " recipe", InspectionTableIndex(stage),
+                _recipes.LoadCncInspectionRecipe(stage).ToList());
+        }
+
+        /// <summary>Named CNC positions as the table of FB_Recipe number <paramref name="tableIndex"/>.</summary>
+        private RecipeTable PositionTable(string description, int tableIndex, List<CncPositionRecipe> rows)
+        {
             if (!_plc.IsConnected)
                 throw new InvalidOperationException("the PLC at " + _plc.Address + " is not reachable or not in Run");
 
-            string recipe = _recipeSymbol + "[" + map.RecipeGantry + "]";
-            List<CncPositionRecipe> rows = channel.Positions ?? new List<CncPositionRecipe>();
+            string recipe = _recipeSymbol + "[" + tableIndex + "]";
             if (rows.Count == 0)
-                throw new InvalidOperationException("the " + channel.Name + " CNC recipe has no positions.");
+                throw new InvalidOperationException(description + " has no positions.");
 
             // The column of each axis is Cnc.RecipeColumn (the VE variables the CNC program reads).
             var columns = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -473,11 +530,11 @@ namespace Nova.Wpf.App.Services.Twincat
             int maxAxes;
             ReadTableSize(recipe, out maxPositions, out maxAxes);
             if (rows.Count > maxPositions)
-                throw new InvalidOperationException("the " + channel.Name + " CNC recipe has " + rows.Count + " positions; the PLC holds " + maxPositions + " (MAX_POS).");
+                throw new InvalidOperationException(description + " has " + rows.Count + " positions; the PLC holds " + maxPositions + " (MAX_POS).");
             if (axesUsed > maxAxes)
                 throw new InvalidOperationException("the CNC axes are numbered up to " + axesUsed + "; the PLC's recipe holds " + maxAxes + " (MAX_AXES).");
 
-            var table = NewTable("the " + channel.Name + " CNC recipe", map.RecipeGantry, recipe, maxPositions, maxAxes, (short)rows.Count, (short)axesUsed);
+            var table = NewTable(description, tableIndex, recipe, maxPositions, maxAxes, (short)rows.Count, (short)axesUsed);
             foreach (var column in columns)
                 table.AxisLabels[column.Value - 1] = column.Key;
 
@@ -643,6 +700,12 @@ namespace Nova.Wpf.App.Services.Twincat
                     if (map != null && map.RecipeGantry == table.Index)
                         owners.Add("CNC " + channel.Name + " (Cnc.Channels." + channel.PlcChannel + ".RecipeGantry in Data\\" + PlcSymbolMap.FileName + ")");
                 }
+            }
+
+            foreach (CncInspectionStage stage in new[] { CncInspectionStage.PreInspection, CncInspectionStage.PostInspection })
+            {
+                if (InspectionTableIndex(stage) == table.Index)
+                    owners.Add("CNC " + InspectionName(stage) + " (Cnc." + InspectionProperty(stage) + " in Data\\" + PlcSymbolMap.FileName + ")");
             }
 
             if (owners.Count > 1)

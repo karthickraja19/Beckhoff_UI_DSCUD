@@ -361,8 +361,8 @@
 
         <!-- ============================================================== -->
         <!-- LOG, the last tab. Homing, the PLC's RESET, the running log and  -->
-        <!-- the alarms standing now. The machine is in manual mode while     -->
-        <!-- this tab is on screen.                                           -->
+        <!-- the alarms standing now. Unlike Manual and CNC it leaves the     -->
+        <!-- machine's mode alone.                                            -->
         <!-- ============================================================== -->
         <Border Grid.Row="1"
                 Background="{DynamicResource Audio.Surface.GroupedBrush}"

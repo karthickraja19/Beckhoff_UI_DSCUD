@@ -22,6 +22,8 @@ namespace Nova.Core.Services
         private const string RobotRecipeCsvFile = "RoboReceipe_Param.csv";
         private const string CncRecipeCsvFile = "CncRecipe.csv";
         private const string CncRecipeLegacyJsonFile = "CncRecipe.json";
+        private const string CncPreInspectionCsvFile = "CncPreInspectionRecipe.csv";
+        private const string CncPostInspectionCsvFile = "CncPostInspectionRecipe.csv";
         private const string EditLogFile = "Recipe_Edit_Log.csv";
 
         private readonly string _dataDirectory;
@@ -719,6 +721,7 @@ namespace Nova.Core.Services
             {
                 var file = JsonConvert.DeserializeObject<CncRecipeFile>(File.ReadAllText(jsonPath, Encoding.UTF8));
                 legacy = file?.Channels ?? new List<CncChannelRecipe>();
+                RenameOldCncAxes(legacy);
             }
             catch (JsonException ex)
             {
@@ -735,6 +738,27 @@ namespace Nova.Core.Services
             }
 
             return legacy;
+        }
+
+        /// <summary>The older CncRecipe.json names the B and C axes A and R.</summary>
+        private static void RenameOldCncAxes(IEnumerable<CncChannelRecipe> channels)
+        {
+            foreach (CncChannelRecipe channel in channels)
+            {
+                foreach (CncAxisRecipe axis in channel.Axes ?? new List<CncAxisRecipe>())
+                {
+                    axis.Axis = CncChannelRecipe.CurrentName(axis.Axis);
+                    axis.Servo = CncChannelRecipe.CurrentServoName(axis.Servo);
+                }
+
+                foreach (CncPositionRecipe position in channel.Positions ?? new List<CncPositionRecipe>())
+                {
+                    position.Values = position.Values?.ToDictionary(
+                        v => CncChannelRecipe.CurrentName(v.Key), v => v.Value, StringComparer.OrdinalIgnoreCase);
+                    position.Motion = position.Motion?.ToDictionary(
+                        m => CncChannelRecipe.CurrentName(m.Key), m => m.Value, StringComparer.OrdinalIgnoreCase);
+                }
+            }
         }
 
         public RecipeSaveResult SaveCncRecipe(IReadOnlyList<CncChannelRecipe> channels)
@@ -758,7 +782,7 @@ namespace Nova.Core.Services
 
             // One edit-log row per channel position: "Channel 1.Home", then its four values on each axis.
             string[] headers = new[] { "Position" }.Concat(CncChannelRecipe.ValueColumns()).ToArray();
-            AppendEditLog(CncRecipeCsvFile, headers, CncLogRows(oldChannels), CncLogRows(channels));
+            AppendEditLog(CncRecipeCsvFile, headers, CncLogRows(oldChannels, CncChannelRecipe.AxisNames), CncLogRows(channels, CncChannelRecipe.AxisNames));
             return RecipeSaveResult.Saved("Data saved successfully !");
         }
 
@@ -782,12 +806,178 @@ namespace Nova.Core.Services
 
                 foreach (CncPositionRecipe position in channel.Positions ?? new List<CncPositionRecipe>())
                 {
-                    var valueCells = CncValues(position).Select(value => value.ToString("R", CultureInfo.InvariantCulture));
+                    var valueCells = CncValues(position, CncChannelRecipe.AxisNames).Select(value => value.ToString("R", CultureInfo.InvariantCulture));
                     sb.AppendLine(string.Join(",", new[] { EscapeCsv(name), plc, EscapeCsv(position.Name ?? string.Empty) }.Concat(valueCells)));
                 }
             }
 
             return sb.ToString();
+        }
+
+        /// <summary>
+        /// Data\CncPreInspectionRecipe.csv / CncPostInspectionRecipe.csv: header <c>Position</c>,
+        /// then the four columns of X2 and of Z2, one row per position, for both channels. Before
+        /// the first Save there is no file, and the positions are the first channel's in
+        /// CncRecipe.csv. A file with a Channel column gives its first channel's rows.
+        /// </summary>
+        public IReadOnlyList<CncPositionRecipe> LoadCncInspectionRecipe(CncInspectionStage stage)
+        {
+            string fileName = CncInspectionFile(stage);
+            string csvPath = Path.Combine(_dataDirectory, fileName);
+            if (!File.Exists(csvPath))
+            {
+                CncChannelRecipe first = LoadCncRecipe()
+                    .OrderBy(c => c.PlcChannel < 1)
+                    .ThenBy(c => c.PlcChannel)
+                    .FirstOrDefault();
+                return (first?.Positions ?? new List<CncPositionRecipe>()).Select(InspectionPosition).ToList();
+            }
+
+            try
+            {
+                return ParseCncInspectionCsv(File.ReadAllLines(csvPath, Encoding.UTF8), fileName);
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException)
+            {
+                throw new InvalidDataException(fileName + " could not be read: " + ex.Message, ex);
+            }
+        }
+
+        public RecipeSaveResult SaveCncInspectionRecipe(CncInspectionStage stage, IReadOnlyList<CncPositionRecipe> positions)
+        {
+            if (positions == null)
+            {
+                throw new ArgumentNullException(nameof(positions));
+            }
+
+            string fileName = CncInspectionFile(stage);
+            string csvPath = Path.Combine(_dataDirectory, fileName);
+            IReadOnlyList<CncPositionRecipe> oldPositions = LoadCncInspectionRecipe(stage);
+            string oldCsv = File.Exists(csvPath) ? File.ReadAllText(csvPath, Encoding.UTF8) : string.Empty;
+
+            IReadOnlyList<string> axes = CncChannelRecipe.InspectionAxisNames;
+            string[] headers = new[] { "Position" }.Concat(CncChannelRecipe.ValueColumns(axes)).ToArray();
+            var sb = new StringBuilder();
+            sb.AppendLine(string.Join(",", headers));
+            foreach (CncPositionRecipe position in positions)
+            {
+                var valueCells = CncValues(position, axes).Select(value => value.ToString("R", CultureInfo.InvariantCulture));
+                sb.AppendLine(string.Join(",", new[] { EscapeCsv(position.Name ?? string.Empty) }.Concat(valueCells)));
+            }
+
+            string newCsv = sb.ToString();
+            if (!string.IsNullOrEmpty(oldCsv) && Normalize(oldCsv).Equals(Normalize(newCsv), StringComparison.Ordinal))
+            {
+                return RecipeSaveResult.NoChanges("No data modified !");
+            }
+
+            WriteTextDual(csvPath, fileName, newCsv);
+
+            // The edit log names each row as the CNC recipe's does: "Pre-Inspection.Safe_Pos".
+            string table = stage == CncInspectionStage.PreInspection ? "Pre-Inspection" : "Post-Inspection";
+            AppendEditLog(fileName, headers,
+                CncLogRows(new[] { new CncChannelRecipe { Name = table, Positions = oldPositions.ToList() } }, axes),
+                CncLogRows(new[] { new CncChannelRecipe { Name = table, Positions = positions.ToList() } }, axes));
+            return RecipeSaveResult.Saved("Data saved successfully !");
+        }
+
+        private static string CncInspectionFile(CncInspectionStage stage)
+            => stage == CncInspectionStage.PreInspection ? CncPreInspectionCsvFile : CncPostInspectionCsvFile;
+
+        /// <summary>A copy of the position with its inspection axes only.</summary>
+        private static CncPositionRecipe InspectionPosition(CncPositionRecipe source)
+        {
+            var position = new CncPositionRecipe { Name = source.Name };
+            foreach (string axis in CncChannelRecipe.InspectionAxisNames)
+            {
+                double value = 0;
+                source.Values?.TryGetValue(axis, out value);
+                CncAxisMotion motion = null;
+                source.Motion?.TryGetValue(axis, out motion);
+
+                position.Values[axis] = value;
+                position.Motion[axis] = new CncAxisMotion
+                {
+                    Speed = motion?.Speed ?? 0,
+                    Acceleration = motion?.Acceleration ?? 0,
+                    Deceleration = motion?.Deceleration ?? 0,
+                };
+            }
+
+            return position;
+        }
+
+        /// <summary>The positions of an inspection file; a column it lacks and a blank cell are 0.</summary>
+        private static List<CncPositionRecipe> ParseCncInspectionCsv(string[] lines, string fileName)
+        {
+            var result = new List<CncPositionRecipe>();
+            int headerLine = Array.FindIndex(lines, l => !string.IsNullOrWhiteSpace(l));
+            if (headerLine < 0)
+            {
+                return result;
+            }
+
+            List<string> header = SplitCsvLine(lines[headerLine]);
+            Func<string, int> column = name => header.FindIndex(h => h.Equals(name, StringComparison.OrdinalIgnoreCase));
+            int positionCol = column("Position");
+            int channelCol = column("Channel");
+            if (positionCol < 0)
+            {
+                throw new InvalidDataException(fileName + " has no Position column in its header.");
+            }
+
+            string firstChannel = null;
+            for (int i = headerLine + 1; i < lines.Length; i++)
+            {
+                if (string.IsNullOrWhiteSpace(lines[i]))
+                {
+                    continue;
+                }
+
+                List<string> cells = SplitCsvLine(lines[i]);
+                if (channelCol >= 0)
+                {
+                    string channel = GetCsvCell(cells, channelCol);
+                    firstChannel = firstChannel ?? channel;
+                    if (!channel.Equals(firstChannel, StringComparison.OrdinalIgnoreCase))
+                    {
+                        continue;
+                    }
+                }
+
+                int line = i + 1;
+                double Number(string key)
+                {
+                    string text = GetCsvCell(cells, column(key));
+                    if (text.Length == 0)
+                    {
+                        return 0;
+                    }
+
+                    if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value))
+                    {
+                        throw new InvalidDataException(fileName + " line " + line + ": " + key + " '" + text + "' is not a number.");
+                    }
+
+                    return value;
+                }
+
+                var position = new CncPositionRecipe { Name = GetCsvCell(cells, positionCol) };
+                foreach (string axis in CncChannelRecipe.InspectionAxisNames)
+                {
+                    position.Values[axis] = Number(axis);
+                    position.Motion[axis] = new CncAxisMotion
+                    {
+                        Speed = Number(CncChannelRecipe.SpeedColumn(axis)),
+                        Acceleration = Number(CncChannelRecipe.AccelerationColumn(axis)),
+                        Deceleration = Number(CncChannelRecipe.DecelerationColumn(axis)),
+                    };
+                }
+
+                result.Add(position);
+            }
+
+            return result;
         }
 
         private static List<CncChannelRecipe> ParseCncCsv(string[] lines)
@@ -802,7 +992,8 @@ namespace Nova.Core.Services
             }
 
             // Columns are found by header name, so their order does not matter.
-            List<string> header = SplitCsvLine(lines[headerLine]);
+            // A file saved before the B and C axes were renamed has A... and R... columns.
+            List<string> header = SplitCsvLine(lines[headerLine]).Select(CncChannelRecipe.CurrentName).ToList();
             int channelCol = header.FindIndex(h => h.Equals("Channel", StringComparison.OrdinalIgnoreCase));
             int plcCol = header.FindIndex(h => h.Equals("PlcChannel", StringComparison.OrdinalIgnoreCase));
             int positionCol = header.FindIndex(h => h.Equals("Position", StringComparison.OrdinalIgnoreCase));
@@ -860,7 +1051,9 @@ namespace Nova.Core.Services
                         .Select(axis => new CncAxisRecipe
                         {
                             Axis = axis,
-                            Servo = axisCol.TryGetValue(axis, out int col) ? GetCsvCell(cells, col) : string.Empty,
+                            Servo = axisCol.TryGetValue(axis, out int col)
+                                ? CncChannelRecipe.CurrentServoName(GetCsvCell(cells, col))
+                                : string.Empty,
                         })
                         .ToList();
                     continue;
@@ -902,10 +1095,10 @@ namespace Nova.Core.Services
             return result;
         }
 
-        /// <summary>A position's numbers in <see cref="CncChannelRecipe.ValueColumns"/> order; what is not set is 0.</summary>
-        private static IEnumerable<double> CncValues(CncPositionRecipe position)
+        /// <summary>A position's numbers, four per axis given, in ValueColumns order; what is not set is 0.</summary>
+        private static IEnumerable<double> CncValues(CncPositionRecipe position, IReadOnlyList<string> axes)
         {
-            foreach (string axis in CncChannelRecipe.AxisNames)
+            foreach (string axis in axes)
             {
                 double value = 0;
                 position.Values?.TryGetValue(axis, out value);
@@ -971,12 +1164,12 @@ namespace Nova.Core.Services
             return cells;
         }
 
-        private static List<string[]> CncLogRows(IReadOnlyList<CncChannelRecipe> channels)
+        private static List<string[]> CncLogRows(IReadOnlyList<CncChannelRecipe> channels, IReadOnlyList<string> axes)
         {
             return channels
                 .SelectMany(channel => (channel.Positions ?? new List<CncPositionRecipe>()).Select(position =>
                     new[] { channel.Name + "." + position.Name }
-                        .Concat(CncValues(position).Select(value => value.ToString(CultureInfo.InvariantCulture)))
+                        .Concat(CncValues(position, axes).Select(value => value.ToString(CultureInfo.InvariantCulture)))
                         .ToArray()))
                 .ToList();
         }

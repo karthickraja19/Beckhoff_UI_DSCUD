@@ -121,6 +121,18 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             }
         }
 
+        /// <summary>
+        /// A map keyed by CNC axis name, case ignored. The machine's own file is never
+        /// overwritten by a new build, so it may still call the B and C axes A and R.
+        /// </summary>
+        private static Dictionary<string, T> ByCurrentAxisName<T>(Dictionary<string, T> map)
+        {
+            var renamed = new Dictionary<string, T>(StringComparer.OrdinalIgnoreCase);
+            foreach (KeyValuePair<string, T> entry in map ?? new Dictionary<string, T>())
+                renamed[Nova.Abstractions.Data.Models.CncChannelRecipe.CurrentName(entry.Key)] = entry.Value;
+            return renamed;
+        }
+
         /// <summary>A section the file left out is an empty one, never null.</summary>
         private PlcSymbolMap Normalised()
         {
@@ -140,9 +152,9 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             Cnc = Cnc ?? new CncSymbols();
             Cnc.Members = Cnc.Members ?? new CncMemberSymbols();
             Cnc.AxisCommand = Cnc.AxisCommand ?? new CncAxisCommandSymbols();
-            Cnc.AxisIndex = new Dictionary<string, int>(Cnc.AxisIndex ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase);
-            Cnc.RecipeColumn = new Dictionary<string, int>(Cnc.RecipeColumn ?? new Dictionary<string, int>(), StringComparer.OrdinalIgnoreCase);
-            Cnc.GCodeAxis = new Dictionary<string, string>(Cnc.GCodeAxis ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+            Cnc.AxisIndex = ByCurrentAxisName(Cnc.AxisIndex);
+            Cnc.RecipeColumn = ByCurrentAxisName(Cnc.RecipeColumn);
+            Cnc.GCodeAxis = ByCurrentAxisName(Cnc.GCodeAxis);
             if (string.IsNullOrWhiteSpace(Cnc.MoveAxisWord))
                 Cnc.MoveAxisWord = "{axis}={value}";
             Process = Process ?? new ProcessSymbols();
@@ -178,6 +190,7 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
                 add("Commands.Reset", reset);
             add("Commands.ManualMode", Commands.ManualMode);
             add("Commands.HomingStart", Commands.HomingStart);
+            add("Commands.Heartbeat", Commands.Heartbeat);
 
             add("Status.MachineState", Status.MachineState);
             add("Status.HomingDone", Status.HomingDone);
@@ -394,6 +407,9 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         /// <summary>Set TRUE by the Homing button; the PLC clears it. Blank: the PLC has no home command.</summary>
         public string HomingStart { get; set; } = string.Empty;
+
+        /// <summary>UDINT counter the HMI keeps changing while it runs. Blank: the PLC has none.</summary>
+        public string Heartbeat { get; set; } = string.Empty;
 
         /// <summary>How long a pulsed button stays TRUE, in ms. The PLC acts on the rising edge.</summary>
         public int PulseMilliseconds { get; set; } = 200;
@@ -689,6 +705,16 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         /// </summary>
         public Dictionary<string, CncChannelSymbols> Channels { get; set; }
             = new Dictionary<string, CncChannelSymbols>(StringComparer.OrdinalIgnoreCase);
+
+        /// <summary>
+        /// The recipe table of the Pre-Inspection X2 / Z2 positions; 0 = not written. A map
+        /// without the property gets 6: the machine's copy of the file is never replaced by the
+        /// shipped one.
+        /// </summary>
+        public int PreInspectionRecipeGantry { get; set; } = 6;
+
+        /// <summary>The same for the Post-Inspection positions.</summary>
+        public int PostInspectionRecipeGantry { get; set; } = 7;
 
         public CncMemberSymbols Members { get; set; } = new CncMemberSymbols();
 
