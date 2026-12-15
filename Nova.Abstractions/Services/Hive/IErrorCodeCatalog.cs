@@ -23,6 +23,10 @@ namespace Nova.Abstractions.Services
     /// </summary>
     public interface IErrorCodeCatalog
     {
-        DfmError Translate(string plcCode, string plcDetail);
+        /// <summary>
+        /// <paramref name="plcErrorType"/> is the PLC's own error type ("Cylinder error", "servo error"):
+        /// the PLC reuses a code for different devices, so the file may key a line on both.
+        /// </summary>
+        DfmError Translate(string plcCode, string plcErrorType, string plcDetail);
     }
 }

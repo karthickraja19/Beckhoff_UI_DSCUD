@@ -15,9 +15,9 @@ namespace Nova.Hive
             _codes = HiveErrorCodes.Load(csvFile);
         }
 
-        public DfmError Translate(string plcCode, string plcDetail)
+        public DfmError Translate(string plcCode, string plcErrorType, string plcDetail)
         {
-            HiveError known = _codes.Lookup(plcCode);
+            HiveError known = _codes.Lookup(plcCode, plcErrorType);
             HiveError error = known ?? HiveErrorCodes.Others(plcDetail);
 
             return new DfmError

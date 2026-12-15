@@ -1064,6 +1064,79 @@
         </Border>
 
         <!-- ============================================================== -->
+        <!-- DOOR LOCK. Any signed-in level, any machine mode: it holds no   -->
+        <!-- manual mode. One Lock / Unlock pair per door lock output.       -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="1" Style="{StaticResource Audio.Card}" DataContext="{Binding DoorLock}"
+                Visibility="{Binding DataContext.IsDoorLockTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+            <Grid Margin="16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
+
+                <Grid Grid.Row="0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Style="{StaticResource Audio.Title3}" Text="Door Lock"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal">
+                        <Button Style="{StaticResource Audio.Button}" Width="120" Content="Lock all" Command="{Binding LockAllCommand}" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource Audio.FilledButton}" Width="120" Content="Unlock all" Command="{Binding UnlockAllCommand}"/>
+                    </StackPanel>
+                </Grid>
+                <TextBlock Grid.Row="1" Style="{StaticResource Audio.Footnote}" TextWrapping="Wrap" Margin="0,4,0,12" Text="{Binding Note}"/>
+
+                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                    <ItemsControl ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Border Background="{DynamicResource Audio.Surface.RecessedBrush}"
+                                        CornerRadius="{DynamicResource Audio.Radius.Field}" Padding="14,10" Margin="0,0,0,8">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*"/>
+                                            <ColumnDefinition Width="90"/>
+                                            <ColumnDefinition Width="110"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel VerticalAlignment="Center">
+                                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{Binding Label}"/>
+                                            <TextBlock Style="{StaticResource Audio.Footnote}" Text="{Binding Name}"/>
+                                        </StackPanel>
+                                        <TextBlock Grid.Column="1" Style="{StaticResource Audio.Callout}" VerticalAlignment="Center" Text="{Binding Address}"/>
+                                        <TextBlock Grid.Column="2" VerticalAlignment="Center" Text="{Binding StateText}">
+                                            <TextBlock.Resources>
+                                                <Style TargetType="TextBlock" BasedOn="{StaticResource Audio.Headline}">
+                                                    <Setter Property="Foreground" Value="{DynamicResource Audio.Link.ConnectedBrush}"/>
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding IsUnlocked}" Value="True">
+                                                            <Setter Property="Foreground" Value="{DynamicResource Audio.Link.DisconnectedBrush}"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </TextBlock.Resources>
+                                        </TextBlock>
+                                        <StackPanel Grid.Column="3" Orientation="Horizontal">
+                                            <Button Style="{StaticResource Audio.Button}" Width="100" Content="Lock" Margin="0,0,8,0"
+                                                    Command="{Binding DataContext.LockCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                            <Button Style="{StaticResource Audio.FilledButton}" Width="100" Content="Unlock"
+                                                    Command="{Binding DataContext.UnlockCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                    CommandParameter="{Binding}"/>
+                                        </StackPanel>
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================== -->
         <!-- EARLY WARNING (S17 X3). Level 2 and 3: the test box and the     -->
         <!-- enable / disable switch (ticked = disabled, as the spec draws). -->
         <!-- ============================================================== -->

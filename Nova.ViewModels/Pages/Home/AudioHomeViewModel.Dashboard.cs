@@ -46,7 +46,7 @@ namespace Nova.ViewModels.Pages.Audio
         private string ErrorTypeOf(AlarmData alarm)
         {
             if (_errorCodes != null)
-                return _errorCodes.Translate(alarm.AlarmCode, alarm.AlarmDescription).Message;
+                return _errorCodes.Translate(alarm.AlarmCode, alarm.AlarmType, alarm.AlarmDescription).Message;
 
             return string.IsNullOrWhiteSpace(alarm.AlarmType) ? "Unclassified" : alarm.AlarmType.Trim();
         }
