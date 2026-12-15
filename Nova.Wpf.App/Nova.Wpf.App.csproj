@@ -13,6 +13,8 @@
     <RootNamespace>Nova.Wpf.App</RootNamespace>
     <StartupObject>Nova.Wpf.App.App</StartupObject>
     <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+    <!-- DPI awareness (crisp text on a scaled screen) and the Windows 10/11 compatibility entry. -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
     <!-- Same TwinCAT ADS version the Beckhoff library is built against. -->

@@ -100,12 +100,8 @@
                                     Value="{DynamicResource Audio.Surface.CardBrush}"/>
                             <Setter TargetName="Bd" Property="BorderBrush"
                                     Value="{DynamicResource Audio.System.GrayBrush}"/>
-                            <Setter TargetName="Bd" Property="Effect">
-                                <Setter.Value>
-                                    <DropShadowEffect BlurRadius="3" ShadowDepth="1"
-                                                      Direction="270" Opacity="0.14" Color="#FF000000"/>
-                                </Setter.Value>
-                            </Setter>
+                            <!-- No drop shadow here: an effect on this border would draw the
+                                 tab's label through it and blur the text. -->
                             <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
                             <Setter Property="Panel.ZIndex" Value="2"/>

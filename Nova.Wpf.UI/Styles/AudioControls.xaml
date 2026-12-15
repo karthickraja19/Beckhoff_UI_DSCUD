@@ -398,12 +398,7 @@
                             <Setter TargetName="Pill" Property="BorderBrush"
                                     Value="{DynamicResource Audio.System.GrayBrush}"/>
                             <Setter Property="FontWeight" Value="SemiBold"/>
-                            <Setter TargetName="Pill" Property="Effect">
-                                <Setter.Value>
-                                    <DropShadowEffect BlurRadius="3" ShadowDepth="1"
-                                                      Direction="270" Opacity="0.14" Color="#FF000000"/>
-                                </Setter.Value>
-                            </Setter>
+                            <!-- No drop shadow: it would draw the chip's label through an effect and blur it. -->
                         </Trigger>
                         <MultiTrigger>
                             <MultiTrigger.Conditions>
