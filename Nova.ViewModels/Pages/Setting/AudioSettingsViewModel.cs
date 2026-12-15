@@ -429,7 +429,7 @@ namespace Nova.ViewModels.Pages.Audio
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsGeneralTab), nameof(IsManualTab), nameof(IsCncTab), nameof(IsAccessControlTab), nameof(IsValveModelTab),
             nameof(IsHiveControlTab), nameof(IsPictureQtyTab), nameof(IsHashKeyTab), nameof(IsPdataMappingTab), nameof(IsLocalizationTab), nameof(IsConfigDescriptionTab),
-            nameof(IsEarlyWarningTab), nameof(IsMaintenanceTab), nameof(IsLogTab))]
+            nameof(IsEarlyWarningTab), nameof(IsMaintenanceTab), nameof(IsDoorLockTab), nameof(IsLogTab))]
         private string _selectedTab = GeneralTab;
 
         public bool IsGeneralTab => SelectedTab == GeneralTab;
@@ -445,6 +445,7 @@ namespace Nova.ViewModels.Pages.Audio
         public bool IsConfigDescriptionTab => ConfigDescription != null && SelectedTab == ConfigDescription.Title;
         public bool IsEarlyWarningTab => EarlyWarning != null && SelectedTab == EarlyWarning.Title;
         public bool IsMaintenanceTab => Maintenance != null && SelectedTab == Maintenance.Title;
+        public bool IsDoorLockTab => DoorLock != null && SelectedTab == DoorLock.Title;
         public bool IsLogTab => Log != null && SelectedTab == Log.Title;
 
         /// <summary>The manual-operation GUI.</summary>
@@ -468,6 +469,9 @@ namespace Nova.ViewModels.Pages.Audio
 
         /// <summary>S11.3: the maintenance items of each fixture, with their countdown and health.</summary>
         public MaintenanceTabViewModel Maintenance { get; }
+
+        /// <summary>Lock / unlock for each door; works in any machine mode and holds no manual mode.</summary>
+        public DoorLockTabViewModel DoorLock { get; }
 
         /// <summary>The English, Chinese and Vietnamese wording of every string on screen.</summary>
         public LocalizationEditorTabViewModel Localization { get; }
@@ -577,6 +581,7 @@ namespace Nova.ViewModels.Pages.Audio
             if (title == ConfigDescription.Title) return ConfigDescription;
             if (title == EarlyWarning.Title) return EarlyWarning;
             if (title == Maintenance.Title) return Maintenance;
+            if (title == DoorLock.Title) return DoorLock;
             if (title == Log.Title) return Log;
             return null;
         }
@@ -596,6 +601,7 @@ namespace Nova.ViewModels.Pages.Audio
             ConfigDescription.Level = AccessLevel;
             EarlyWarning.Level = AccessLevel;
             Maintenance.Level = AccessLevel;
+            DoorLock.Level = AccessLevel;
             Log.Level = AccessLevel;
         }
 
@@ -616,6 +622,9 @@ namespace Nova.ViewModels.Pages.Audio
                 wanted.Add(Cnc.Title);
             if (IsLoggedIn)
                 wanted.Add(AccessControl.Title);
+            // Any machine mode: it does not hold manual mode (the lock outputs are not driven by the PLC).
+            if (IsLoggedIn && DoorLock.IsPresent)
+                wanted.Add(DoorLock.Title);
             wanted.Add(ValveModel.Title);
             if (IsLoggedIn)
                 wanted.Add(HiveControl.Title);
@@ -689,7 +698,9 @@ namespace Nova.ViewModels.Pages.Audio
             IMaintenanceStore maintenance = null,
             ICsvExportService csvExport = null,
             // The CNC tab beside Manual: the PLC's CNC channel interface and the channels' positions.
-            CncTabViewModel cnc = null)
+            CncTabViewModel cnc = null,
+            // The Door Lock tab: the lock output of each door, written in any machine mode.
+            IDigitalIOService io = null)
             : base(session, AccessBypass.ConfigAndSettings)
         {
             _profile = profile;
@@ -710,6 +721,7 @@ namespace Nova.ViewModels.Pages.Audio
             Localization = new LocalizationEditorTabViewModel(localizationEditor, localization, dialog);
             ConfigDescription = new ConfigDescriptionTabViewModel(descriptions, localization, dialog);
             EarlyWarning = new EarlyWarningTabViewModel(earlyWarning, dialog, session, accessLog);
+            DoorLock = new DoorLockTabViewModel(io, dialog, session, accessLog);
             Maintenance = new MaintenanceTabViewModel(maintenance, mes, hive, csvExport, dialog, session, accessLog, profile,
                 () => accessAdmin != null && accessAdmin.Settings != null ? accessAdmin.Settings.ProjectCode : string.Empty);
 

@@ -413,7 +413,7 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Jog: held key; released (or the pointer lost) = keys off, Cycle Stop, Reset. -->
+                        <!-- Jog: held key; released (or the pointer lost) = keys off. -->
                         <Border Grid.Column="3" Style="{StaticResource CncCard}">
                             <StackPanel>
                                 <TextBlock Text="{loc:Tr Txt_JOGCONTROL}" Style="{StaticResource SectionHeader}"/>
@@ -465,7 +465,7 @@
 
                                 <TextBlock Margin="0,10,0,0" TextWrapping="Wrap" TextAlignment="Center"
                                            FontSize="{DynamicResource Nova.FontSize.Caption}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                           Text="Letting go pulses Cycle Stop and Reset. If the HMI stops responding during a jog, use the E-stop."/>
+                                           Text="If the HMI stops responding during a jog, use the E-stop."/>
                             </StackPanel>
                         </Border>
                     </Grid>
