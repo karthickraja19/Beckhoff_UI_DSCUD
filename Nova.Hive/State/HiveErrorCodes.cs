@@ -64,7 +64,7 @@ namespace Nova.Hive
                 if (text.Length == 0 || text.StartsWith("#") || text.StartsWith("PlcCode", StringComparison.OrdinalIgnoreCase))
                     continue;
 
-                // PlcCode,HiveCode,ErrorMessage,ErrorDetail,Severity,StopsMachine
+                // PlcCode,HiveCode,ErrorMessage,ErrorDetail,Severity,StopsMachine[,PlcErrorType]
                 string[] columns = text.Split(',');
                 if (columns.Length < 6)
                 {
@@ -72,7 +72,11 @@ namespace Nova.Hive
                     continue;
                 }
 
-                codes._byPlcCode[columns[0].Trim()] = new HiveError
+                // The PLC reuses a code for different devices (E101 is a cylinder, a servo, a scanner...),
+                // so a line may also name the PLC's ErrorType; one without it matches any type.
+                string plcType = columns.Length > 6 ? columns[6].Trim() : string.Empty;
+
+                codes._byPlcCode[KeyOf(columns[0], plcType)] = new HiveError
                 {
                     Code = columns[1].Trim(),
                     Message = columns[2].Trim(),
@@ -85,18 +89,33 @@ namespace Nova.Hive
             return codes;
         }
 
-        /// <summary>The mapped error for a PLC code, or null when the file has no line for it. Logs nothing.</summary>
-        public HiveError Lookup(string plcCode)
+        /// <summary>The key of one line: the PLC code, with the PLC's error type in front when the line names one.</summary>
+        private static string KeyOf(string plcCode, string plcErrorType)
+        {
+            string code = (plcCode ?? "").Trim();
+            string type = (plcErrorType ?? "").Trim();
+            return type.Length == 0 ? code : type + "|" + code;
+        }
+
+        /// <summary>The line for this code and type: the one naming the type first, else the one for the code alone.</summary>
+        private bool TryGet(string plcCode, string plcErrorType, out HiveError known)
+        {
+            return _byPlcCode.TryGetValue(KeyOf(plcCode, plcErrorType), out known)
+                || _byPlcCode.TryGetValue(KeyOf(plcCode, null), out known);
+        }
+
+        /// <summary>The mapped error for a PLC code (and its error type), or null when the file has no line for it. Logs nothing.</summary>
+        public HiveError Lookup(string plcCode, string plcErrorType)
         {
             HiveError known;
-            return _byPlcCode.TryGetValue(plcCode ?? "", out known) ? known.Copy() : null;
+            return TryGet(plcCode, plcErrorType, out known) ? known.Copy() : null;
         }
 
         /// <summary>The HIVE error for one alarm from the PLC.</summary>
         public HiveError Find(AlarmRecord alarm)
         {
             HiveError known;
-            if (_byPlcCode.TryGetValue(alarm.ErrorCode ?? "", out known))
+            if (TryGet(alarm.ErrorCode, alarm.ErrorType, out known))
             {
                 HiveError error = known.Copy();
 
@@ -107,7 +126,7 @@ namespace Nova.Hive
                 return error;
             }
 
-            LogError("PLC alarm code \"" + alarm.ErrorCode + "\" is not in the HIVE error code file. "
+            LogError("PLC alarm code \"" + alarm.ErrorCode + "\" (type \"" + alarm.ErrorType + "\") is not in the HIVE error code file. "
                 + "Reported as Others - add the code to Data\\HiveErrorCodes.csv.");
 
             return Others(alarm.ErrorDetail);

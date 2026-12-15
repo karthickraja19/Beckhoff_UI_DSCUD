@@ -212,7 +212,7 @@ namespace Nova.ViewModels.Pages.Audio
             if (_errorCodes == null || record == null)
                 return record;
 
-            DfmError dfm = _errorCodes.Translate(record.AlarmCode, record.AlarmDescription);
+            DfmError dfm = _errorCodes.Translate(record.AlarmCode, record.AlarmType, record.AlarmDescription);
             return new AlarmData
             {
                 StartTime = record.StartTime,

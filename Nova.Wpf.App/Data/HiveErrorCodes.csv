@@ -1,17 +1,129 @@
-# How a PLC alarm code is reported to HIVE (Audio SW DFM v5.4, S1.3 Error Reporting).
+# How a PLC alarm code is reported to HIVE (Audio SW DFM v5.4, S1.3 Error Reporting, slides 30-35).
 #
-# Columns: PlcCode,HiveCode,ErrorMessage,ErrorDetail,Severity,StopsMachine
+# Columns: PlcCode,HiveCode,ErrorMessage,ErrorDetail,Severity,StopsMachine,PlcErrorType
 #   PlcCode      the ErrorCode the PLC puts in its alarm list
-#   HiveCode     error type + sub-type + component + sub-component + index, e.g. M03CVSO-01
+#   HiveCode     error sub-type (slides 32-33) + component + sub-component (slide 34) + -index, e.g. M03CVSO-01
 #   ErrorMessage one of the DFM error types, e.g. "Motion Error". Nothing else is allowed.
-#   ErrorDetail  what happened, in plain English. Chinese may be added as "English / 中文".
+#   ErrorDetail  what happened, in plain English. Chinese may be added as "English / Chinese".
+#                The alarm's own text from the PLC is shown and sent instead when the PLC gives one.
 #   Severity     warning, error or critical
 #   StopsMachine yes = HIVE goes to downtime when this alarm appears
+#   PlcErrorType the ErrorType the PLC puts in the same alarm (optional, last column). The PLC reuses
+#                one code for different devices (E101 is a cylinder, a servo, a scanner, a vision
+#                system and a robot), so a line naming the type is used first and a line without it
+#                matches any type. Spelling must match the PLC's ErrorType (capitals do not matter).
 #
 # No commas inside a value. A PLC code that is missing here is reported as "Others"
 # (O99OOOO-01) and written to the log, so alarms are never lost while this file is filled in.
 #
+# Choices made where the PLC alarm carries no component of its own (confirm with AME):
+#   - servo alarms: component OO (Other), sub-component M1 (Motor 1), because FB_ServoSD does not know
+#     which axis of which gantry it drives; read-back failures (E113-E116) are Communication Error
+#   - the T101 / T102 "Timeout" alarms of the conveyor modules are one Timeout (M03) for all of them
+#   - the alarm's own text (which UC, which sensor) is what tells them apart
+# Known PLC problems: servo E121 is raised for both "PosNotInTolerance" and "SoResetError" (mapped as
+#   Not in Position); the KUKA robot's numeric error number (GOW65_Error_No) is a different code each
+#   time and is reported as Others.
+#
 # THE CODES BELOW ARE PROVISIONAL - they must be confirmed with AME before the machine ships,
 # and completed as the PLC alarm list grows.
-PlcCode,HiveCode,ErrorMessage,ErrorDetail,Severity,StopsMachine
+PlcCode,HiveCode,ErrorMessage,ErrorDetail,Severity,StopsMachine,PlcErrorType
 
+# ---- Servo axes (FB_ServoSD) ----
+E101,M06OOM1-01,Motion Error,Servo enable failed,error,yes,servo error
+E102,M99OOM1-01,Motion Error,Servo reset failed,error,yes,servo error
+E103,M99OOM1-02,Motion Error,Servo jog forward and reverse commanded together,error,yes,servo error
+E104,M99OOM1-03,Motion Error,Servo jog failed,error,yes,servo error
+E105,M99OOM1-04,Motion Error,Servo unsafe to operate,error,yes,servo error
+E106,M06OOM1-02,Motion Error,Servo not enabled,error,yes,servo error
+E107,M99OOM1-05,Motion Error,Servo home command failed,error,yes,servo error
+E108,M99OOM1-06,Motion Error,Servo absolute move failed,error,yes,servo error
+E109,M05OOM1-01,Motion Error,Servo positive limit reached,error,yes,servo error
+E110,M04OOM1-01,Motion Error,Servo negative limit reached,error,yes,servo error
+E111,M99OOM1-07,Motion Error,Servo halt failed,error,yes,servo error
+E112,M99OOM1-08,Motion Error,Servo stop failed,error,yes,servo error
+E113,M07OOM1-01,Motion Error,Servo actual position read failed,error,yes,servo error
+E114,M07OOM1-02,Motion Error,Servo actual velocity read failed,error,yes,servo error
+E115,M07OOM1-03,Motion Error,Servo axis error read failed,error,yes,servo error
+E116,M07OOM1-04,Motion Error,Servo axis status read failed,error,yes,servo error
+E117,M99OOM1-09,Motion Error,Servo home not done,error,yes,servo error
+E118,M03OOM1-01,Motion Error,Servo home timeout,error,yes,servo error
+E119,M03OOM1-02,Motion Error,Servo move timeout,error,yes,servo error
+E120,M99OOM1-10,Motion Error,Servo drive error,error,yes,servo error
+E121,M02OOM1-01,Motion Error,Servo position not in tolerance,error,yes,servo error
+E123,M99OOM1-11,Motion Error,Servo move aborted,error,yes,servo error
+E124,M99OOM1-12,Motion Error,Servo home aborted,error,yes,servo error
+
+# ---- Cylinders (FB_CylinderSD) ----
+E101,C01PNCY-01,Cylinder Error,Cylinder home sensor timeout,error,yes,Cylinder error
+E102,C02PNCY-01,Cylinder Error,Cylinder work sensor timeout,error,yes,Cylinder error
+E103,C99PNVD-01,Cylinder Error,Cylinder home solenoid valve error,error,yes,Cylinder error
+E104,C99PNVD-02,Cylinder Error,Cylinder work solenoid valve error,error,yes,Cylinder error
+E107,C99PNCY-01,Cylinder Error,Cylinder unsafe to home,error,yes,Cylinder error
+E108,C99PNCY-02,Cylinder Error,Cylinder unsafe to work,error,yes,Cylinder error
+E109,C99PNSE-01,Cylinder Error,Cylinder both sensors triggered,error,yes,Cylinder error
+
+# ---- Vacuum (FB_VacuumSD) ----
+E201,U01VGVV-01,Vacuum Error,Vacuum blow off timeout,error,yes,Vacuum error
+E202,U01VGVV-02,Vacuum Error,Vacuum blow on timeout,error,yes,Vacuum error
+E203,U01VGSR-01,Vacuum Error,Vacuum feedback error,error,yes,Vacuum error
+E204,U01VGVV-03,Vacuum Error,Vacuum off timeout,error,yes,Vacuum error
+E205,U01VGVV-04,Vacuum Error,Vacuum on timeout,error,yes,Vacuum error
+
+# ---- Barcode scanners (FB_ScannerSD) ----
+E101,T06OOOO-01,Scanning Error,Scanner connection timeout,error,yes,Scanner error
+E102,T06OOOO-02,Scanning Error,Scanner disconnection timeout,error,yes,Scanner error
+E103,T06OOOO-03,Scanning Error,Scanner disconnected,error,yes,Scanner error
+E104,T06OOOO-04,Scanning Error,Scanner response timeout,error,yes,Scanner error
+E107,T01OOOO-01,Scanning Error,Scanner trigger timeout,error,yes,Scanner error
+
+# ---- Vision (FB_VisionSD) ----
+E101,V03VSDV-01,Vision Error,Vision connection timeout,error,yes,Vision error
+E102,V03VSDV-02,Vision Error,Vision disconnection timeout,error,yes,Vision error
+E103,V03VSDV-03,Vision Error,Vision disconnected,error,yes,Vision error
+E104,V03VSDV-04,Vision Error,Vision response timeout,error,yes,Vision error
+E107,V99VSDV-01,Vision Error,Vision trigger timeout,error,yes,Vision error
+
+# ---- Epson robot (FB_RobotSD) ----
+E101,M07RBDR-01,Motion Error,Robot heartbeat communication lost,error,yes,Robot error
+E102,M99RBDR-01,Motion Error,Robot mode not changed,error,yes,Robot error
+E103,M99RBDR-02,Motion Error,Robot system error,error,yes,Robot error
+E104,M99RBDR-03,Motion Error,Robot process error,error,yes,Robot error
+E105,M99RBDR-04,Motion Error,Robot error,error,yes,Robot error
+E108,M03RBDR-01,Motion Error,Robot process timeout on sequence number,error,yes,Robot error
+E109,M03RBDR-02,Motion Error,Robot process timeout on stack number,error,yes,Robot error
+E110,M03RBDR-03,Motion Error,Robot process timeout on blister number,error,yes,Robot error
+E111,M03RBDR-04,Motion Error,Robot process timeout on status number,error,yes,Robot error
+E112,M03RBDR-05,Motion Error,Robot process timeout on calibration number,error,yes,Robot error
+E113,M03RBDR-06,Motion Error,Robot process timeout on robot speed,error,yes,Robot error
+E114,M99RBDR-05,Motion Error,Robot not switching to running,error,yes,Robot error
+
+# ---- KUKA robot (FB_RobotKukaSD) ----
+RE01,M07RBDR-02,Motion Error,Robot heartbeat lost,error,yes,Robot error
+RE02,M99RBDR-06,Motion Error,Robot mode not changed,error,yes,Robot error
+RE03,M99RBDR-07,Motion Error,Robot speed not matching,error,yes,Robot error
+RE04,M02RBDR-01,Motion Error,Robot wrong part position,error,yes,Robot error
+RE05,M99RBDR-08,Motion Error,Robot wrong sequence number,error,yes,Robot error
+RE06,M03RBDR-07,Motion Error,Robot running timeout,error,yes,Robot error
+RE07,M02RBDR-02,Motion Error,Robot moving to wrong stacker position,error,yes,Robot error
+RE08,M03RBDR-08,Motion Error,Robot sequence completion timeout,error,yes,Robot error
+
+# ---- Safety (FB_SafetySD) ----
+E201,F01ESOO-01,Safety Error,Emergency stop pressed,critical,yes,safety error
+E202,F02SCOO-01,Safety Error,Door open,critical,yes,safety error
+E203,F02SCOO-02,Safety Error,Light curtain interrupted,critical,yes,safety error
+
+# ---- Module sequences (Alarm_Helper) ----
+T101,M03CVSP-01,Motion Error,Unit carrier reaching timeout at the scanning module,error,yes,Timeout
+T102,M03CVSP-02,Motion Error,Conveyor unit carrier feedback timeout,error,yes,Timeout
+T604,M03ULSP-01,Motion Error,No unit carrier detected at the unloading pick position,error,yes,Timeout
+T608,M03ULSP-02,Motion Error,Unloading lifter unit carrier presence failed,error,yes,Timeout
+T613,M03ULSP-03,Motion Error,NG unit carrier not detected at NG entry,error,yes,Timeout
+T614,M03ULSP-04,Motion Error,NG unit carrier not detected at NG exit,error,yes,Timeout
+T612,O99ULOO-01,Others,NG tray full,error,yes,NgTrayFull
+T102,S02LOSP-01,Sensor Error,Unit carrier presence sensor not detected at the loader,error,yes,Sensor Failure
+T103,S02LOSP-02,Sensor Error,Unit carrier presence sensor 2 not detected at the loader,error,yes,Sensor Failure
+S101,S02DSSR-01,Sensor Error,Dispense station unit carrier pressure feedback 1 failed,error,yes,Sensor Failure
+S102,S02DSSR-02,Sensor Error,Dispense station unit carrier pressure feedback 2 failed,error,yes,Sensor Failure
+S101,M99DSOO-01,Motion Error,Dispense station CNC error,error,yes,CNC Error
+S102,M99DSOO-02,Motion Error,Dispense station CNC error state,error,yes,CNC Error
