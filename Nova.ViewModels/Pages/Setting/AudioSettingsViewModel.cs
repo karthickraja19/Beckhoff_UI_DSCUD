@@ -401,6 +401,8 @@ namespace Nova.ViewModels.Pages.Audio
                 Manual.OnShown();
             else if (IsCncTab)
                 Cnc.OnShown();
+            else if (IsDoorLockTab)
+                DoorLock.OnShown();
         }
 
         /// <summary>Leaving the page abandons an open Hardware Setting dialog.</summary>

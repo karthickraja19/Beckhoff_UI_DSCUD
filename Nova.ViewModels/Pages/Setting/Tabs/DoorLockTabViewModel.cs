@@ -156,11 +156,13 @@ namespace Nova.ViewModels.Pages.Audio
                 var failed = new List<string>();
                 foreach (DoorLockRow row in rows)
                 {
-                    if (!await _io.WriteOutputAsync(row.Name, unlock))
+                    // True only when the PLC held the value written (the card reads it back), so show
+                    // it now: the I/O read after a write can still be the one from before it.
+                    if (await _io.WriteOutputAsync(row.Name, unlock))
+                        row.IsUnlocked = unlock;
+                    else
                         failed.Add(row.Label);
                 }
-
-                Refresh();
 
                 if (_log != null && _session != null)
                     _log.Action(_session.UserName, (int)_session.Level, (unlock ? "unlocked " : "locked ") + what
