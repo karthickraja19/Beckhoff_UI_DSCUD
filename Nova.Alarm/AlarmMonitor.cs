@@ -172,6 +172,13 @@ namespace Nova.Alarm
 
             PublishActiveAlarms();
 
+            // The alarm CSV (AlarmLog) is written whether or not there is a database.
+            foreach (AlarmRecord alarm in changes.Started)
+                WriteAlarmLog("Started", alarm);
+
+            foreach (AlarmRecord alarm in changes.Ended)
+                WriteAlarmLog("Ended", alarm);
+
             QueueSave(() =>
             {
                 foreach (AlarmRecord alarm in changes.Started)
@@ -274,6 +281,21 @@ namespace Nova.Alarm
                 // A faulty screen must not stop alarm updates.
                 LogError("An ActiveAlarmsChanged handler failed", ex);
             }
+        }
+
+        /// <summary>
+        /// One row in the alarm CSV (<c>C:\TEAL_Log_Data\AlarmLog</c>): Station = the alarm's
+        /// type, Message = event, code and description, ErrorMessage = how long it lasted
+        /// (on an end row). Logger.WriteLog never throws.
+        /// </summary>
+        private static void WriteAlarmLog(string state, AlarmRecord alarm)
+        {
+            string duration = alarm.EndTime.HasValue
+                ? "Duration " + (alarm.EndTime.Value - alarm.StartTime).ToString(@"hh\:mm\:ss")
+                : "";
+
+            Logger.WriteLog(LogType.AlarmError, "Alarm", alarm.ErrorType ?? "",
+                state + " " + alarm.ErrorCode + " - " + alarm.ErrorDetail, duration);
         }
 
         private static void LogError(string message, Exception ex)
