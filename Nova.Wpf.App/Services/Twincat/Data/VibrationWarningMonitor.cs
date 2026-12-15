@@ -17,9 +17,8 @@ namespace Nova.Wpf.App.Services.Twincat
     /// <remarks>
     /// The bits are ADS notifications <see cref="PlcSubscriptions.Watch(string, Type)"/>ed for
     /// the life of the HMI. The PLC decides what is a warning; this only tells the operator.
-    /// The PLC latches these bits until Reset, so a pop-up comes once per rise: a bit that
-    /// stays TRUE does not repeat it, and it comes again after the bit has gone FALSE and
-    /// TRUE again. Bits that rise within <see cref="Gather"/> of each other share one pop-up.
+    /// A pop-up comes once per rise: a bit that stays TRUE does not repeat it, and it comes
+    /// again after the bit has gone FALSE and TRUE again. Bits that rise within <see cref="Gather"/> of each other share one pop-up.
     /// A bit already TRUE when the HMI starts is a rise. Nothing is written to the PLC.
     /// </remarks>
     public sealed class VibrationWarningMonitor : IDisposable
@@ -144,9 +143,7 @@ namespace Nova.Wpf.App.Services.Twincat
             }
 
             string message = (station.Length > 0 ? "Station: " + station + nl + nl : string.Empty)
-                + string.Join(nl + nl, blocks)
-                + nl + nl
-                + "The PLC holds the warning until it is reset (Setting > Manual > Vibration > Reset).";
+                + string.Join(nl + nl, blocks);
 
             try
             {

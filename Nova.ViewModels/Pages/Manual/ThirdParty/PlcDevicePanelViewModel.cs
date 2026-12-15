@@ -122,6 +122,9 @@ namespace Nova.ViewModels.Pages.Manual
         public string Range => Min.ToString("0.###", CultureInfo.InvariantCulture) + " to " + Max.ToString("0.###", CultureInfo.InvariantCulture)
                                + (Unit.Length > 0 ? " " + Unit : string.Empty);
 
+        /// <summary>The hint shown in the entry box while it is empty ("Enter 0 to 1000"); blank shows none.</summary>
+        public string Placeholder { get; set; } = string.Empty;
+
         /// <summary>What the operator typed.</summary>
         [ObservableProperty]
         private string _text = string.Empty;
@@ -164,6 +167,12 @@ namespace Nova.ViewModels.Pages.Manual
         public IReadOnlyList<DeviceSetting> Items { get; }
 
         public IRelayCommand ApplyCommand { get; internal set; }
+
+        /// <summary>True when the card has a Clear button that empties its entry boxes.</summary>
+        public bool CanClear { get; internal set; }
+
+        /// <summary>Empties the entry boxes only; nothing is sent to the PLC.</summary>
+        public IRelayCommand ClearCommand { get; internal set; }
     }
 
     /// <summary>A button: a one-shot command the PLC acts on.</summary>
@@ -349,7 +358,22 @@ namespace Nova.ViewModels.Pages.Manual
             return new DeviceReading(label, key, string.Empty, 0, true);
         }
 
+        /// <summary>A setting whose entry box shows a hint while it is empty: <paramref name="placeholder"/>, else the allowed range.</summary>
+        protected static DeviceSetting Limit(string label, string key, string unit, double min, double max, int decimals,
+            string placeholder = null)
+        {
+            var setting = new DeviceSetting(label, key, unit, min, max, decimals);
+            setting.Placeholder = string.IsNullOrEmpty(placeholder) ? "Enter " + setting.Range : placeholder;
+            return setting;
+        }
+
         protected void AddSettings(string title, string applyLabel, string applyKey, params DeviceSetting[] settings)
+        {
+            AddSettings(title, applyLabel, applyKey, false, settings);
+        }
+
+        /// <param name="canClear">Adds a Clear button that empties the card's entry boxes (the PLC is not written).</param>
+        protected void AddSettings(string title, string applyLabel, string applyKey, bool canClear, params DeviceSetting[] settings)
         {
             List<DeviceSetting> mapped = settings.Where(s => _service != null && _service.Has(s.Key)).ToList();
             if (mapped.Count == 0)
@@ -358,6 +382,8 @@ namespace Nova.ViewModels.Pages.Manual
             var group = new DeviceSettingGroup(title, applyLabel,
                 applyKey != null && _service.Has(applyKey) ? applyKey : null, mapped);
             group.ApplyCommand = new AsyncRelayCommand(() => ApplyAsync(group), () => CanOperate);
+            group.CanClear = canClear;
+            group.ClearCommand = new RelayCommand(() => ClearGroup(group));
             SettingGroups.Add(group);
         }
 
@@ -463,6 +489,18 @@ namespace Nova.ViewModels.Pages.Manual
                 if (applyKey != null)
                     await service.PulseAsync(SelectedDeviceIndex, applyKey);
             });
+        }
+
+        /// <summary>Empties the card's entry boxes and their error marks. The PLC's values are untouched.</summary>
+        private void ClearGroup(DeviceSettingGroup group)
+        {
+            foreach (DeviceSetting setting in group.Items)
+            {
+                setting.Text = string.Empty;
+                setting.Error = null;
+            }
+
+            SetAction(group.Title + ": entry boxes cleared (the values in the PLC are unchanged).", false);
         }
 
         private void SetAction(string text, bool failed)

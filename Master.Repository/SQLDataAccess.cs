@@ -759,6 +759,7 @@ namespace Master.Repository
                 command.ExecuteNonQuery();
             }
         }
+
         public int InsertAlarm(string shift, string alarmType, string alarmCode, string alarmDescription, DateTime startTime, DateTime? endTime)
         {
             const string query = @"

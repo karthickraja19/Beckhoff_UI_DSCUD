@@ -166,17 +166,15 @@ namespace Nova.ViewModels.Pages.Manual
             AddSwitch("Monitoring", "Monitoring", "Reads vibration and temperature continuously and checks them against the limits. "
                 + "Switch it off to read the sensor's settings.");
 
-            AddCommand("Read", "ReadSettings", "Download");
-            AddCommand("Reset", "Reset", "RotateCcw");
-
-            AddSettings("Health limits", null, null,
-                new DeviceSetting("Vibration minimum", "VibrationMin", "", 0, 1000, 3),
-                new DeviceSetting("Vibration maximum", "VibrationMax", "", 0, 1000, 3),
-                new DeviceSetting("Over-jerk limit", "OverJerkLimit", "", 0, 1000, 3),
-                new DeviceSetting("Temperature minimum", "TemperatureMin", "°C", -40, 150, 1),
-                new DeviceSetting("Temperature maximum", "TemperatureMax", "°C", -40, 150, 1),
-                new DeviceSetting("Over-temperature limit", "OverTemperatureLimit", "°C", -40, 150, 1),
-                new DeviceSetting("Scale factor", "ScaleFactor", "", 0, 100, 4));
+          //  AddCommand("Read", "ReadSettings", "Download");
+            AddSettings("Health limits", null, null, true,
+                Limit("Vibration minimum", "VibrationMin", "", 0, 1000, 3, "0.00"),
+                Limit("Vibration maximum", "VibrationMax", "", 0, 1000, 3, "65.35"),
+                Limit("Over-jerk limit", "OverJerkLimit", "", 0, 1000, 3, "65.35"),
+                Limit("Temperature minimum", "TemperatureMin", "°C", -40, 150, 1, "0"),
+                Limit("Temperature maximum", "TemperatureMax", "°C", -40, 150, 1, "105"),
+                Limit("Over-temperature limit", "OverTemperatureLimit", "°C", -40, 150, 1, "105"));
+               // new DeviceSetting("Scale factor", "ScaleFactor", "", 0, 100, 4))
 
             AddReadings("Live",
                 Number("Vibration (RMS velocity)", "Vibration", "", 3),
