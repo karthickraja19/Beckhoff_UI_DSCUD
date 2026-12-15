@@ -125,6 +125,9 @@ namespace Nova.ViewModels.Pages.Manual
         /// <summary>The hint shown in the entry box while it is empty ("Enter 0 to 1000"); blank shows none.</summary>
         public string Placeholder { get; set; } = string.Empty;
 
+        /// <summary>True when the entry box stays empty (showing the placeholder) instead of starting from the value in use.</summary>
+        public bool StartsEmpty { get; set; }
+
         /// <summary>What the operator typed.</summary>
         [ObservableProperty]
         private string _text = string.Empty;
@@ -168,10 +171,10 @@ namespace Nova.ViewModels.Pages.Manual
 
         public IRelayCommand ApplyCommand { get; internal set; }
 
-        /// <summary>True when the card has a Clear button that empties its entry boxes.</summary>
+        /// <summary>True when the card has a Reset button that sets its values in the PLC to 0.</summary>
         public bool CanClear { get; internal set; }
 
-        /// <summary>Empties the entry boxes only; nothing is sent to the PLC.</summary>
+        /// <summary>Writes 0 to every value of the card in the PLC and empties the entry boxes.</summary>
         public IRelayCommand ClearCommand { get; internal set; }
     }
 
@@ -364,6 +367,7 @@ namespace Nova.ViewModels.Pages.Manual
         {
             var setting = new DeviceSetting(label, key, unit, min, max, decimals);
             setting.Placeholder = string.IsNullOrEmpty(placeholder) ? "Enter " + setting.Range : placeholder;
+            setting.StartsEmpty = true;
             return setting;
         }
 
@@ -372,7 +376,7 @@ namespace Nova.ViewModels.Pages.Manual
             AddSettings(title, applyLabel, applyKey, false, settings);
         }
 
-        /// <param name="canClear">Adds a Clear button that empties the card's entry boxes (the PLC is not written).</param>
+        /// <param name="canClear">Adds a Reset button that writes 0 to every value of the card in the PLC.</param>
         protected void AddSettings(string title, string applyLabel, string applyKey, bool canClear, params DeviceSetting[] settings)
         {
             List<DeviceSetting> mapped = settings.Where(s => _service != null && _service.Has(s.Key)).ToList();
@@ -383,7 +387,7 @@ namespace Nova.ViewModels.Pages.Manual
                 applyKey != null && _service.Has(applyKey) ? applyKey : null, mapped);
             group.ApplyCommand = new AsyncRelayCommand(() => ApplyAsync(group), () => CanOperate);
             group.CanClear = canClear;
-            group.ClearCommand = new RelayCommand(() => ClearGroup(group));
+            group.ClearCommand = new AsyncRelayCommand(() => ClearGroupAsync(group), () => CanOperate);
             SettingGroups.Add(group);
         }
 
@@ -491,16 +495,26 @@ namespace Nova.ViewModels.Pages.Manual
             });
         }
 
-        /// <summary>Empties the card's entry boxes and their error marks. The PLC's values are untouched.</summary>
-        private void ClearGroup(DeviceSettingGroup group)
+        /// <summary>
+        /// Sets every value of the card to 0 in the PLC (written and read back like any other
+        /// write) and empties the entry boxes and their error marks.
+        /// </summary>
+        private async Task ClearGroupAsync(DeviceSettingGroup group)
         {
+            if (!CanOperate || !group.CanClear)
+                return;
+
             foreach (DeviceSetting setting in group.Items)
             {
                 setting.Text = string.Empty;
                 setting.Error = null;
             }
 
-            SetAction(group.Title + ": entry boxes cleared (the values in the PLC are unchanged).", false);
+            var zeros = new Dictionary<string, double>();
+            foreach (DeviceSetting setting in group.Items)
+                zeros[setting.Key] = 0;
+
+            await SendAsync("Reset " + group.Title.ToLowerInvariant(), service => service.WriteAsync(SelectedDeviceIndex, zeros));
         }
 
         private void SetAction(string text, bool failed)
@@ -596,6 +610,12 @@ namespace Nova.ViewModels.Pages.Manual
             {
                 double value;
                 setting.Error = null;
+                if (setting.StartsEmpty)
+                {
+                    setting.Text = string.Empty;
+                    continue;
+                }
+
                 setting.Text = IsAvailable && device >= 0 && _service.TryGetNumber(device, setting.ReadBackKey, out value)
                     ? value.ToString("F" + Math.Max(0, setting.Decimals), CultureInfo.InvariantCulture)
                     : string.Empty;
@@ -610,7 +630,10 @@ namespace Nova.ViewModels.Pages.Manual
             foreach (DeviceSwitch toggle in Switches)
                 toggle.ToggleCommand.NotifyCanExecuteChanged();
             foreach (DeviceSettingGroup group in SettingGroups)
+            {
                 group.ApplyCommand.NotifyCanExecuteChanged();
+                group.ClearCommand.NotifyCanExecuteChanged();
+            }
         }
 
         /// <summary>The tab came on screen: the device's values are followed.</summary>
