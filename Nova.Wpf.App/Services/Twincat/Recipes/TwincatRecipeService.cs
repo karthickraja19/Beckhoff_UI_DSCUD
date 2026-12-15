@@ -572,9 +572,9 @@ namespace Nova.Wpf.App.Services.Twincat
 
                     int offset = (row * maxAxes + (column.Value - 1)) * AxisMoveSize;   // Step[row, axis]
                     PutReal(table.Step, offset, value);
-                    PutReal(table.Step, offset + 8, motion != null && motion.Speed > 0 ? motion.Speed : taught);
-                    PutReal(table.Step, offset + 16, motion != null && motion.Acceleration > 0 ? motion.Acceleration : taught);
-                    PutReal(table.Step, offset + 24, motion != null && motion.Deceleration > 0 ? motion.Deceleration : taught);
+                    PutReal(table.Step, offset + 8, motion != null && motion.Speed > 0 ? motion.Speed : motion.Speed);
+                    PutReal(table.Step, offset + 16, motion != null && motion.Acceleration > 0 ? motion.Acceleration : motion.Acceleration);
+                    PutReal(table.Step, offset + 24, motion != null && motion.Deceleration > 0 ? motion.Deceleration : motion.Deceleration);
                 }
             }
 
