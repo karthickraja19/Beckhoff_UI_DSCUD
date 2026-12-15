@@ -196,6 +196,7 @@ namespace Nova.Wpf.App
                 _serviceProvider.GetRequiredService<HashKeyGuard>().Start();
                 _serviceProvider.GetRequiredService<NozzleHealthGuard>().Start();
                 _serviceProvider.GetRequiredService<ValveSerialMonitor>().Start();
+                _serviceProvider.GetRequiredService<VibrationWarningMonitor>().Start();
                 _serviceProvider.GetRequiredService<MesStateReporter>().Start();
                 _serviceProvider.GetRequiredService<AlarmPopupHost>().Start();
                 _serviceProvider.GetRequiredService<NgStatistics>().Start();
@@ -793,6 +794,12 @@ namespace Nova.Wpf.App
             // Manual > Dispenser, Weighing and Vibration: the third-party devices the PLC drives
             // over RS-232 / RS-485, each a PLC data block named in the symbol map.
             services.AddSingleton<IThirdPartyDevices>(new TwincatThirdPartyDevices(plc, subscriptions, plcMap.ThirdPartyDevices));
+
+            // A pop-up whenever a vibration sensor's warning or over-limit bit goes TRUE,
+            // whatever page is on screen (the bits are Watched for the life of the HMI).
+            services.AddSingleton(sp => new VibrationWarningMonitor(
+                subscriptions, plcMap.ThirdPartyDevices.Vibration, sp.GetRequiredService<IDialogService>(),
+                () => sp.GetRequiredService<IStationProfileService>().Current.Station));
 
             // The Home page's Homing button: sets the PLC's home command bit TRUE and
             // waits for the PLC's homing-done bit. The PLC owns the homing sequence.
@@ -1622,6 +1629,7 @@ namespace Nova.Wpf.App
             _serviceProvider.GetService<IdleLogoutService>()?.Dispose();
             _serviceProvider.GetService<GlueWarningMonitor>()?.Stop();
             _serviceProvider.GetService<ValveSerialMonitor>()?.Dispose();
+            _serviceProvider.GetService<VibrationWarningMonitor>()?.Dispose();
             _serviceProvider.GetService<MachineHealthRecorder>()?.Stop();   // writes the segment under way
             Master.Scheduler.ScheduleJobs.Shutdown();
 

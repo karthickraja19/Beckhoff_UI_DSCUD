@@ -1,0 +1,197 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading.Tasks;
+using Nova.Abstractions.Services;
+using Nova.Alarm;
+using Nova.Wpf.App.Services.Twincat.Mapping;
+using Teal.Library.Log;
+
+namespace Nova.Wpf.App.Services.Twincat
+{
+    /// <summary>
+    /// Shows a pop-up when a vibration sensor's warning or over-limit bit goes TRUE
+    /// (symbol map ThirdPartyDevices.Vibration: VibrationWarning, OverJerk,
+    /// TemperatureWarning, OverTemperature), whatever page is on screen.
+    /// </summary>
+    /// <remarks>
+    /// The bits are ADS notifications <see cref="PlcSubscriptions.Watch(string, Type)"/>ed for
+    /// the life of the HMI. The PLC decides what is a warning; this only tells the operator.
+    /// The PLC latches these bits until Reset, so a pop-up comes once per rise: a bit that
+    /// stays TRUE does not repeat it, and it comes again after the bit has gone FALSE and
+    /// TRUE again. Bits that rise within <see cref="Gather"/> of each other share one pop-up.
+    /// A bit already TRUE when the HMI starts is a rise. Nothing is written to the PLC.
+    /// </remarks>
+    public sealed class VibrationWarningMonitor : IDisposable
+    {
+        private static readonly TimeSpan Gather = TimeSpan.FromMilliseconds(500);
+
+        /// <summary>The map keys that raise the pop-up, with the words shown for them.</summary>
+        private static readonly KeyValuePair<string, string>[] Conditions =
+        {
+            new KeyValuePair<string, string>("VibrationWarning", "Vibration warning"),
+            new KeyValuePair<string, string>("OverJerk", "Over-jerk"),
+            new KeyValuePair<string, string>("TemperatureWarning", "Temperature warning"),
+            new KeyValuePair<string, string>("OverTemperature", "Over-temperature"),
+        };
+
+        private readonly PlcSubscriptions _subscriptions;
+        private readonly IDialogService _dialog;
+        private readonly Func<string> _station;
+        private readonly Dictionary<string, Watched> _watched = new Dictionary<string, Watched>(StringComparer.OrdinalIgnoreCase);
+        private readonly object _sync = new object();
+        private readonly List<Watched> _pending = new List<Watched>();
+        private bool _flushScheduled;
+        private bool _started;
+
+        public VibrationWarningMonitor(PlcSubscriptions subscriptions, DeviceBlockSymbols block, IDialogService dialog, Func<string> station = null)
+        {
+            _station = station;
+            _subscriptions = subscriptions ?? throw new ArgumentNullException(nameof(subscriptions));
+            _dialog = dialog ?? throw new ArgumentNullException(nameof(dialog));
+
+            List<DeviceInstanceSymbol> instances = (block ?? new DeviceBlockSymbols()).MappedInstances.ToList();
+            for (int n = 0; n < instances.Count; n++)
+            {
+                string sensor = string.IsNullOrWhiteSpace(instances[n].Name) ? "Vibration sensor " + (n + 1) : instances[n].Name.Trim();
+                foreach (KeyValuePair<string, string> condition in Conditions)
+                {
+                    DeviceMemberSymbol member = block.Member(condition.Key);
+                    if (member == null || !string.Equals((member.Type ?? string.Empty).Trim(), "BOOL", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string path = instances[n].Path.Trim() + "." + member.Symbol.Trim();
+                    _watched[path] = new Watched(path, n, sensor, condition.Value);
+                }
+            }
+        }
+
+        /// <summary>False when the map names none of the four bits: nothing is watched.</summary>
+        public bool IsAvailable => _watched.Count > 0;
+
+        public void Start()
+        {
+            if (_started || _watched.Count == 0)
+                return;
+
+            _started = true;
+            _subscriptions.ValueChanged += OnValueChanged;
+            foreach (Watched watched in _watched.Values)
+                _subscriptions.Watch(watched.Path, typeof(bool));
+        }
+
+        public void Stop()
+        {
+            if (!_started)
+                return;
+
+            _started = false;
+            _subscriptions.ValueChanged -= OnValueChanged;
+        }
+
+        public void Dispose()
+        {
+            Stop();
+        }
+
+        /// <summary>Runs on the ADS thread: nothing slow.</summary>
+        private void OnValueChanged(object sender, string symbol)
+        {
+            Watched watched;
+            bool on;
+            if (!_watched.TryGetValue(symbol, out watched) || !_subscriptions.TryGet(symbol, out on))
+                return;
+
+            bool schedule = false;
+            lock (_sync)
+            {
+                bool rose = on && !watched.IsOn;
+                watched.IsOn = on;
+                if (!rose)
+                    return;
+
+                _pending.Add(watched);
+                if (!_flushScheduled)
+                    _flushScheduled = schedule = true;
+            }
+
+            if (schedule)
+                Task.Delay(Gather).ContinueWith(_ => Show(), TaskScheduler.Default);
+        }
+
+        private void Show()
+        {
+            List<Watched> rose;
+            lock (_sync)
+            {
+                rose = _pending.ToList();
+                _pending.Clear();
+                _flushScheduled = false;
+            }
+
+            if (rose.Count == 0)
+                return;
+
+            string station = Station();
+            string nl = Environment.NewLine;
+            var blocks = new List<string>();
+            var lines = new List<string>();
+            foreach (var sensor in rose.GroupBy(w => w.Index).OrderBy(g => g.Key))
+            {
+                string conditions = string.Join(", ", sensor.Select(w => w.Condition));
+                blocks.Add("Device: " + sensor.First().Sensor + nl + "Warning: " + conditions);
+                lines.Add(sensor.First().Sensor + ": " + conditions);
+            }
+
+            string message = (station.Length > 0 ? "Station: " + station + nl + nl : string.Empty)
+                + string.Join(nl + nl, blocks)
+                + nl + nl
+                + "The PLC holds the warning until it is reset (Setting > Manual > Vibration > Reset).";
+
+            try
+            {
+                Logger.WriteLog(LogType.Info, "Vibration", "Sensor",
+                    "[Error/Alert] " + (station.Length > 0 ? station + ": " : string.Empty) + string.Join("; ", lines), string.Empty);
+                _dialog.ShowWarning(message, "Vibration sensor warning");
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLog(LogType.Error, "Vibration", "Sensor", "The vibration warning pop-up failed: " + ex.Message, ex.ToString());
+            }
+        }
+
+        private string Station()
+        {
+            try
+            {
+                return (_station != null ? _station() : null)?.Trim() ?? string.Empty;
+            }
+            catch (Exception)
+            {
+                return string.Empty;
+            }
+        }
+
+        private sealed class Watched
+        {
+            public Watched(string path, int index, string sensor, string condition)
+            {
+                Path = path;
+                Index = index;
+                Sensor = sensor;
+                Condition = condition;
+            }
+
+            public string Path { get; }
+
+            public int Index { get; }
+
+            public string Sensor { get; }
+
+            public string Condition { get; }
+
+            /// <summary>The last value seen; changed under the monitor's lock.</summary>
+            public bool IsOn { get; set; }
+        }
+    }
+}

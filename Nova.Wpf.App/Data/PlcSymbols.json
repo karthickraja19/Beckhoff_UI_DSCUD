@@ -921,15 +921,19 @@
       "Instances": [
         {
           "Name": "Vibration sensor 1",
-          "Path": "MAIN.vibration.vibsen_data[1]"
+          "Path": "MAIN.vibrationcall.vibsen_data[1]"
         },
         {
           "Name": "Vibration sensor 2",
-          "Path": "MAIN.vibration.vibsen_data[2]"
+          "Path": "MAIN.vibrationcall.vibsen_data[2]"
         },
         {
           "Name": "Vibration sensor 3",
-          "Path": "MAIN.vibration.vibsen_data[3]"
+          "Path": "MAIN.vibrationcall.vibsen_data[3]"
+        },
+        {
+          "Name": "Vibration sensor 4",
+          "Path": "MAIN.vibrationcall.vibsen_data[4]"
         }
       ],
       "PulseMilliseconds": 200,
@@ -1046,6 +1050,14 @@
         "Parity": {
           "Symbol": "status.parity",
           "Type": "UINT"
+        },
+        "BaudRateText": {
+          "Symbol": "status.Sbaudrate",
+          "Type": "STRING(50)"
+        },
+        "ParityText": {
+          "Symbol": "status.Sparity",
+          "Type": "STRING(50)"
         },
         "ModbusAddress": {
           "Symbol": "status.modbusaddress",

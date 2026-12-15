@@ -139,8 +139,7 @@ namespace Nova.ViewModels.Pages.Manual
     /// <summary>
     /// Manual &gt; Vibration: the vibration and temperature sensors (Banner QM30VT3, Modbus
     /// RS-485). Monitoring reads vibration and temperature continuously and checks them
-    /// against the health limits; the sensor's own settings (Fmax) are read and written
-    /// with monitoring off.
+    /// against the health limits; the sensor's own settings are read back with monitoring off.
     /// </summary>
     public sealed class VibrationSensorControlViewModel : PlcDevicePanelViewModel
     {
@@ -153,7 +152,7 @@ namespace Nova.ViewModels.Pages.Manual
             AlarmActiveKey = "AlarmActive";
             AlarmCodeKey = "AlarmCode";
 
-            AddIndicator("Data valid", "DataValid");
+           //AddIndicator("Data valid", "DataValid");
             AddIndicator("Busy", "Busy");
             AddIndicator("Vibration warning", "VibrationWarning", onIsBad: true);
             AddIndicator("Over-jerk", "OverJerk", onIsBad: true);
@@ -165,13 +164,10 @@ namespace Nova.ViewModels.Pages.Manual
             AddIndicator("Communication error", "CommError", onIsBad: true);
 
             AddSwitch("Monitoring", "Monitoring", "Reads vibration and temperature continuously and checks them against the limits. "
-                + "Switch it off to read or write the sensor's settings.");
+                + "Switch it off to read the sensor's settings.");
 
-            AddCommand("Read sensor settings", "ReadSettings", "Download");
-            AddCommand("Reset warnings", "Reset", "RotateCcw");
-
-            AddSettings("Sensor setting", "Write to sensor", "WriteSettings",
-                new DeviceSetting("Fmax setting", "Fmax", "", 0, 15, 0, readBackKey: "FmaxInUse"));
+            AddCommand("Read", "ReadSettings", "Download");
+            AddCommand("Reset", "Reset", "RotateCcw");
 
             AddSettings("Health limits", null, null,
                 new DeviceSetting("Vibration minimum", "VibrationMin", "", 0, 1000, 3),
@@ -187,9 +183,9 @@ namespace Nova.ViewModels.Pages.Manual
                 Number("Temperature", "Temperature", "°C", 1));
 
             AddReadings("Sensor settings (read back)",
-                Number("Fmax", "FmaxInUse", "", 0),
-                Number("Baud rate (code)", "BaudRate", "", 0),
-                Number("Parity (code)", "Parity", "", 0),
+               
+                Text("Baud rate", "BaudRateText"),
+                Text("Parity", "ParityText"),
                 Number("Modbus address", "ModbusAddress", "", 0),
                 Number("Axis (1 X, 2 Y, 3 Z)", "Axis", "", 0),
                 Number("Error id", "ErrorId", "", 0));
