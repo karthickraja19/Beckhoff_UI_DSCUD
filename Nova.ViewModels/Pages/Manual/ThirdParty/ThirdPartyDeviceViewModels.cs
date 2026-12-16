@@ -149,8 +149,12 @@ namespace Nova.ViewModels.Pages.Manual
             : base(service, dialog)
         {
             ConnectedKey = "Connected";
-            AlarmActiveKey = "AlarmActive";
-            AlarmCodeKey = "AlarmCode";
+
+            // The red warning banner at the top (like the dispenser's) shows while the PLC
+            // reports a communication error with the sensor; the PLC's alarm.berror is never set.
+            AlarmActiveKey = "CommError";
+            AlarmCodeKey = "ErrorId";
+            AlarmTitle = "Communication error: the sensor does not answer";
 
            //AddIndicator("Data valid", "DataValid");
             AddIndicator("Busy", "Busy");

@@ -298,7 +298,11 @@ namespace Nova.ViewModels.Pages.Manual
         /// <summary>The key of the PLC's auto flag: TRUE means the sequence owns the device.</summary>
         protected string AutoModeKey { get; set; }
 
+        /// <summary>The key of the flag that shows the red warning banner while it is TRUE.</summary>
         protected string AlarmActiveKey { get; set; }
+
+        /// <summary>First words of the banner, for a device whose PLC block has no alarm text (e.g. "Communication error").</summary>
+        protected string AlarmTitle { get; set; }
 
         protected string AlarmCodeKey { get; set; }
 
@@ -573,6 +577,9 @@ namespace Nova.ViewModels.Pages.Manual
         private string AlarmDescription(int device)
         {
             var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(AlarmTitle))
+                parts.Add(AlarmTitle);
+
             double code;
             if (AlarmCodeKey != null && _service.TryGetNumber(device, AlarmCodeKey, out code) && code != 0)
                 parts.Add("Code " + code.ToString("0", CultureInfo.InvariantCulture));
