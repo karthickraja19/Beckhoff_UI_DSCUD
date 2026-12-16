@@ -17,13 +17,25 @@ namespace Nova.Wpf.App.Services.Twincat
     /// <remarks>
     /// The bits are ADS notifications <see cref="PlcSubscriptions.Watch(string, Type)"/>ed for
     /// the life of the HMI. The PLC decides what is a warning; this only tells the operator.
-    /// A pop-up comes once per rise: a bit that stays TRUE does not repeat it, and it comes
-    /// again after the bit has gone FALSE and TRUE again. Bits that rise within <see cref="Gather"/> of each other share one pop-up.
-    /// A bit already TRUE when the HMI starts is a rise. Nothing is written to the PLC.
+    /// A pop-up comes when a bit rises, and again every <see cref="RepeatEvery"/> for as long as a
+    /// bit of that sensor stays TRUE (the limits are still not met); a bit that goes FALSE stops the
+    /// reminders, and a new rise gives a pop-up at once. Bits that rise within <see cref="Gather"/>
+    /// of each other share one pop-up. A bit already TRUE when the HMI starts is a rise.
+    /// The pop-up is yellow when it holds only the vibration warning, red when anything else is in it.
+    /// Nothing is written to the PLC.
     /// </remarks>
     public sealed class VibrationWarningMonitor : IDisposable
     {
         private static readonly TimeSpan Gather = TimeSpan.FromMilliseconds(500);
+
+        /// <summary>How long a bit may stay TRUE before its pop-up comes again.</summary>
+        private static readonly TimeSpan RepeatEvery = TimeSpan.FromMinutes(2);
+
+        /// <summary>How often the monitor looks for a pop-up that is due again.</summary>
+        private static readonly TimeSpan RepeatCheck = TimeSpan.FromSeconds(10);
+
+        /// <summary>The map key of the one condition that is a caution (yellow); every other one is red.</summary>
+        private const string CautionKey = "VibrationWarning";
 
         /// <summary>The map keys that raise the pop-up, with the words shown for them.</summary>
         private static readonly KeyValuePair<string, string>[] Conditions =
@@ -43,6 +55,7 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly List<Watched> _pending = new List<Watched>();
         private bool _flushScheduled;
         private bool _started;
+        private System.Threading.Timer _repeat;
 
         public VibrationWarningMonitor(PlcSubscriptions subscriptions, DeviceBlockSymbols block, IDialogService dialog, Func<string> station = null)
         {
@@ -66,7 +79,8 @@ namespace Nova.Wpf.App.Services.Twincat
                         continue;
 
                     string path = instances[n].Path.Trim() + "." + member.Symbol.Trim();
-                    _watched[path] = new Watched(path, n, sensor, condition.Value, namePath, stationPath);
+                    _watched[path] = new Watched(path, n, sensor, condition.Value, namePath, stationPath,
+                        string.Equals(condition.Key, CautionKey, StringComparison.OrdinalIgnoreCase));
                 }
             }
         }
@@ -116,6 +130,9 @@ namespace Nova.Wpf.App.Services.Twincat
                 _subscriptions.Watch(watched.Path, typeof(bool));
             foreach (KeyValuePair<string, Type> name in _names)
                 _subscriptions.Watch(name.Key, name.Value);
+
+            // The reminders: a pop-up comes back while a bit stays TRUE.
+            _repeat = new System.Threading.Timer(_ => CheckRepeat(), null, RepeatCheck, RepeatCheck);
         }
 
         public void Stop()
@@ -125,6 +142,37 @@ namespace Nova.Wpf.App.Services.Twincat
 
             _started = false;
             _subscriptions.ValueChanged -= OnValueChanged;
+            _repeat?.Dispose();
+            _repeat = null;
+        }
+
+        /// <summary>
+        /// A bit that has stayed TRUE for <see cref="RepeatEvery"/> since its last pop-up is due
+        /// again; so is everything else that is TRUE on the same sensor, so one pop-up holds it all.
+        /// Nothing is shown while the PLC is not live: the values held then are old.
+        /// </summary>
+        private void CheckRepeat()
+        {
+            if (!_started || !_subscriptions.IsLive)
+                return;
+
+            bool schedule = false;
+            lock (_sync)
+            {
+                DateTime now = DateTime.UtcNow;
+                var due = _watched.Values.Where(w => w.IsOn && now - w.LastShown >= RepeatEvery).Select(w => w.Index).Distinct().ToList();
+                foreach (Watched watched in _watched.Values.Where(w => w.IsOn && due.Contains(w.Index)))
+                {
+                    if (!_pending.Contains(watched))
+                        _pending.Add(watched);
+                }
+
+                if (_pending.Count > 0 && !_flushScheduled)
+                    _flushScheduled = schedule = true;
+            }
+
+            if (schedule)
+                Task.Delay(Gather).ContinueWith(_ => Show(), TaskScheduler.Default);
         }
 
         public void Dispose()
@@ -162,9 +210,15 @@ namespace Nova.Wpf.App.Services.Twincat
             List<Watched> rose;
             lock (_sync)
             {
-                rose = _pending.ToList();
+                rose = _pending.Distinct().ToList();
                 _pending.Clear();
                 _flushScheduled = false;
+
+                // A bit that went FALSE while the pop-up waited is not warned about.
+                rose = rose.Where(w => w.IsOn).ToList();
+                DateTime now = DateTime.UtcNow;
+                foreach (Watched watched in rose)
+                    watched.LastShown = now;
             }
 
             if (rose.Count == 0)
@@ -194,7 +248,11 @@ namespace Nova.Wpf.App.Services.Twincat
             try
             {
                 Logger.WriteLog(LogType.Info, "Vibration", "Sensor", "[Error/Alert] " + string.Join("; ", lines), string.Empty);
-                _dialog.ShowWarning(message, "Vibration sensor warning");
+                // Yellow when the pop-up holds only the vibration warning, red when anything else is in it.
+                if (rose.All(w => w.IsCaution))
+                    _dialog.ShowCaution(message, "Vibration sensor warning");
+                else
+                    _dialog.ShowError(message, "Vibration sensor warning");
             }
             catch (Exception ex)
             {
@@ -216,7 +274,7 @@ namespace Nova.Wpf.App.Services.Twincat
 
         private sealed class Watched
         {
-            public Watched(string path, int index, string sensor, string condition, string namePath, string stationPath)
+            public Watched(string path, int index, string sensor, string condition, string namePath, string stationPath, bool isCaution)
             {
                 Path = path;
                 Index = index;
@@ -224,7 +282,14 @@ namespace Nova.Wpf.App.Services.Twincat
                 Condition = condition;
                 NamePath = namePath;
                 StationPath = stationPath;
+                IsCaution = isCaution;
             }
+
+            /// <summary>True for the vibration warning (yellow); false for the others (red).</summary>
+            public bool IsCaution { get; }
+
+            /// <summary>When a pop-up last showed this bit (UTC); the reminder is due <see cref="RepeatEvery"/> later.</summary>
+            public DateTime LastShown { get; set; }
 
             /// <summary>Where the PLC keeps this sensor's device name, or null.</summary>
             public string NamePath { get; }

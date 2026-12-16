@@ -33,6 +33,9 @@ namespace Nova.Wpf.App.Services
         public void ShowWarning(string message, string title)
             => Post(() => Show(message, title, MessageBoxButton.OK, MessageBoxImage.Warning));
 
+        public void ShowCaution(string message, string title)
+            => Post(() => ShowDialog(message, title, AppDialogKind.Caution));
+
         public void ShowInfo(string message, string title)
             => Post(() => Show(message, title, MessageBoxButton.OK, MessageBoxImage.Information));
 

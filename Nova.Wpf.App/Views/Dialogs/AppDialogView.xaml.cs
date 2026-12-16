@@ -12,6 +12,7 @@ namespace Nova.Wpf.App.Views.Dialogs
         Error = 1,
         Confirm = 2,
         Warning = 3,
+        Caution = 4,
     }
 
     public partial class AppDialogView : UserControl, IDialogResultable<bool>
@@ -45,6 +46,14 @@ namespace Nova.Wpf.App.Views.Dialogs
                 case AppDialogKind.Warning:
                     IconText = "!";
                     AccentBrush = ResolveBrush("WarningBrush", Brushes.Orange);
+                    PrimaryButtonText = "OK";
+                    SecondaryButtonText = string.Empty;
+                    SecondaryVisibility = Visibility.Collapsed;
+                    break;
+
+                case AppDialogKind.Caution:
+                    IconText = "!";
+                    AccentBrush = ResolveBrush("CautionBrush", Brushes.Gold);
                     PrimaryButtonText = "OK";
                     SecondaryButtonText = string.Empty;
                     SecondaryVisibility = Visibility.Collapsed;

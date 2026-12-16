@@ -130,11 +130,15 @@ namespace Nova.ViewModels.Pages.Manual
                          + "The other buttons are locked for 20 seconds.",
                 lockSeconds: 20);
 
-            // Reset (next to Write to PLC) sets both limits to 0 in the PLC; the boxes start empty
-            // and show the placeholders.
+            // One input, the nominal value. Write to PLC sets the PLC's minimum to nominal - 1 and its
+            // maximum to nominal + 1 (grams): a weighing inside that band passes, outside it fails.
+            // Reset sets both limits to 0 in the PLC. The box starts empty and shows its placeholder.
             AddSettings("Pass / fail limits", null, null, true,
-                Limit("Minimum weight", "MinWeight", "g", 0, 1000, 4, "0"),
-                Limit("Maximum weight", "MaxWeight", "g", 0, 1000, 4, "30"));
+                new NominalSetting("Nominal value", "MinWeight", "MaxWeight", "g", 1, 999, 4, 1)
+                {
+                    Placeholder = "Nominal weight in g",
+                    StartsEmpty = true,
+                });
 
             AddReadings("Weight",
                 Number("Actual weight", "Weight", "g", 4),
@@ -168,9 +172,16 @@ namespace Nova.ViewModels.Pages.Manual
             AlarmCodeKey = "ErrorId";
             AlarmTitle = "Communication error: the sensor does not answer";
 
+            // The same banner also shows the PLC's limit warnings: the vibration warning is yellow,
+            // the others are red (so is the communication error above).
+            AddAlarmCondition("VibrationWarning", "Vibration warning: the vibration is outside the minimum / maximum limits.", isCaution: true);
+            AddAlarmCondition("OverJerk", "Over-jerk: the vibration has reached the over-jerk limit.");
+            AddAlarmCondition("TemperatureWarning", "Temperature warning: the temperature is outside the minimum / maximum limits.");
+            AddAlarmCondition("OverTemperature", "Over-temperature: the temperature has reached the over-temperature limit.");
+
            //AddIndicator("Data valid", "DataValid");
             //AddIndicator("Busy", "Busy");
-            AddIndicator("Vibration warning", "VibrationWarning", onIsBad: true);
+            AddIndicator("Vibration warning", "VibrationWarning", onIsCaution: true);
             AddIndicator("Over-jerk", "OverJerk", onIsBad: true);
             AddIndicator("Temperature warning", "TemperatureWarning", onIsBad: true);
             AddIndicator("Over-temperature", "OverTemperature", onIsBad: true);
@@ -184,12 +195,23 @@ namespace Nova.ViewModels.Pages.Manual
 
           //  AddCommand("Read", "ReadSettings", "Download");
             AddSettings("Health limits", null, null, true,
-                Limit("Vibration minimum", "VibrationMin", "mm/s", 0, 1000, 3, "0.00 mm/s"),
-                Limit("Vibration maximum", "VibrationMax", "mm/s", 0, 1000, 3, "65.35 mm/s"),
-                Limit("Over-jerk limit", "OverJerkLimit", "mm/s", 0, 1000, 3, "65.35 mm/s"),
-                Limit("Temperature minimum", "TemperatureMin", "°C", -40, 150, 1, "0 °C"),
-                Limit("Temperature maximum", "TemperatureMax", "°C", -40, 150, 1, "105 °C"),
-                Limit("Over-temperature limit", "OverTemperatureLimit", "°C", -40, 150, 1, "105 °C"));
+                Limit("Vibration minimum", "VibrationMin", "mm/s", 0, 1000, 3, "0.00 mm/s",
+                    note: "Machine idle is about 0.01 to 0.02 mm/s. Vibration warning (yellow) when the vibration falls below this."),
+                Limit("Vibration maximum", "VibrationMax", "mm/s", 0, 1000, 3, "65.35 mm/s",
+                    note: "Healthy running is about 0.5 to 2.8 mm/s; a typical maximum is 2.8 mm/s. "
+                          + "Vibration warning (yellow) when the vibration goes above this."),
+                Limit("Over-jerk limit", "OverJerkLimit", "mm/s", 0, 1000, 3, "65.35 mm/s",
+                    note: "A typical over-jerk limit is 4.5 mm/s. Over-jerk (red) when the vibration reaches this."),
+                Limit("Temperature minimum", "TemperatureMin", "°C", -40, 150, 1, "0 °C",
+                    note: "Temperature warning (red) when the temperature falls below this."),
+                Limit("Temperature maximum", "TemperatureMax", "°C", -40, 150, 1, "105 °C",
+                    note: "Temperature warning (red) when the temperature goes above this."),
+                Limit("Over-temperature limit", "OverTemperatureLimit", "°C", -40, 150, 1, "105 °C",
+                    note: "Over-temperature (red) when the temperature reaches this."));
+
+            AddGroupNote("Health limits", "The sensor measures the vibration as RMS velocity in mm/s and reports up to about 65.35 mm/s. "
+                + "Yellow is the vibration warning; every other warning and a communication error are red. "
+                + "While a limit is out, the warning pop-up comes back every 2 minutes.");
                // new DeviceSetting("Scale factor", "ScaleFactor", "", 0, 100, 4))
 
             AddReadings("Live",

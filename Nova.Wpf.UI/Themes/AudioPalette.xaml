@@ -105,6 +105,9 @@
     <SolidColorBrush x:Key="DangerBrush" Color="{StaticResource DangerColor}"/>
     <Color x:Key="WarningColor">#FFFF9500</Color>
     <SolidColorBrush x:Key="WarningBrush" Color="{StaticResource WarningColor}"/>
+    <!-- Yellow, one step below an error: the vibration warning (the other warnings stay red). -->
+    <Color x:Key="CautionColor">#FFFFCC00</Color>
+    <SolidColorBrush x:Key="CautionBrush" Color="{StaticResource CautionColor}"/>
     <Color x:Key="InfoColor">#FF007AFF</Color>
     <SolidColorBrush x:Key="InfoBrush" Color="{StaticResource InfoColor}"/>
 

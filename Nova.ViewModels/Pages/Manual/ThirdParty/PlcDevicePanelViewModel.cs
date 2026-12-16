@@ -15,11 +15,12 @@ namespace Nova.ViewModels.Pages.Manual
     /// <summary>A status lamp: on, off, or unknown (no value from the PLC).</summary>
     public partial class DeviceIndicator : ObservableObject
     {
-        public DeviceIndicator(string label, string key, bool onIsBad)
+        public DeviceIndicator(string label, string key, bool onIsBad, bool onIsCaution = false)
         {
             Label = label;
             Key = key;
             OnIsBad = onIsBad;
+            OnIsCaution = onIsCaution;
         }
 
         public string Label { get; }
@@ -29,17 +30,37 @@ namespace Nova.ViewModels.Pages.Manual
         /// <summary>True for a fault lamp (red when on), false for a good-state lamp (green when on).</summary>
         public bool OnIsBad { get; }
 
+        /// <summary>True for a lamp that is yellow when on (the vibration warning): a caution, not a fault.</summary>
+        public bool OnIsCaution { get; }
+
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(IsOn), nameof(IsKnown), nameof(IsGood), nameof(IsBad))]
+        [NotifyPropertyChangedFor(nameof(IsOn), nameof(IsKnown), nameof(IsGood), nameof(IsBad), nameof(IsCaution))]
         private bool? _state;
 
         public bool IsKnown => State.HasValue;
 
         public bool IsOn => State == true;
 
-        public bool IsGood => State == true && !OnIsBad;
+        public bool IsGood => State == true && !OnIsBad && !OnIsCaution;
 
         public bool IsBad => State == true && OnIsBad;
+
+        public bool IsCaution => State == true && OnIsCaution;
+    }
+
+    /// <summary>One line of a notes card: a short title (or none) and what to know about it.</summary>
+    public sealed class DeviceNote
+    {
+        public DeviceNote(string label, string text)
+        {
+            Label = label;
+            Text = text;
+        }
+
+        /// <summary>The input the note is about; null for a note that applies to the whole card.</summary>
+        public string Label { get; }
+
+        public string Text { get; }
     }
 
     /// <summary>A value the device reports, shown read only.</summary>
@@ -128,6 +149,9 @@ namespace Nova.ViewModels.Pages.Manual
         /// <summary>True when the entry box stays empty (showing the placeholder) instead of starting from the value in use.</summary>
         public bool StartsEmpty { get; set; }
 
+        /// <summary>What to know about this input (typical values, what the PLC does with it); shown in the card's notes. Blank shows none.</summary>
+        public string Note { get; set; } = string.Empty;
+
         /// <summary>What the operator typed.</summary>
         [ObservableProperty]
         private string _text = string.Empty;
@@ -146,6 +170,81 @@ namespace Nova.ViewModels.Pages.Manual
         {
             return double.TryParse(Text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
                 || double.TryParse(Text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+        }
+
+        /// <summary>The line under the label: what may be entered (the allowed range, unless a setting says more).</summary>
+        public virtual string Caption => Range;
+
+        /// <summary>Every PLC key the input reads or writes; each one must be in the symbol map, or the input is not offered.</summary>
+        public virtual IEnumerable<string> Keys
+        {
+            get { yield return Key; }
+        }
+
+        /// <summary>Adds what is written to the PLC for the value the operator entered (in the HMI's units).</summary>
+        public virtual void AddValues(IDictionary<string, double> values, double entered)
+        {
+            values[Key] = Math.Round(entered, Decimals);
+        }
+
+        /// <summary>The value in use as text, from what the PLC holds; "-" when it is not known.</summary>
+        public virtual string ReadCurrent(Func<string, double?> numberOf)
+        {
+            double? value = numberOf(ReadBackKey);
+            return value.HasValue ? FormatNumber(value.Value) : "-";
+        }
+
+        protected string FormatNumber(double value)
+        {
+            return value.ToString("F" + Math.Max(0, Decimals), CultureInfo.InvariantCulture) + (Unit.Length > 0 ? " " + Unit : string.Empty);
+        }
+    }
+
+    /// <summary>
+    /// One input, the nominal value, that sets a minimum and a maximum in the PLC: nominal minus
+    /// and plus the tolerance. A reading inside that band, ends included, passes; outside it fails
+    /// (the PLC judges it against the two limits). The value in use is read back from the two limits.
+    /// </summary>
+    public sealed class NominalSetting : DeviceSetting
+    {
+        private readonly string _minKey;
+        private readonly string _maxKey;
+        private readonly double _tolerance;
+
+        public NominalSetting(string label, string minKey, string maxKey, string unit, double min, double max, int decimals, double tolerance)
+            : base(label, minKey, unit, min, max, decimals)
+        {
+            _minKey = minKey;
+            _maxKey = maxKey;
+            _tolerance = tolerance;
+        }
+
+        public override string Caption =>
+            Range + ", pass within ±" + _tolerance.ToString("0.###", CultureInfo.InvariantCulture) + (Unit.Length > 0 ? " " + Unit : string.Empty);
+
+        public override IEnumerable<string> Keys
+        {
+            get
+            {
+                yield return _minKey;
+                yield return _maxKey;
+            }
+        }
+
+        public override void AddValues(IDictionary<string, double> values, double entered)
+        {
+            values[_minKey] = Math.Round(entered - _tolerance, Decimals);
+            values[_maxKey] = Math.Round(entered + _tolerance, Decimals);
+        }
+
+        public override string ReadCurrent(Func<string, double?> numberOf)
+        {
+            double? min = numberOf(_minKey);
+            double? max = numberOf(_maxKey);
+            if (!min.HasValue || !max.HasValue)
+                return "-";
+
+            return FormatNumber((min.Value + max.Value) / 2) + " (" + FormatNumber(min.Value) + " to " + FormatNumber(max.Value) + ")";
         }
     }
 
@@ -176,6 +275,11 @@ namespace Nova.ViewModels.Pages.Manual
 
         /// <summary>Writes 0 to every value of the card in the PLC and empties the entry boxes.</summary>
         public IRelayCommand ClearCommand { get; internal set; }
+
+        /// <summary>The notes shown in a card of their own to the right of this one: the card's general notes, then one per input.</summary>
+        public List<DeviceNote> Notes { get; } = new List<DeviceNote>();
+
+        public bool HasNotes => Notes.Count > 0;
     }
 
     /// <summary>A button: a one-shot command the PLC acts on.</summary>
@@ -239,6 +343,23 @@ namespace Nova.ViewModels.Pages.Manual
         private IDisposable _following;
         private bool _isActive;
         private bool _isSending;
+        private readonly List<AlarmCondition> _alarmConditions = new List<AlarmCondition>();
+
+        private sealed class AlarmCondition
+        {
+            public AlarmCondition(string key, string text, bool isCaution)
+            {
+                Key = key;
+                Text = text;
+                IsCaution = isCaution;
+            }
+
+            public string Key { get; }
+
+            public string Text { get; }
+
+            public bool IsCaution { get; }
+        }
 
         protected PlcDevicePanelViewModel(IPlcDeviceService service, IDialogService dialog)
         {
@@ -287,6 +408,12 @@ namespace Nova.ViewModels.Pages.Manual
         public ObservableCollection<DeviceReadingGroup> ReadingGroups { get; } = new ObservableCollection<DeviceReadingGroup>();
 
         public ObservableCollection<DeviceSettingGroup> SettingGroups { get; } = new ObservableCollection<DeviceSettingGroup>();
+
+        /// <summary>The settings cards without notes: in the left column, under the buttons.</summary>
+        public ObservableCollection<DeviceSettingGroup> PlainSettingGroups { get; } = new ObservableCollection<DeviceSettingGroup>();
+
+        /// <summary>The settings cards with notes: in a row of their own, with the notes card to their right.</summary>
+        public ObservableCollection<DeviceSettingGroup> NotedSettingGroups { get; } = new ObservableCollection<DeviceSettingGroup>();
 
         public ObservableCollection<DeviceCommand> Commands { get; } = new ObservableCollection<DeviceCommand>();
 
@@ -357,6 +484,10 @@ namespace Nova.ViewModels.Pages.Manual
         [ObservableProperty]
         private bool _hasAlarm;
 
+        /// <summary>The banner is yellow (a caution) instead of red: every line in it is a caution.</summary>
+        [ObservableProperty]
+        private bool _isAlarmCaution;
+
         [ObservableProperty]
         private string _alarmText = string.Empty;
 
@@ -374,10 +505,21 @@ namespace Nova.ViewModels.Pages.Manual
         // Building the page (subclasses)
         // ==================================================================
 
-        protected void AddIndicator(string label, string key, bool onIsBad = false)
+        /// <param name="onIsCaution">A lamp that turns yellow, not red, when on (the vibration warning).</param>
+        protected void AddIndicator(string label, string key, bool onIsBad = false, bool onIsCaution = false)
         {
             if (_service != null && _service.Has(key))
-                Indicators.Add(new DeviceIndicator(label, key, onIsBad));
+                Indicators.Add(new DeviceIndicator(label, key, onIsBad, onIsCaution));
+        }
+
+        /// <summary>
+        /// A flag that puts its text in the banner while it is TRUE, next to the banner's own alarm.
+        /// The banner is red, and yellow only when every line in it is a caution.
+        /// </summary>
+        protected void AddAlarmCondition(string key, string text, bool isCaution = false)
+        {
+            if (_service != null && _service.Has(key))
+                _alarmConditions.Add(new AlarmCondition(key, text, isCaution));
         }
 
         protected void AddReadings(string title, params DeviceReading[] readings)
@@ -399,12 +541,21 @@ namespace Nova.ViewModels.Pages.Manual
 
         /// <summary>A setting whose entry box shows a hint while it is empty: <paramref name="placeholder"/>, else the allowed range.</summary>
         protected static DeviceSetting Limit(string label, string key, string unit, double min, double max, int decimals,
-            string placeholder = null)
+            string placeholder = null, string note = null)
         {
             var setting = new DeviceSetting(label, key, unit, min, max, decimals);
             setting.Placeholder = string.IsNullOrEmpty(placeholder) ? "Enter " + setting.Range : placeholder;
             setting.StartsEmpty = true;
+            setting.Note = note ?? string.Empty;
             return setting;
+        }
+
+        /// <summary>A note about a whole settings card, shown first in the card's notes (not tied to one input).</summary>
+        protected void AddGroupNote(string groupTitle, string text)
+        {
+            DeviceSettingGroup group = SettingGroups.FirstOrDefault(g => g.Title == groupTitle);
+            if (group != null)
+                group.Notes.Add(new DeviceNote(null, text));
         }
 
         protected void AddSettings(string title, string applyLabel, string applyKey, params DeviceSetting[] settings)
@@ -415,7 +566,7 @@ namespace Nova.ViewModels.Pages.Manual
         /// <param name="canClear">Adds a Reset button that writes 0 to every value of the card in the PLC.</param>
         protected void AddSettings(string title, string applyLabel, string applyKey, bool canClear, params DeviceSetting[] settings)
         {
-            List<DeviceSetting> mapped = settings.Where(s => _service != null && _service.Has(s.Key)).ToList();
+            List<DeviceSetting> mapped = settings.Where(s => _service != null && s.Keys.All(_service.Has)).ToList();
             if (mapped.Count == 0)
                 return;
 
@@ -469,6 +620,16 @@ namespace Nova.ViewModels.Pages.Manual
         /// <summary>Call at the end of the subclass constructor, once the page is built.</summary>
         protected void Complete()
         {
+            // A card with notes gets a notes card to its right, in a row of its own; one per input,
+            // after the card's general notes.
+            foreach (DeviceSettingGroup group in SettingGroups)
+            {
+                foreach (DeviceSetting setting in group.Items.Where(s => !string.IsNullOrWhiteSpace(s.Note)))
+                    group.Notes.Add(new DeviceNote(setting.Label, setting.Note));
+
+                (group.HasNotes ? NotedSettingGroups : PlainSettingGroups).Add(group);
+            }
+
             LoadSettingTexts();
             Refresh();
         }
@@ -523,7 +684,7 @@ namespace Nova.ViewModels.Pages.Manual
                 else
                 {
                     setting.Error = null;
-                    values[setting.Key] = Math.Round(value, setting.Decimals);
+                    setting.AddValues(values, value);
                 }
             }
 
@@ -565,7 +726,10 @@ namespace Nova.ViewModels.Pages.Manual
 
             var zeros = new Dictionary<string, double>();
             foreach (DeviceSetting setting in group.Items)
-                zeros[setting.Key] = 0;
+            {
+                foreach (string key in setting.Keys)
+                    zeros[key] = 0;
+            }
 
             await SendAsync("Reset " + group.Title.ToLowerInvariant(), service => service.WriteAsync(SelectedDeviceIndex, zeros));
         }
@@ -605,7 +769,9 @@ namespace Nova.ViewModels.Pages.Manual
 
             foreach (DeviceSetting setting in SettingGroups.SelectMany(g => g.Items))
             {
-                setting.Current = live ? Format(device, setting.ReadBackKey, false, setting.Decimals, setting.Unit) : "-";
+                setting.Current = live
+                    ? setting.ReadCurrent(key => { double number; return _service.TryGetNumber(device, key, out number) ? number : (double?)null; })
+                    : "-";
                 setting.IsVisible = setting.VisibleWhenKey == null
                     || !live
                     || !_service.TryGetFlag(device, setting.VisibleWhenKey, out flag)
@@ -615,9 +781,27 @@ namespace Nova.ViewModels.Pages.Manual
             foreach (DeviceSwitch toggle in Switches)
                 toggle.IsOn = live && _service.TryGetFlag(device, toggle.Key, out flag) ? flag : (bool?)null;
 
+            // The banner: the device's own alarm (red), then every extra condition that is TRUE.
+            // It is yellow only when nothing in it is red.
             bool alarm = live && AlarmActiveKey != null && _service.TryGetFlag(device, AlarmActiveKey, out flag) && flag;
-            HasAlarm = alarm;
-            AlarmText = alarm ? AlarmDescription(device) : string.Empty;
+            var active = new List<AlarmCondition>();
+            if (live)
+            {
+                foreach (AlarmCondition condition in _alarmConditions)
+                {
+                    if (_service.TryGetFlag(device, condition.Key, out flag) && flag)
+                        active.Add(condition);
+                }
+            }
+
+            var lines = new List<string>();
+            if (alarm)
+                lines.Add(AlarmDescription(device));
+            lines.AddRange(active.Select(c => c.Text));
+
+            HasAlarm = lines.Count > 0;
+            IsAlarmCaution = !alarm && active.Count > 0 && active.All(c => c.IsCaution);
+            AlarmText = string.Join(Environment.NewLine, lines);
 
             UpdateCommands();
         }

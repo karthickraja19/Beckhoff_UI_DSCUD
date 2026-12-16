@@ -44,6 +44,92 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+
+        <!-- A settings card: its inputs and its Reset / Write to PLC buttons. Used for every card, with or
+             without notes. -->
+        <DataTemplate x:Key="SettingGroupCard">
+                                <Border Style="{StaticResource Card}">
+                                    <StackPanel>
+                                        <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}"/>
+                                        <Grid Margin="0,0,0,6">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="2*"/>
+                                                <ColumnDefinition Width="1.4*"/>
+                                                <ColumnDefinition Width="1.2*"/>
+                                            </Grid.ColumnDefinitions>
+                                            <TextBlock Grid.Column="1" Text="New value" Style="{StaticResource Caption}" Margin="4,0,0,0"/>
+                                            <TextBlock Grid.Column="2" Text="In use" Style="{StaticResource Caption}" Margin="12,0,0,0"/>
+                                        </Grid>
+                                        <ItemsControl ItemsSource="{Binding Items}">
+                                            <ItemsControl.ItemTemplate>
+                                                <DataTemplate>
+                                                    <StackPanel Margin="0,0,0,8"
+                                                                Visibility="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}">
+                                                        <Grid>
+                                                            <Grid.ColumnDefinitions>
+                                                                <ColumnDefinition Width="2*"/>
+                                                                <ColumnDefinition Width="1.4*"/>
+                                                                <ColumnDefinition Width="1.2*"/>
+                                                            </Grid.ColumnDefinitions>
+                                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                                                <TextBlock Text="{Binding Label}" Style="{StaticResource ValueText}"/>
+                                                                <TextBlock Text="{Binding Caption}" Style="{StaticResource Caption}"/>
+                                                            </StackPanel>
+                                                            <TextBox Grid.Column="1" Style="{StaticResource TextBoxExtend}" Margin="4,0,0,0"
+                                                                     hc:InfoElement.Placeholder="{Binding Placeholder}"
+                                                                     Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
+                                                                     IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
+                                                            <TextBlock Grid.Column="2" Text="{Binding Current}" Style="{StaticResource ValueText}" Margin="12,0,0,0"/>
+                                                        </Grid>
+                                                        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" Margin="0,2,0,0"
+                                                                   TextWrapping="Wrap">
+                                                            <TextBlock.Style>
+                                                                <Style TargetType="TextBlock">
+                                                                    <Style.Triggers>
+                                                                        <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
+                                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                                        </DataTrigger>
+                                                                    </Style.Triggers>
+                                                                </Style>
+                                                            </TextBlock.Style>
+                                                        </TextBlock>
+                                                    </StackPanel>
+                                                </DataTemplate>
+                                            </ItemsControl.ItemTemplate>
+                                        </ItemsControl>
+                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
+                                        <!-- Reset writes 0 to every value of the card in the PLC. -->
+                                        <Button Style="{StaticResource Nova.ButtonOutline}" Margin="0,0,10,0"
+                                                Command="{Binding ClearCommand}"
+                                                ToolTip="Sets every value in this card to 0 in the PLC"
+                                                Visibility="{Binding CanClear, Converter={StaticResource BoolToVisibility}}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <iconPacks:PackIconLucide Kind="RotateCcw" Width="14" Height="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock Text="Reset" VerticalAlignment="Center"/>
+                                            </StackPanel>
+                                        </Button>
+                                        <Button Style="{StaticResource Nova.ButtonPrimary}"
+                                                Command="{Binding ApplyCommand}">
+                                            <StackPanel Orientation="Horizontal">
+                                                <iconPacks:PackIconLucide Kind="Send" Width="14" Height="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                                <TextBlock VerticalAlignment="Center">
+                                                    <TextBlock.Style>
+                                                        <Style TargetType="TextBlock">
+                                                            <Setter Property="Text" Value="{Binding ApplyLabel}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding ApplyLabel}" Value="{x:Null}">
+                                                                    <Setter Property="Text" Value="Write to PLC"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </TextBlock.Style>
+                                                </TextBlock>
+                                            </StackPanel>
+                                        </Button>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Border>
+        </DataTemplate>
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -101,13 +187,44 @@
                 </StackPanel>
             </Border>
 
-            <Border Style="{StaticResource Card}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="2"
-                    Visibility="{Binding HasAlarm, Converter={StaticResource BoolToVisibility}}">
+            <!-- The warning banner: red, and yellow when everything in it is only a caution (the vibration warning). -->
+            <Border Visibility="{Binding HasAlarm, Converter={StaticResource BoolToVisibility}}" BorderThickness="2">
+                <Border.Style>
+                    <Style TargetType="Border" BasedOn="{StaticResource Card}">
+                        <Setter Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsAlarmCaution}" Value="True">
+                                <Setter Property="Background" Value="{DynamicResource CautionBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource CautionBrush}"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <StackPanel Orientation="Horizontal">
-                    <iconPacks:PackIconLucide Kind="TriangleAlert" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,10,0"
-                                              Foreground="{DynamicResource DangerBrush}"/>
-                    <TextBlock Text="{Binding AlarmText}" TextWrapping="Wrap" VerticalAlignment="Center"
-                               FontWeight="SemiBold" Foreground="{DynamicResource DangerBrush}"/>
+                    <iconPacks:PackIconLucide Kind="TriangleAlert" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,10,0">
+                        <iconPacks:PackIconLucide.Style>
+                            <Style TargetType="iconPacks:PackIconLucide">
+                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAlarmCaution}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </iconPacks:PackIconLucide.Style>
+                    </iconPacks:PackIconLucide>
+                    <TextBlock Text="{Binding AlarmText}" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding IsAlarmCaution}" Value="True">
+                                        <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
                 </StackPanel>
             </Border>
 
@@ -165,6 +282,11 @@
                                             <DataTrigger Binding="{Binding IsBad}" Value="True">
                                                 <Setter TargetName="Lamp" Property="Fill" Value="{DynamicResource DangerBrush}"/>
                                                 <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource DangerBrush}"/>
+                                            </DataTrigger>
+                                            <!-- A caution lamp (the vibration warning) is yellow, not red. -->
+                                            <DataTrigger Binding="{Binding IsCaution}" Value="True">
+                                                <Setter TargetName="Lamp" Property="Fill" Value="{DynamicResource CautionBrush}"/>
+                                                <Setter TargetName="Chip" Property="BorderBrush" Value="{DynamicResource CautionBrush}"/>
                                             </DataTrigger>
                                         </DataTemplate.Triggers>
                                     </DataTemplate>
@@ -240,93 +362,7 @@
                     </Border>
 
                     <!-- Settings -->
-                    <ItemsControl ItemsSource="{Binding SettingGroups}">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <Border Style="{StaticResource Card}">
-                                    <StackPanel>
-                                        <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}"/>
-                                        <Grid Margin="0,0,0,6">
-                                            <Grid.ColumnDefinitions>
-                                                <ColumnDefinition Width="2*"/>
-                                                <ColumnDefinition Width="1.4*"/>
-                                                <ColumnDefinition Width="1.2*"/>
-                                            </Grid.ColumnDefinitions>
-                                            <TextBlock Grid.Column="1" Text="New value" Style="{StaticResource Caption}" Margin="4,0,0,0"/>
-                                            <TextBlock Grid.Column="2" Text="In use" Style="{StaticResource Caption}" Margin="12,0,0,0"/>
-                                        </Grid>
-                                        <ItemsControl ItemsSource="{Binding Items}">
-                                            <ItemsControl.ItemTemplate>
-                                                <DataTemplate>
-                                                    <StackPanel Margin="0,0,0,8"
-                                                                Visibility="{Binding IsVisible, Converter={StaticResource BoolToVisibility}}">
-                                                        <Grid>
-                                                            <Grid.ColumnDefinitions>
-                                                                <ColumnDefinition Width="2*"/>
-                                                                <ColumnDefinition Width="1.4*"/>
-                                                                <ColumnDefinition Width="1.2*"/>
-                                                            </Grid.ColumnDefinitions>
-                                                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
-                                                                <TextBlock Text="{Binding Label}" Style="{StaticResource ValueText}"/>
-                                                                <TextBlock Text="{Binding Range}" Style="{StaticResource Caption}"/>
-                                                            </StackPanel>
-                                                            <TextBox Grid.Column="1" Style="{StaticResource TextBoxExtend}" Margin="4,0,0,0"
-                                                                     hc:InfoElement.Placeholder="{Binding Placeholder}"
-                                                                     Text="{Binding Text, UpdateSourceTrigger=PropertyChanged}"
-                                                                     IsEnabled="{Binding DataContext.CanOperate, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-                                                            <TextBlock Grid.Column="2" Text="{Binding Current}" Style="{StaticResource ValueText}" Margin="12,0,0,0"/>
-                                                        </Grid>
-                                                        <TextBlock Text="{Binding Error}" Foreground="{DynamicResource DangerBrush}" Margin="0,2,0,0"
-                                                                   TextWrapping="Wrap">
-                                                            <TextBlock.Style>
-                                                                <Style TargetType="TextBlock">
-                                                                    <Style.Triggers>
-                                                                        <DataTrigger Binding="{Binding Error}" Value="{x:Null}">
-                                                                            <Setter Property="Visibility" Value="Collapsed"/>
-                                                                        </DataTrigger>
-                                                                    </Style.Triggers>
-                                                                </Style>
-                                                            </TextBlock.Style>
-                                                        </TextBlock>
-                                                    </StackPanel>
-                                                </DataTemplate>
-                                            </ItemsControl.ItemTemplate>
-                                        </ItemsControl>
-                                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,6,0,0">
-                                        <!-- Reset writes 0 to every value of the card in the PLC. -->
-                                        <Button Style="{StaticResource Nova.ButtonOutline}" Margin="0,0,10,0"
-                                                Command="{Binding ClearCommand}"
-                                                ToolTip="Sets every value in this card to 0 in the PLC"
-                                                Visibility="{Binding CanClear, Converter={StaticResource BoolToVisibility}}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <iconPacks:PackIconLucide Kind="RotateCcw" Width="14" Height="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                <TextBlock Text="Reset" VerticalAlignment="Center"/>
-                                            </StackPanel>
-                                        </Button>
-                                        <Button Style="{StaticResource Nova.ButtonPrimary}"
-                                                Command="{Binding ApplyCommand}">
-                                            <StackPanel Orientation="Horizontal">
-                                                <iconPacks:PackIconLucide Kind="Send" Width="14" Height="14" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                                <TextBlock VerticalAlignment="Center">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Text" Value="{Binding ApplyLabel}"/>
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding ApplyLabel}" Value="{x:Null}">
-                                                                    <Setter Property="Text" Value="Write to PLC"/>
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </StackPanel>
-                                        </Button>
-                                        </StackPanel>
-                                    </StackPanel>
-                                </Border>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <ItemsControl ItemsSource="{Binding PlainSettingGroups}" ItemTemplate="{StaticResource SettingGroupCard}"/>
                 </StackPanel>
 
                 <!-- Values -->
@@ -357,6 +393,47 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
             </Grid>
+            <!-- A settings card with notes: the card, and its notes in a card to its right. -->
+            <ItemsControl ItemsSource="{Binding NotedSettingGroups}"
+                          Visibility="{Binding IsAvailable, Converter={StaticResource BoolToVisibility}}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="16"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <ContentControl Grid.Column="0" Content="{Binding}" ContentTemplate="{StaticResource SettingGroupCard}"/>
+                            <Border Grid.Column="2" Style="{StaticResource Card}" VerticalAlignment="Top">
+                                <StackPanel>
+                                    <TextBlock Text="Notes" Style="{StaticResource CardTitle}"/>
+                                    <ItemsControl ItemsSource="{Binding Notes}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <StackPanel Margin="0,0,0,10">
+                                                    <TextBlock Text="{Binding Label}">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource ValueText}">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding Label}" Value="{x:Null}">
+                                                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock Text="{Binding Text}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                                                </StackPanel>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
         </StackPanel>
     </ScrollViewer>
 </UserControl>
