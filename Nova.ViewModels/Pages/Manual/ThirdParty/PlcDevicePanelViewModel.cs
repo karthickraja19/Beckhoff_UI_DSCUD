@@ -187,6 +187,12 @@ namespace Nova.ViewModels.Pages.Manual
             values[Key] = Math.Round(entered, Decimals);
         }
 
+        /// <summary>A problem with the value that depends on other inputs (after the range check passed), or null when it is fine.</summary>
+        public virtual string Validate(double entered)
+        {
+            return null;
+        }
+
         /// <summary>The value in use as text, from what the PLC holds; "-" when it is not known.</summary>
         public virtual string ReadCurrent(Func<string, double?> numberOf)
         {
@@ -201,17 +207,19 @@ namespace Nova.ViewModels.Pages.Manual
     }
 
     /// <summary>
-    /// One input, the nominal value, that sets a minimum and a maximum in the PLC: nominal minus
-    /// and plus the tolerance. A reading inside that band, ends included, passes; outside it fails
-    /// (the PLC judges it against the two limits). The value in use is read back from the two limits.
+    /// The nominal value input of the weighing scale: it sets a minimum and a maximum in the PLC,
+    /// the nominal value minus and plus the tolerance typed in the <see cref="ToleranceSetting"/>
+    /// beside it. A reading inside that band, ends included, passes; outside it fails (the PLC
+    /// judges it against the two limits). The value in use is read back from the two limits.
     /// </summary>
     public sealed class NominalSetting : DeviceSetting
     {
         private readonly string _minKey;
         private readonly string _maxKey;
-        private readonly double _tolerance;
+        private readonly DeviceSetting _tolerance;
 
-        public NominalSetting(string label, string minKey, string maxKey, string unit, double min, double max, int decimals, double tolerance)
+        public NominalSetting(string label, string minKey, string maxKey, string unit, double min, double max, int decimals,
+            DeviceSetting tolerance)
             : base(label, minKey, unit, min, max, decimals)
         {
             _minKey = minKey;
@@ -219,8 +227,69 @@ namespace Nova.ViewModels.Pages.Manual
             _tolerance = tolerance;
         }
 
-        public override string Caption =>
-            Range + ", pass within ±" + _tolerance.ToString("0.###", CultureInfo.InvariantCulture) + (Unit.Length > 0 ? " " + Unit : string.Empty);
+        public override IEnumerable<string> Keys
+        {
+            get
+            {
+                yield return _minKey;
+                yield return _maxKey;
+            }
+        }
+
+        /// <summary>The nominal value minus and plus the tolerance must stay inside what the PLC takes for a limit.</summary>
+        public override string Validate(double entered)
+        {
+            double tolerance;
+            if (!_tolerance.TryParse(out tolerance))
+                return null;   // the tolerance box reports its own error
+
+            if (entered - tolerance < Min)
+                return "The nominal value minus the tolerance would be below " + FormatNumber(Min) + ".";
+            if (entered + tolerance > Max)
+                return "The nominal value plus the tolerance would be above " + FormatNumber(Max) + ".";
+
+            return null;
+        }
+
+        public override void AddValues(IDictionary<string, double> values, double entered)
+        {
+            double tolerance;
+            if (!_tolerance.TryParse(out tolerance))
+                tolerance = 0;
+
+            values[_minKey] = Math.Round(entered - tolerance, Decimals);
+            values[_maxKey] = Math.Round(entered + tolerance, Decimals);
+        }
+
+        public override string ReadCurrent(Func<string, double?> numberOf)
+        {
+            double? min = numberOf(_minKey);
+            double? max = numberOf(_maxKey);
+            if (!min.HasValue || !max.HasValue)
+                return "-";
+
+            return FormatNumber((min.Value + max.Value) / 2) + " (" + FormatNumber(min.Value) + " to " + FormatNumber(max.Value) + ")";
+        }
+    }
+
+    /// <summary>
+    /// The tolerance input beside <see cref="NominalSetting"/>: the plus-minus value around the
+    /// nominal value. It has no PLC value of its own; the nominal value writes the two limits
+    /// from it. The value in use is half the gap between the PLC's two limits.
+    /// </summary>
+    public sealed class ToleranceSetting : DeviceSetting
+    {
+        private readonly string _minKey;
+        private readonly string _maxKey;
+
+        public ToleranceSetting(string label, string minKey, string maxKey, string unit, double min, double max, int decimals)
+            : base(label, minKey, unit, min, max, decimals)
+        {
+            _minKey = minKey;
+            _maxKey = maxKey;
+        }
+
+        public override string Caption => Range + ", plus and minus around the nominal value";
 
         public override IEnumerable<string> Keys
         {
@@ -233,18 +302,14 @@ namespace Nova.ViewModels.Pages.Manual
 
         public override void AddValues(IDictionary<string, double> values, double entered)
         {
-            values[_minKey] = Math.Round(entered - _tolerance, Decimals);
-            values[_maxKey] = Math.Round(entered + _tolerance, Decimals);
+            // Nothing of its own: the nominal value writes both limits, using this value.
         }
 
         public override string ReadCurrent(Func<string, double?> numberOf)
         {
             double? min = numberOf(_minKey);
             double? max = numberOf(_maxKey);
-            if (!min.HasValue || !max.HasValue)
-                return "-";
-
-            return FormatNumber((min.Value + max.Value) / 2) + " (" + FormatNumber(min.Value) + " to " + FormatNumber(max.Value) + ")";
+            return min.HasValue && max.HasValue ? FormatNumber((max.Value - min.Value) / 2) : "-";
         }
     }
 
@@ -683,8 +748,12 @@ namespace Nova.ViewModels.Pages.Manual
                 }
                 else
                 {
-                    setting.Error = null;
-                    setting.AddValues(values, value);
+                    string problem = setting.Validate(value);
+                    setting.Error = problem;
+                    if (problem != null)
+                        valid = false;
+                    else
+                        setting.AddValues(values, value);
                 }
             }
 

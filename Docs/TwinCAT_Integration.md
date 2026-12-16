@@ -409,6 +409,7 @@ Found in the PLC projects, to be fixed there:
 5. The vibration warnings and the scale's pass / fail latch until Reset.
 6. The vibration config read runs only while `hmicmd.breadconfig` is TRUE, so the map
    holds that button for 2 s (`PulseMilliseconds`).
+7. The scale's baud rate and parity (port 3, 9600 8N1) are set in the EL6022 terminal, not in a PLC variable, so the Weighing tab's "Serial port" card stays hidden until the block gets two STRING status members and the map names them (`ThirdPartyDevices.Weighing`: `BaudRateText`, `ParityText`).
 
 The paths are those of the standalone projects (`rs485_final_30102026`,
 `DISPENSER_WEIGHING_RS232_final`). Until the blocks are merged into the D-SCUD PLC, the

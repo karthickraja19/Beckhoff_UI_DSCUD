@@ -132,15 +132,25 @@ namespace Nova.ViewModels.Pages.Manual
                          + "The other buttons are locked for 20 seconds.",
                 lockSeconds: 20);
 
-            // One input, the nominal value. Write to PLC sets the PLC's minimum to nominal - 1 and its
-            // maximum to nominal + 1 (grams): a weighing inside that band passes, outside it fails.
-            // Reset sets both limits to 0 in the PLC. The box starts empty and shows its placeholder.
+            // Two inputs: the nominal value and the tolerance (plus-minus, in grams). Write to PLC sets
+            // the PLC's minimum to nominal - tolerance and its maximum to nominal + tolerance: a weighing
+            // inside that band passes, outside it fails. Reset sets both limits to 0 in the PLC.
+            // The boxes start empty and show their placeholders.
+            // The heaviest weight the band may reach, in grams: the nominal value plus the tolerance
+            // may not go above it. One place to change it (the glue samples weigh a few grams to 20 g).
+            const double maxWeightGrams = 30;
+            var tolerance = new ToleranceSetting("Tolerance (±)", "MinWeight", "MaxWeight", "g", 0, maxWeightGrams / 2, 4)
+            {
+                Placeholder = "1 g",
+                StartsEmpty = true,
+            };
             AddSettings("Pass / fail limits", null, null, true,
-                new NominalSetting("Nominal value", "MinWeight", "MaxWeight", "g", 1, 999, 4, 1)
+                new NominalSetting("Nominal value", "MinWeight", "MaxWeight", "g", 0, maxWeightGrams, 4, tolerance)
                 {
                     Placeholder = "Nominal weight in g",
                     StartsEmpty = true,
-                });
+                },
+                tolerance);
 
             AddReadings("Weight",
                 Number("Actual weight", "Weight", "g", 4),
@@ -149,6 +159,12 @@ namespace Nova.ViewModels.Pages.Manual
             AddReadings("Scale settings (set by the PLC)",
                 Number("Read mode (0 S, 1 SI, 2 SIR, 3 SNR)", "ReadMode", "", 0),
                 Number("Stable timeout", "StableTimeout", "ms", 0));
+
+            // The scale's serial port. The PLC has no variable for it yet (the EL6022 terminal holds the
+            // setting), so this card appears once the symbol map names BaudRateText and ParityText.
+            AddReadings("Serial port",
+                Text("Baud rate", "BaudRateText"),
+                Text("Parity", "ParityText"));
 
             Complete();
         }

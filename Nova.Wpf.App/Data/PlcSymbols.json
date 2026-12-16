@@ -913,6 +913,18 @@
         "AlarmDetail": {
           "Symbol": "alarm.errordescription",
           "Type": "STRING(100)"
+        },
+        // PLC TODO: the scale's serial port (EL6022 #2 channel 1, port 3, 9600 8N1 in FB_WeighingMapping)
+        // has no PLC variable: the baud rate and parity live in the terminal's configuration. Give the
+        // block two STRING(50) status members (like the vibration sensor's status.Sbaudrate / Sparity),
+        // name them here, and the Weighing tab shows its "Serial port" card.
+        "BaudRateText": {
+          "Symbol": "",
+          "Type": "STRING(50)"
+        },
+        "ParityText": {
+          "Symbol": "",
+          "Type": "STRING(50)"
         }
       }
     },
