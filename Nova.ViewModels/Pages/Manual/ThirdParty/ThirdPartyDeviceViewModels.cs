@@ -54,18 +54,20 @@ namespace Nova.ViewModels.Pages.Manual
             AddReadings("Side A",
                 Number("Speed", "SpeedA", "rpm"),
                 Number("Output", "OutputA", "µl"),
-                Number("Pressure", "PressureA", "kg"),
+                Number("Glue Pressure", "PressureA", "kg"),
                 Number("Glue level", "GlueA", "mm"),
                 Number("Current", "CurrentA", "A"),
-                Number("Turns", "TurnsA", "r"));
+                Number("Turns", "TurnsA", "r"),
+                Number("Air Pressure","AirPressureA","Mpa"));
 
             AddReadings("Side B",
                 Number("Speed", "SpeedB", "rpm"),
                 Number("Output", "OutputB", "µl"),
-                Number("Pressure", "PressureB", "kg"),
+                Number("Glue Pressure", "PressureB", "kg"),
                 Number("Glue level", "GlueB", "mm"),
                 Number("Current", "CurrentB", "A"),
-                Number("Turns", "TurnsB", "r"));
+                Number("Turns", "TurnsB", "r"),
+                Number("Air Pressure", "AirPressureB", "Mpa"));
 
             AddReadings("As the dispenser reports",
                 Number("Ratio", "ReportedRatio", "", 1),
@@ -218,7 +220,7 @@ namespace Nova.ViewModels.Pages.Manual
                 Number("Vibration (RMS velocity)", "Vibration", "mm/s", 3),
                 Number("Temperature", "Temperature", "°C", 1));
 
-            AddReadings("Sensor settings (read back)",
+            AddReadings("Sensor settings",
                
                 Text("Baud rate", "BaudRateText"),
                 Text("Parity", "ParityText"),
