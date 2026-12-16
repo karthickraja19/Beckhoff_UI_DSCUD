@@ -26,12 +26,20 @@ namespace Nova.Wpf.App.Services.Twincat
         public static readonly CustomLog<StaticDynamicLogModel> StaticDynamic =
             new CustomLog<StaticDynamicLogModel>("StaticDynamicLogger", "StaticDynamicTarget");
 
+        public static readonly CustomLog<FUN_AUX_CNC_model> Fun_CNC_ABS =
+            new CustomLog<FUN_AUX_CNC_model>("FUN_AUX_CNC_modellogger", "FUN_AUX_CNC_modeltarget");
+
+        public static readonly CustomLog<DryRunLogModel> DryRun =
+            new CustomLog<DryRunLogModel>("DryRunLogger", "DryRuntarget");
+
         /// <summary>The logs by the key PlcSymbols.json "CustomLog.Logs" uses for the PLC block that feeds them.</summary>
         public static IReadOnlyDictionary<string, ICustomLog> All { get; } =
             new Dictionary<string, ICustomLog>(StringComparer.OrdinalIgnoreCase)
             {
                 { "Production", Production },
                 { "StaticDynamic", StaticDynamic },
+                { "Fun_CNC_ABS",Fun_CNC_ABS },
+                { "DryRun" , DryRun},
             };
     }
 }
