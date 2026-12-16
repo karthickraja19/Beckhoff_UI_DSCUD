@@ -14,14 +14,7 @@
   <ItemGroup>
     <!-- IAlarmHistoryRepository: the [Alarms] table is written through it (Master.Repository implements it). -->
     <ProjectReference Include="..\Nova.Abstractions\Nova.Abstractions.csproj" />
-  </ItemGroup>
-  <ItemGroup>
-    <!-- Only for Logger.WriteLog, so alarm errors land in the same log files as the rest of the HMI. -->
-    <Reference Include="Teal.Library.Contracts">
-      <HintPath>..\References\Beckhoff\Teal.Library.Contracts.dll</HintPath>
-    </Reference>
-    <Reference Include="Teal.Library.Log">
-      <HintPath>..\References\Beckhoff\Teal.Library.Log.dll</HintPath>
-    </Reference>
+    <ProjectReference Include="..\Teal.Library.Contracts\Teal.Library.Contracts.csproj" />
+    <ProjectReference Include="..\Teal.Library.Logger\Teal.Library.Log.csproj" />
   </ItemGroup>
 </Project>

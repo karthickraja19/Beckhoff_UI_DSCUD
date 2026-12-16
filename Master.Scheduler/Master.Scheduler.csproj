@@ -42,10 +42,6 @@
     <Reference Include="System.Data" />
     <Reference Include="System.Net.Http" />
     <Reference Include="System.Xml" />
-    <Reference Include="Teal.Library.Log">
-      <SpecificVersion>False</SpecificVersion>
-      <HintPath>..\References\Beckhoff\Teal.Library.Log.dll</HintPath>
-    </Reference>
   </ItemGroup>
   <ItemGroup>
     <!-- Quartz brings its own dependencies (System.Memory, DiagnosticSource, ...); the old
@@ -74,6 +70,10 @@
     <ProjectReference Include="..\Master.SharedUtilities\Master.SharedUtilities.csproj">
       <Project>{f3b92472-4861-451e-bcea-04f616621262}</Project>
       <Name>Master.SharedUtilities</Name>
+    </ProjectReference>
+    <ProjectReference Include="..\Teal.Library.Logger\Teal.Library.Log.csproj">
+      <Project>{304d00b1-263e-4f87-c020-4ee825911550}</Project>
+      <Name>Teal.Library.Log</Name>
     </ProjectReference>
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />

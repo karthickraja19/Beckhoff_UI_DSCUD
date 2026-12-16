@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Teal.Library.Log</name>
+    </assembly>
+    <members>
+        <member name="M:Teal.Library.Log.Logger.WriteLog(Teal.Library.Log.LogType,System.String,System.String,System.String,System.String,System.DateTime,System.String,System.Int32,System.String)">
+            <summary>
+            Writes one line to the application log and, unless it is an AlarmError, adds it
+            to the on-screen log queue. The text written is errMsg; errorMessage and
+            errorTime are not used. The calling method, line number and file are filled in
+            automatically.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Log.Logger.#ctor(System.String,System.String,System.String,System.String)">
+            <summary>
+            Creates a custom logger that writes to the named NLog file target - as CSV with
+            the given comma separated headers, or as plain text when formatType is not "csv".
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Log.Logger.Log(System.Object[])">
+            <summary>
+            Writes one entry to the custom log. For CSV, pass one value per header, in the
+            same order as the headers. Returns false if the entry could not be written.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Log.Logger.MapLogType(Teal.Library.Log.LogType)">
+            <summary>
+            Converts our LogType to the matching NLog level.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Log.Logger.AddTotheArrayList(System.String)">
+            <summary>
+            Adds a line to the on-screen log queue.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Log.Logger.AddRunningLoglist(System.String,System.Boolean)">
+            <summary>
+            Adds a line to the on-screen log queue with the current time in front of it.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Log.LogType">
+            <summary>
+            LogType to idenfiy the type of errors
+            </summary>
+        </member>
+    </members>
+</doc>

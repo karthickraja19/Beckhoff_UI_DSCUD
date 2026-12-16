@@ -1,0 +1,172 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Teal.Library.TcpIp</name>
+    </assembly>
+    <members>
+        <member name="T:Teal.Library.TcpIp.Scanner">
+            <summary>
+            A barcode scanner (typeScnFB, FB_ScannerSD). The trigger is fixed in the PLC - it sends
+            LON to the reader - so the command string of <see cref="!:Trigger"/> is ignored, and the
+            barcode that comes back is <see cref="P:Teal.Library.TcpIp.SocketDevice.ReceivedData"/>.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.TcpIp.Scanner.ErrorCode">
+            <summary>The reader's error code, empty when clear (alarm.errCode is a STRING, not a number).</summary>
+        </member>
+        <member name="P:Teal.Library.TcpIp.Scanner.ErrorText">
+            <summary>The text for <see cref="P:Teal.Library.TcpIp.Scanner.ErrorCode"/>.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.Scanner.ClearBuffer">
+            <summary>The PLC sends BCLR to the reader.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.Scanner.ResetReader">
+            <summary>The PLC sends RESET to the reader. It does not clear the PLC's alarms.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.Scanner.CheckBusy">
+            <summary>The PLC sends BUSYSTAT; the answer arrives in ReceivedData.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.Scanner.CheckVersion">
+            <summary>The PLC sends KEYENCE; the answer arrives in ReceivedData.</summary>
+        </member>
+        <member name="T:Teal.Library.TcpIp.SocketDevice">
+            <summary>
+            A device the PLC reaches over a TCP socket and sends a command string to - the scanner
+            and the vision. typeScnFB and typeVisionFB declare the same trigger bit, reply string
+            and socket alarms, so they are read here once.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.TcpIp.SocketDevice.ReceivedData">
+            <summary>The string the PLC last received from the device - the barcode or the vision's result.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.SocketDevice.Trigger(System.String)">
+            <summary>
+            Sends the trigger. <paramref name="command"/> is what the PLC sends to the device, for
+            a device that takes one (see <see cref="M:Teal.Library.TcpIp.SocketDevice.WriteCommand(System.String)"/>).
+            </summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.SocketDevice.TriggerAndRead(System.String,System.Int32)">
+            <summary>
+            Triggers the device and waits for the PLC to receive its reply. Returns an empty string
+            when nothing came back in time.
+            </summary>
+            <remarks>
+            A reply only counts once the received string has changed since the trigger, so the
+            previous reply is not mistaken for the new one. The PLC empties the string when a
+            trigger starts, so the same reply twice in a row is still picked up.
+            </remarks>
+        </member>
+        <member name="M:Teal.Library.TcpIp.SocketDevice.WriteCommand(System.String)">
+            <summary>
+            Writes the command string the PLC sends on the next trigger. A device that has no
+            such string (the scanner) leaves this as it is.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.TcpIp.TcpDevice">
+             <summary>
+             A scanner or vision. The PLC owns the connection to the device; this class only
+             sets the PLC's HMI command bits (hmicmd) and reads back what the PLC reports (status,
+             alarm, out). Connect, Disconnect and Trigger are the three buttons of the TCP/IP page.
+             </summary>
+             <remarks>
+             The PLC acts on hmicmd only while the machine is in manual mode (E_MachineState.MANUAL).
+             The HMI holds that mode while the page is on screen, so this class does not set it.
+             A command bit is set to TRUE and the PLC clears it again itself, so it is written
+             without a read-back.
+            
+             The odd spellings in the member names (recived_string, responseTimeOut) are the PLC
+             declarations verbatim - they have to match.
+             </remarks>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.#ctor(Teal.Library.Twincat.TwincatCard,Teal.Library.Contracts.NetworkDeviceProperties,System.String)">
+            <param name="arrayName">The array in the PLC block that holds this kind of device, for example ScannerData.</param>
+        </member>
+        <member name="P:Teal.Library.TcpIp.TcpDevice.Instance">
+            <summary>The device's full PLC symbol, for example MAIN.scannercall.ScannerData[1].</summary>
+        </member>
+        <member name="P:Teal.Library.TcpIp.TcpDevice.ResponseTimeout">
+            <summary>Milliseconds to wait for a reply after a command.</summary>
+        </member>
+        <member name="P:Teal.Library.TcpIp.TcpDevice.HmiDisplaySymbol">
+            <summary>
+            The PLC symbol of the device's status struct (typeScnFBstatus or typeVisionFBstatus).
+            The HMI subscribes to it for the device's live status.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.Connect">
+            <summary>
+            Asks the PLC to open the connection and waits until it reports connected.
+            Returns true when connected.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.Disconnect">
+            <summary>
+            Asks the PLC to close the connection and waits until it reports disconnected.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.Trigger(System.String)">
+            <summary>
+            Sends the device's trigger. A scanner reads a barcode, a vision takes its picture and
+            sends the command if one is given.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.TriggerAndRead(System.String,System.Int32)">
+            <summary>
+            Triggers the device and waits for its reply. Returns an empty string when nothing came
+            back in time.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.TcpIp.TcpDevice.ReceivedData">
+            <summary>The string the PLC last received from the device. Empty for a device that has none.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.ClearBuffer">
+            <summary>Asks the PLC to clear the device's receive buffer. Does nothing for a device that has none.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.AlarmText">
+            <summary>What the PLC reports as wrong with the device, for the message when a command fails.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.Pulse(System.String,System.String)">
+            <summary>Sets one of this device's command bits (for example ".hmicmd.trigger") TRUE.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.WriteText(System.String,System.String)">
+            <summary>Writes a text member of this device (for example ".hmicmd.trigger_cmd").</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.WaitFor(System.Func{System.Boolean},System.Int32)">
+            <summary>Waits until the condition is true or the timeout runs out. Returns true if it became true.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDevice.Fail(System.String,System.String)">
+            <summary>
+            Logs why a command failed. The PLC accepts HMI commands in manual mode only, so that is
+            part of every message, along with whatever alarm the PLC has set.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.TcpIp.TcpDeviceFactory">
+            <summary>
+            Turns a device's properties into the object behind it, so the Connect, Disconnect and
+            Trigger buttons work on one <see cref="T:Teal.Library.TcpIp.TcpDevice"/> whatever was selected.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.TcpDeviceFactory.Create(Teal.Library.Twincat.TwincatCard,Teal.Library.Contracts.NetworkDeviceProperties)">
+            <summary>
+            Creates the Scanner or Vision that matches the properties (ScannerProperties or
+            VisionProperties). Throws NotSupportedException for a device type with no class yet.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.TcpIp.Vision">
+            <summary>
+            A vision system (typeVisionFB, FB_VisionSD). The trigger sends the command string to the
+            camera, and its result is <see cref="P:Teal.Library.TcpIp.SocketDevice.ReceivedData"/>. The PLC has no reset
+            or clear-buffer bit for it: it clears its buffer itself at every trigger.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.TcpIp.Vision.TriggerCommand">
+            <summary>The command string the PLC sends on the next trigger.</summary>
+        </member>
+        <member name="M:Teal.Library.TcpIp.Vision.WriteCommand(System.String)">
+            <summary>
+            Writes the command before the trigger bit is set, because the PLC takes the string on
+            the scan it sees the trigger. With no command given, the one in the properties is sent.
+            </summary>
+        </member>
+    </members>
+</doc>

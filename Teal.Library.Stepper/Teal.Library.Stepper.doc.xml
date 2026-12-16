@@ -1,0 +1,62 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Teal.Library.Stepper</name>
+    </assembly>
+    <members>
+        <member name="T:Teal.Library.Stepper.IOStepper">
+            <summary>
+            A stepper driven through I/O (conveyor style): the PLC's FB_StepperSD with
+            config.baxisstepper FALSE. The card's {DBName}.{StepperDUTName} is the PLC's
+            FB_StepperMapping instance (MAIN.steppercall), which holds every stepper's ST_STEPPER in
+            stepperdata[Id] and runs it with stepper[Id]. It runs at its drive's own speed until it
+            is stopped.
+            </summary>
+            <remarks>
+            The PLC takes the HMI commands (stepperdata[Id].hmicmd) only while the stepper's module
+            is in MANUAL, and keeps each one as written - it clears none of them except bfwd/brev on
+            bstop. So every command here also clears the commands that would override it:
+            Forward/Reverse latch until Stop, and Stop holds bstop until the next Forward or Reverse.
+            The HMI has no on or off for it (hmicmd.benable/bdisable are not written).
+            </remarks>
+        </member>
+        <member name="M:Teal.Library.Stepper.IOStepper.#ctor(Teal.Library.Twincat.TwincatCard,Teal.Library.Contracts.StepperProperties)">
+            <summary>
+            Creates the I/O stepper from its properties.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Stepper.IOStepper.Id">
+            <summary>Index of the stepper in the PLC's stepperdata array.</summary>
+        </member>
+        <member name="P:Teal.Library.Stepper.IOStepper.HmiDisplaySymbol">
+            <summary>
+            Full PLC symbol of the stepper's status struct (ST_STEPPER_STATUS), for example
+            MAIN.steppercall.stepperdata[1].status. Null when the card names no StepperDUTName.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Stepper.IOStepper.Running">
+            <summary>The PLC's run latch (status.bbusy): TRUE from Forward or Reverse until Stop.</summary>
+        </member>
+        <member name="M:Teal.Library.Stepper.IOStepper.Forward">
+            <summary>Runs forward until <see cref="M:Teal.Library.Stepper.IOStepper.Stop"/>.</summary>
+        </member>
+        <member name="M:Teal.Library.Stepper.IOStepper.Reverse">
+            <summary>Runs in reverse until <see cref="M:Teal.Library.Stepper.IOStepper.Stop"/>.</summary>
+        </member>
+        <member name="M:Teal.Library.Stepper.IOStepper.Stop">
+            <summary>Stops the run: bstop, held until the next Forward or Reverse.</summary>
+        </member>
+        <member name="M:Teal.Library.Stepper.IOStepper.Reset">
+            <summary>Pulses breset: the PLC does not clear it, so it is set back FALSE after <see cref="F:Teal.Library.Stepper.IOStepper.PulseMs"/>.</summary>
+        </member>
+        <member name="M:Teal.Library.Stepper.IOStepper.UpdateIOStepperProperties">
+            <summary>Reads the stepper's current running and error state from the PLC.</summary>
+        </member>
+        <member name="M:Teal.Library.Stepper.IOStepper.WriteCommand(System.String,System.Boolean,System.String)">
+            <summary>
+            Writes one command bit without reading it back: the PLC clears some of them itself,
+            so a read-back could report a write that worked as failed.
+            </summary>
+        </member>
+    </members>
+</doc>
