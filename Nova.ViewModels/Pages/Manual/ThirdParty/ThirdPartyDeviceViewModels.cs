@@ -130,9 +130,11 @@ namespace Nova.ViewModels.Pages.Manual
                          + "The other buttons are locked for 20 seconds.",
                 lockSeconds: 20);
 
-            AddSettings("Pass / fail limits", null, null,
-                new DeviceSetting("Minimum weight", "MinWeight", "g", 0, 1000, 4),
-                new DeviceSetting("Maximum weight", "MaxWeight", "g", 0, 1000, 4));
+            // Reset (next to Write to PLC) sets both limits to 0 in the PLC; the boxes start empty
+            // and show the placeholders.
+            AddSettings("Pass / fail limits", null, null, true,
+                Limit("Minimum weight", "MinWeight", "g", 0, 1000, 4, "0"),
+                Limit("Maximum weight", "MaxWeight", "g", 0, 1000, 4, "30"));
 
             AddReadings("Weight",
                 Number("Actual weight", "Weight", "g", 4),
@@ -182,16 +184,16 @@ namespace Nova.ViewModels.Pages.Manual
 
           //  AddCommand("Read", "ReadSettings", "Download");
             AddSettings("Health limits", null, null, true,
-                Limit("Vibration minimum", "VibrationMin", "", 0, 1000, 3, "0.00"),
-                Limit("Vibration maximum", "VibrationMax", "", 0, 1000, 3, "65.35"),
-                Limit("Over-jerk limit", "OverJerkLimit", "", 0, 1000, 3, "65.35"),
-                Limit("Temperature minimum", "TemperatureMin", "°C", -40, 150, 1, "0"),
-                Limit("Temperature maximum", "TemperatureMax", "°C", -40, 150, 1, "105"),
-                Limit("Over-temperature limit", "OverTemperatureLimit", "°C", -40, 150, 1, "105"));
+                Limit("Vibration minimum", "VibrationMin", "mm/s", 0, 1000, 3, "0.00 mm/s"),
+                Limit("Vibration maximum", "VibrationMax", "mm/s", 0, 1000, 3, "65.35 mm/s"),
+                Limit("Over-jerk limit", "OverJerkLimit", "mm/s", 0, 1000, 3, "65.35 mm/s"),
+                Limit("Temperature minimum", "TemperatureMin", "°C", -40, 150, 1, "0 °C"),
+                Limit("Temperature maximum", "TemperatureMax", "°C", -40, 150, 1, "105 °C"),
+                Limit("Over-temperature limit", "OverTemperatureLimit", "°C", -40, 150, 1, "105 °C"));
                // new DeviceSetting("Scale factor", "ScaleFactor", "", 0, 100, 4))
 
             AddReadings("Live",
-                Number("Vibration (RMS velocity)", "Vibration", "", 3),
+                Number("Vibration (RMS velocity)", "Vibration", "mm/s", 3),
                 Number("Temperature", "Temperature", "°C", 1));
 
             AddReadings("Sensor settings (read back)",
@@ -201,6 +203,66 @@ namespace Nova.ViewModels.Pages.Manual
                 Number("Modbus address", "ModbusAddress", "", 0),
                 Number("Axis (1 X, 2 Y, 3 Z)", "Axis", "", 0),
                 Number("Error id", "ErrorId", "", 0));
+
+            Complete();
+        }
+    }
+
+    /// <summary>
+    /// Manual &gt; Chiller: the water chiller controllers (Delta DTK, Modbus RS-485), the PLC's
+    /// MAIN.chillercall.chiller_data[n]. The PLC reads the temperature all the time
+    /// (config.breadalways) and checks it against the limits; ON and OFF are HMI commands, and
+    /// the set temperature is sent by the PLC's auto sequence, not from here.
+    /// </summary>
+    public sealed class ChillerControlViewModel : PlcDevicePanelViewModel
+    {
+        public override string SelectorCaption => "Select chiller";
+
+        public ChillerControlViewModel(IPlcDeviceService service, IDialogService dialog = null)
+            : base(service, dialog)
+        {
+            ConnectedKey = "Connected";
+
+            // The red warning banner (like the dispenser's): the PLC says what is wrong in
+            // status.salarmtext, and the Modbus error id when there is one.
+            AlarmActiveKey = "Error";
+            AlarmCodeKey = "ErrorId";
+            AlarmTextKey = "AlarmText";
+
+            AddIndicator("Ready", "Ready");
+            AddIndicator("Running", "Running");
+            AddIndicator("Temperature reached", "TemperatureReached");
+            AddIndicator("In range", "InRange");
+            AddIndicator("Sensor OK", "SensorOk");
+            AddIndicator("Writing", "WriteBusy");
+            AddIndicator("Communication error", "CommError", onIsBad: true);
+            AddIndicator("Sensor error", "SensorError", onIsBad: true);
+            AddIndicator("Write refused", "WriteError", onIsBad: true);
+            AddIndicator("Not reached in time", "NotReached", onIsBad: true);
+            AddIndicator("Out of range", "OutOfRange", onIsBad: true);
+
+            AddCommand("ON", "On", "Power", isPrimary: true);
+            AddCommand("OFF", "Off", "PowerOff",
+                confirm: "Switch the chiller off?");
+            // Clears the PLC's "write refused" error only.
+            AddCommand("Reset error", "Reset", "RotateCcw");
+
+            AddSettings("Temperature limits", null, null,
+                new DeviceSetting("Minimum temperature", "MinTemperature", "°C", 0, 100, 1),
+                new DeviceSetting("Maximum temperature", "MaxTemperature", "°C", 0, 100, 1),
+                new DeviceSetting("Tolerance", "Tolerance", "°C", 0, 10, 1));
+
+            AddReadings("Live",
+                Number("Temperature", "Temperature", "°C", 1),
+                Number("Set temperature in the chiller", "SetTemperature", "°C", 1),
+                Number("Target from the sequence", "TargetTemperature", "°C", 1));
+
+            AddReadings("Controller",
+                Number("Sensor code (0 = ok)", "SensorCode", "", 0),
+                Number("Modbus error id", "ErrorId", "", 0),
+                Number("Modbus address", "ModbusAddress", "", 0),
+                Number("Stable time", "StableTime", "s", 0),
+                Number("Reach timeout", "ReachTime", "min", 0));
 
             Complete();
         }

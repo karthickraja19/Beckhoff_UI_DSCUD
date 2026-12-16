@@ -64,6 +64,8 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         public DeviceBlockSymbols Vibration { get; set; } = new DeviceBlockSymbols();
 
+        public DeviceBlockSymbols Chiller { get; set; } = new DeviceBlockSymbols();
+
         public IEnumerable<KeyValuePair<string, string>> NamedSymbols()
         {
             foreach (var kind in new[]
@@ -71,6 +73,7 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
                 new KeyValuePair<string, DeviceBlockSymbols>("Dispenser", Dispenser),
                 new KeyValuePair<string, DeviceBlockSymbols>("Weighing", Weighing),
                 new KeyValuePair<string, DeviceBlockSymbols>("Vibration", Vibration),
+                new KeyValuePair<string, DeviceBlockSymbols>("Chiller", Chiller),
             })
             {
                 if (kind.Value == null)

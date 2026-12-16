@@ -394,6 +394,7 @@ switches and buttons, settings with "new value / in use", and the live values.
 | Dispenser (SV series, RS-232) | `MAIN.dispenser.dispenserdata[1..2]` | Recipe, ratio (dual fluid) or time + volume (single fluid), speed, then Save; Start, Stop, Reset; Read status switch | Powered / ready / busy / dispensing / done / error, mode, side A and B speed, output, pressure, glue level, current, turns, the settings as the dispenser reports them, alarm code and text |
 | Weighing scale (LY-60005003, RS-232) | `MAIN.weighing.weighingdata[1]` | Min / max weight; Weigh, Read once, Tare, Stop, Reset | Weight, stable / unstable, pass / fail, weighing done, last reply, alarm texts |
 | Vibration sensor (QM30VT3, Modbus RS-485) | `MAIN.vibrationcall.vibsen_data[1..4]` | Monitoring switch, Read, health limits, Reset; a pop-up (`VibrationWarningMonitor`, whatever page is on screen) when `VibrationWarning`, `OverJerk`, `TemperatureWarning` or `OverTemperature` goes TRUE | Vibration, temperature, warnings and over-limits, sensor settings read back, link and error id |
+| Chiller (Delta DTK, Modbus RS-485) | `MAIN.chillercall.chiller_data[1..2]` | ON, OFF (confirmation), Reset error (clears the write-refused error); minimum / maximum temperature and tolerance | Temperature, set temperature, ready / running / temperature reached / in range, sensor code, alarm text and error id (red banner), the PLC's own alarms (communication, sensor, write refused, not reached in time, out of range) |
 
 Found in the PLC projects, to be fixed there:
 

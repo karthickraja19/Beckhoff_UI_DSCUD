@@ -345,6 +345,7 @@ namespace Nova.Wpf.App.Services.Twincat
             Dispensers = new TwincatPlcDeviceService(plc, subscriptions, map.Dispenser, "dispenser");
             WeighingScales = new TwincatPlcDeviceService(plc, subscriptions, map.Weighing, "weighing scale");
             VibrationSensors = new TwincatPlcDeviceService(plc, subscriptions, map.Vibration, "vibration sensor");
+            Chillers = new TwincatPlcDeviceService(plc, subscriptions, map.Chiller, "chiller");
         }
 
         public IPlcDeviceService Dispensers { get; }
@@ -352,6 +353,8 @@ namespace Nova.Wpf.App.Services.Twincat
         public IPlcDeviceService WeighingScales { get; }
 
         public IPlcDeviceService VibrationSensors { get; }
+
+        public IPlcDeviceService Chillers { get; }
     }
 
     /// <summary>A PLC STRING(n) read through a notification: n characters and the closing zero byte.</summary>

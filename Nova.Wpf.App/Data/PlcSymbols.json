@@ -920,15 +920,19 @@
       "Instances": [
         {
           "Name": "Vibration sensor 1",
-          "Path": "MAIN.vibration.vibsen_data[1]"
+          "Path": "MAIN.vibrationcall.vibsen_data[1]"
         },
         {
           "Name": "Vibration sensor 2",
-          "Path": "MAIN.vibration.vibsen_data[2]"
+          "Path": "MAIN.vibrationcall.vibsen_data[2]"
         },
         {
           "Name": "Vibration sensor 3",
-          "Path": "MAIN.vibration.vibsen_data[3]"
+          "Path": "MAIN.vibrationcall.vibsen_data[3]"
+        },
+        {
+          "Name": "Vibration sensor 4",
+          "Path": "MAIN.vibrationcall.vibsen_data[4]"
         }
       ],
       "PulseMilliseconds": 200,
@@ -1046,6 +1050,14 @@
           "Symbol": "status.parity",
           "Type": "UINT"
         },
+        "BaudRateText": {
+          "Symbol": "status.Sbaudrate",
+          "Type": "STRING(50)"
+        },
+        "ParityText": {
+          "Symbol": "status.Sparity",
+          "Type": "STRING(50)"
+        },
         "ModbusAddress": {
           "Symbol": "status.modbusaddress",
           "Type": "UINT"
@@ -1065,6 +1077,145 @@
         "AlarmCode": {
           "Symbol": "alarm.nerrorid",
           "Type": "UDINT"
+        },
+        "DeviceName": {
+          "Symbol": "config.sdevicename",
+          "Type": "STRING(50)"
+        },
+        "StationName": {
+          "Symbol": "config.sstationname",
+          "Type": "STRING(80)"
+        }
+      }
+    },
+    "Chiller": {
+      // Delta DTK water chiller controllers (RS-485 / Modbus RTU): FB_ChillerMapping.chiller_data[n]
+      // of MAIN.chillercall (the PLC's array is chiller_data; chiller[n] is the function block).
+      "Instances": [
+        {
+          "Name": "Chiller 1",
+          "Path": "MAIN.chillercall.chiller_data[1]"
+        },
+        {
+          "Name": "Chiller 2",
+          "Path": "MAIN.chillercall.chiller_data[2]"
+        }
+      ],
+      "PulseMilliseconds": 200,
+      "Members": {
+        "On": {
+          "Symbol": "hmicmd.bon",
+          "Type": "BOOL"
+        },
+        "Off": {
+          "Symbol": "hmicmd.boff",
+          "Type": "BOOL"
+        },
+        "Reset": {
+          "Symbol": "hmicmd.breset",
+          "Type": "BOOL"
+        },
+        "MinTemperature": {
+          "Symbol": "par.fmintemp",
+          "Type": "REAL"
+        },
+        "MaxTemperature": {
+          "Symbol": "par.fmaxtemp",
+          "Type": "REAL"
+        },
+        "Tolerance": {
+          "Symbol": "par.ftolerance",
+          "Type": "REAL"
+        },
+        "TargetTemperature": {
+          "Symbol": "par.fsettemp",
+          "Type": "REAL"
+        },
+        "StableTime": {
+          "Symbol": "par.tstabletime",
+          "Type": "TIME",
+          "Scale": 1000
+        },
+        "ReachTime": {
+          "Symbol": "par.treachtime",
+          "Type": "TIME",
+          "Scale": 60000
+        },
+        "ModbusAddress": {
+          "Symbol": "config.nmodbusaddress",
+          "Type": "USINT"
+        },
+        "Connected": {
+          "Symbol": "status.bconnect",
+          "Type": "BOOL"
+        },
+        "Ready": {
+          "Symbol": "status.bready",
+          "Type": "BOOL"
+        },
+        "Running": {
+          "Symbol": "status.brunning",
+          "Type": "BOOL"
+        },
+        "SensorOk": {
+          "Symbol": "status.bsensorok",
+          "Type": "BOOL"
+        },
+        "WriteBusy": {
+          "Symbol": "status.bwritebusy",
+          "Type": "BOOL"
+        },
+        "Error": {
+          "Symbol": "status.berror",
+          "Type": "BOOL"
+        },
+        "Temperature": {
+          "Symbol": "status.Temp_currentvalue",
+          "Type": "REAL"
+        },
+        "SetTemperature": {
+          "Symbol": "status.Temp_setvalue",
+          "Type": "REAL"
+        },
+        "SensorCode": {
+          "Symbol": "status.nsensorcode",
+          "Type": "UINT"
+        },
+        "ErrorId": {
+          "Symbol": "status.nerrorid",
+          "Type": "UDINT"
+        },
+        "AlarmText": {
+          "Symbol": "status.salarmtext",
+          "Type": "STRING(120)"
+        },
+        "TemperatureReached": {
+          "Symbol": "out.btempreached",
+          "Type": "BOOL"
+        },
+        "InRange": {
+          "Symbol": "out.binrange",
+          "Type": "BOOL"
+        },
+        "CommError": {
+          "Symbol": "alarm.bcommerror",
+          "Type": "BOOL"
+        },
+        "SensorError": {
+          "Symbol": "alarm.bsensorerror",
+          "Type": "BOOL"
+        },
+        "WriteError": {
+          "Symbol": "alarm.bwriteerror",
+          "Type": "BOOL"
+        },
+        "NotReached": {
+          "Symbol": "alarm.bnotreached",
+          "Type": "BOOL"
+        },
+        "OutOfRange": {
+          "Symbol": "alarm.boutofrange",
+          "Type": "BOOL"
         }
       }
     }

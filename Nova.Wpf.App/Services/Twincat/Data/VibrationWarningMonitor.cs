@@ -38,6 +38,7 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly IDialogService _dialog;
         private readonly Func<string> _station;
         private readonly Dictionary<string, Watched> _watched = new Dictionary<string, Watched>(StringComparer.OrdinalIgnoreCase);
+        private readonly List<KeyValuePair<string, Type>> _names = new List<KeyValuePair<string, Type>>();
         private readonly object _sync = new object();
         private readonly List<Watched> _pending = new List<Watched>();
         private bool _flushScheduled;
@@ -53,6 +54,11 @@ namespace Nova.Wpf.App.Services.Twincat
             for (int n = 0; n < instances.Count; n++)
             {
                 string sensor = string.IsNullOrWhiteSpace(instances[n].Name) ? "Vibration sensor " + (n + 1) : instances[n].Name.Trim();
+
+                // The names stored in the PLC (config.sdevicename, config.sstationname), when the map has them.
+                string namePath = NamePath(block, instances[n], "DeviceName", 50);
+                string stationPath = NamePath(block, instances[n], "StationName", 80);
+
                 foreach (KeyValuePair<string, string> condition in Conditions)
                 {
                     DeviceMemberSymbol member = block.Member(condition.Key);
@@ -60,9 +66,40 @@ namespace Nova.Wpf.App.Services.Twincat
                         continue;
 
                     string path = instances[n].Path.Trim() + "." + member.Symbol.Trim();
-                    _watched[path] = new Watched(path, n, sensor, condition.Value);
+                    _watched[path] = new Watched(path, n, sensor, condition.Value, namePath, stationPath);
                 }
             }
+        }
+
+        /// <summary>
+        /// The full path of a name member (a STRING of the given length) of one sensor, remembered
+        /// so it is watched too; null when the map does not name it or types it otherwise.
+        /// </summary>
+        private string NamePath(DeviceBlockSymbols block, DeviceInstanceSymbol instance, string key, int length)
+        {
+            DeviceMemberSymbol member = block.Member(key);
+            if (member == null || !string.Equals((member.Type ?? string.Empty).Trim().Replace(" ", string.Empty),
+                    "STRING(" + length + ")", StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            string path = instance.Path.Trim() + "." + member.Symbol.Trim();
+            if (!_names.Any(n => string.Equals(n.Key, path, StringComparison.OrdinalIgnoreCase)))
+                _names.Add(new KeyValuePair<string, Type>(path, length == 50 ? typeof(PlcString50) : typeof(PlcString80)));
+
+            return path;
+        }
+
+        /// <summary>The text the PLC holds in a watched STRING; null when it is not mapped, not read yet or blank.</summary>
+        private string NameOf(string path)
+        {
+            IPlcString text;
+            if (path == null || !_subscriptions.TryGet(path, out text) || text == null)
+                return null;
+
+            string value = (text.Value ?? string.Empty).Trim();
+            return value.Length > 0 ? value : null;
         }
 
         /// <summary>False when the map names none of the four bits: nothing is watched.</summary>
@@ -77,6 +114,8 @@ namespace Nova.Wpf.App.Services.Twincat
             _subscriptions.ValueChanged += OnValueChanged;
             foreach (Watched watched in _watched.Values)
                 _subscriptions.Watch(watched.Path, typeof(bool));
+            foreach (KeyValuePair<string, Type> name in _names)
+                _subscriptions.Watch(name.Key, name.Value);
         }
 
         public void Stop()
@@ -131,24 +170,30 @@ namespace Nova.Wpf.App.Services.Twincat
             if (rose.Count == 0)
                 return;
 
-            string station = Station();
             string nl = Environment.NewLine;
             var blocks = new List<string>();
             var lines = new List<string>();
             foreach (var sensor in rose.GroupBy(w => w.Index).OrderBy(g => g.Key))
             {
+                Watched first = sensor.First();
+
+                // The names the PLC stores for this sensor; the map's name and the station
+                // profile stand in for a name the PLC leaves blank.
+                string device = NameOf(first.NamePath) ?? first.Sensor;
+                string station = NameOf(first.StationPath) ?? Station();
                 string conditions = string.Join(", ", sensor.Select(w => w.Condition));
-                blocks.Add("Device: " + sensor.First().Sensor + nl + "Warning: " + conditions);
-                lines.Add(sensor.First().Sensor + ": " + conditions);
+
+                blocks.Add((station.Length > 0 ? "Station: " + station + nl : string.Empty)
+                    + "Device: " + device + nl
+                    + "Warning: " + conditions);
+                lines.Add((station.Length > 0 ? station + " / " : string.Empty) + device + ": " + conditions);
             }
 
-            string message = (station.Length > 0 ? "Station: " + station + nl + nl : string.Empty)
-                + string.Join(nl + nl, blocks);
+            string message = string.Join(nl + nl, blocks);
 
             try
             {
-                Logger.WriteLog(LogType.Info, "Vibration", "Sensor",
-                    "[Error/Alert] " + (station.Length > 0 ? station + ": " : string.Empty) + string.Join("; ", lines), string.Empty);
+                Logger.WriteLog(LogType.Info, "Vibration", "Sensor", "[Error/Alert] " + string.Join("; ", lines), string.Empty);
                 _dialog.ShowWarning(message, "Vibration sensor warning");
             }
             catch (Exception ex)
@@ -171,13 +216,21 @@ namespace Nova.Wpf.App.Services.Twincat
 
         private sealed class Watched
         {
-            public Watched(string path, int index, string sensor, string condition)
+            public Watched(string path, int index, string sensor, string condition, string namePath, string stationPath)
             {
                 Path = path;
                 Index = index;
                 Sensor = sensor;
                 Condition = condition;
+                NamePath = namePath;
+                StationPath = stationPath;
             }
+
+            /// <summary>Where the PLC keeps this sensor's device name, or null.</summary>
+            public string NamePath { get; }
+
+            /// <summary>Where the PLC keeps this sensor's station name, or null.</summary>
+            public string StationPath { get; }
 
             public string Path { get; }
 

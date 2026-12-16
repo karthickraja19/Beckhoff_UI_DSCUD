@@ -1,9 +1,9 @@
-using System.Collections.ObjectModel;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nova.Abstractions.Data;
 using Nova.Abstractions.Services;
 using Nova.ViewModels.Common;
 using Nova.ViewModels.Pages.Audio;
+using System.Collections.ObjectModel;
 
 namespace Nova.ViewModels.Pages.Manual
 {
@@ -107,7 +107,9 @@ namespace Nova.ViewModels.Pages.Manual
                 new TabItemViewModel("Weighing", "Scale",
                     new WeighingScaleControlViewModel(thirdPartyDevices?.WeighingScales, dialogService), "Manual.Weighing"),
                 new TabItemViewModel("Vibration", "AudioWaveform",
-                    new VibrationSensorControlViewModel(thirdPartyDevices?.VibrationSensors, dialogService), "Manual.Vibration")
+                    new VibrationSensorControlViewModel(thirdPartyDevices?.VibrationSensors, dialogService), "Manual.Vibration"),
+                new TabItemViewModel("Chiller", "Fan",
+                    new ChillerControlViewModel(thirdPartyDevices?.Chillers, dialogService), "Manual.Chiller")
             };
 
             SelectedTab = Tabs[0];
