@@ -157,14 +157,14 @@ namespace Nova.ViewModels.Pages.Manual
             AlarmTitle = "Communication error: the sensor does not answer";
 
            //AddIndicator("Data valid", "DataValid");
-            AddIndicator("Busy", "Busy");
+            //AddIndicator("Busy", "Busy");
             AddIndicator("Vibration warning", "VibrationWarning", onIsBad: true);
             AddIndicator("Over-jerk", "OverJerk", onIsBad: true);
             AddIndicator("Temperature warning", "TemperatureWarning", onIsBad: true);
             AddIndicator("Over-temperature", "OverTemperature", onIsBad: true);
-            AddIndicator("Settings read", "ConfigReadDone");
-            AddIndicator("Settings written", "ConfigWriteDone");
-            AddIndicator("Settings write failed", "ConfigWriteError", onIsBad: true);
+           // AddIndicator("Settings read", "ConfigReadDone");
+          //  AddIndicator("Settings written", "ConfigWriteDone");
+          //  AddIndicator("Settings write failed", "ConfigWriteError", onIsBad: true);
             AddIndicator("Communication error", "CommError", onIsBad: true);
 
             AddSwitch("Monitoring", "Monitoring", "Reads vibration and temperature continuously and checks them against the limits. "
