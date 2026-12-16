@@ -92,6 +92,15 @@
                 </StackPanel>
             </Border>
 
+            <!-- A long operation (the scale's calibration) is running: buttons and other tabs are locked. -->
+            <Border Style="{StaticResource Card}" Background="{DynamicResource WarningBrush}"
+                    Visibility="{Binding IsLocked, Converter={StaticResource BoolToVisibility}}">
+                <StackPanel Orientation="Horizontal">
+                    <iconPacks:PackIconLucide Kind="LoaderCircle" Width="16" Height="16" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <TextBlock Text="{Binding LockNotice}" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold"/>
+                </StackPanel>
+            </Border>
+
             <Border Style="{StaticResource Card}" BorderBrush="{DynamicResource DangerBrush}" BorderThickness="2"
                     Visibility="{Binding HasAlarm, Converter={StaticResource BoolToVisibility}}">
                 <StackPanel Orientation="Horizontal">

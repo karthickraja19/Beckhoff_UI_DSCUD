@@ -839,6 +839,18 @@
           "Symbol": "hmicmd.breset",
           "Type": "BOOL"
         },
+        "Calibrate": {
+          "Symbol": "hmicmd.bcalib",
+          "Type": "BOOL"
+        },
+        "CalibBusy": {
+          "Symbol": "status.bcalibbusy",
+          "Type": "BOOL"
+        },
+        "CalibDone": {
+          "Symbol": "status.bcalibdone",
+          "Type": "BOOL"
+        },
         "MinWeight": {
           "Symbol": "par.minweight",
           "Type": "LREAL"

@@ -113,12 +113,22 @@ namespace Nova.ViewModels.Pages.Manual
             AddIndicator("Pass", "Pass");
             AddIndicator("Fail", "Fail", onIsBad: true);
             AddIndicator("Communication error", "CommError", onIsBad: true);
+            AddIndicator("Calibrating", "CalibBusy");
+            AddIndicator("Calibration done", "CalibDone");
 
             AddCommand("Weigh", "Weigh", "Scale", isPrimary: true);
-            AddCommand("Read once", "ReadOnce", "Eye");
+            // Read keeps reading the weight (always on) until Stop.
+            AddCommand("Read", "ReadOnce", "Eye");
             AddCommand("Tare / zero", "Tare", "CircleDashed");
             AddCommand("Stop", "Stop", "Square");
             AddCommand("Reset error", "Reset", "RotateCcw");
+
+            // Internal calibration: hmicmd.bcalib; the PLC (manual mode only) sends 'C3' to the
+            // scale. Every button here is locked for 20 s once it is sent.
+            AddCommand("Calibration", "Calibrate", "Crosshair",
+                confirm: "Start the scale's internal calibration?\n\nThe weighing pan must be empty and nothing may touch the scale. "
+                         + "The other buttons are locked for 20 seconds.",
+                lockSeconds: 20);
 
             AddSettings("Pass / fail limits", null, null,
                 new DeviceSetting("Minimum weight", "MinWeight", "g", 0, 1000, 4),

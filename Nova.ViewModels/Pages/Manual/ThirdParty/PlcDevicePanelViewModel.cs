@@ -311,6 +311,38 @@ namespace Nova.ViewModels.Pages.Manual
         /// <summary>A second alarm text (the weighing scale has an operation and a detail text).</summary>
         protected string AlarmDetailKey { get; set; }
 
+        /// <summary>
+        /// TRUE for a set time after a command that must not be interrupted was sent (the
+        /// scale's calibration): no button or setting is taken until it runs out.
+        /// </summary>
+        [ObservableProperty]
+        private bool _isLocked;
+
+        /// <summary>The notice shown while <see cref="IsLocked"/>, with the seconds left.</summary>
+        [ObservableProperty]
+        private string _lockNotice = string.Empty;
+
+        private int _lockVersion;
+
+        /// <summary>Locks every button and setting for <paramref name="seconds"/>, counting down on the notice.</summary>
+        private async Task LockForAsync(string what, int seconds)
+        {
+            int version = ++_lockVersion;
+            IsLocked = true;
+            UpdateCommands();
+            for (int left = seconds; left > 0; left--)
+            {
+                LockNotice = what + " running: the buttons are locked for " + left + " s.";
+                await Task.Delay(1000);
+                if (version != _lockVersion)
+                    return;
+            }
+
+            IsLocked = false;
+            LockNotice = string.Empty;
+            UpdateCommands();
+        }
+
         [ObservableProperty]
         private string _linkText = string.Empty;
 
@@ -336,7 +368,7 @@ namespace Nova.ViewModels.Pages.Manual
         private bool _actionFailed;
 
         /// <summary>Buttons and settings are taken: the PLC is live, the device is in manual, nothing is being sent.</summary>
-        public bool CanOperate => IsAvailable && _service.IsLive && !IsAutoMode && !_isSending && SelectedDeviceIndex >= 0;
+        public bool CanOperate => IsAvailable && _service.IsLive && !IsAutoMode && !IsLocked && !_isSending && SelectedDeviceIndex >= 0;
 
         // ==================================================================
         // Building the page (subclasses)
@@ -395,13 +427,27 @@ namespace Nova.ViewModels.Pages.Manual
             SettingGroups.Add(group);
         }
 
-        protected void AddCommand(string label, string key, string icon, bool isPrimary = false)
+        /// <param name="confirm">A question asked before the command is sent (e.g. "Is the pan empty?"), or null to send at once.</param>
+        /// <param name="lockSeconds">When above 0, every button and setting is locked for this long once the command was sent.</param>
+        protected void AddCommand(string label, string key, string icon, bool isPrimary = false, string confirm = null,
+            int lockSeconds = 0)
         {
             if (_service == null || !_service.Has(key))
                 return;
 
             var command = new DeviceCommand(label, key, icon, isPrimary);
-            command.Command = new AsyncRelayCommand(() => SendAsync(label, service => service.PulseAsync(SelectedDeviceIndex, key)),
+            command.Command = new AsyncRelayCommand(async () =>
+                {
+                    if (confirm != null && _dialog != null && SelectedDeviceIndex >= 0
+                        && !_dialog.Confirm(confirm, label))
+                    {
+                        return;
+                    }
+
+                    bool sent = await SendAsync(label, service => service.PulseAsync(SelectedDeviceIndex, key));
+                    if (sent && lockSeconds > 0)
+                        await LockForAsync(label, lockSeconds);
+                },
                 () => CanOperate);
             Commands.Add(command);
         }
@@ -431,10 +477,11 @@ namespace Nova.ViewModels.Pages.Manual
         // Sending
         // ==================================================================
 
-        private async Task SendAsync(string what, Func<IPlcDeviceService, Task> send)
+        /// <returns>True when it was sent.</returns>
+        private async Task<bool> SendAsync(string what, Func<IPlcDeviceService, Task> send)
         {
             if (!CanOperate)
-                return;
+                return false;
 
             _isSending = true;
             UpdateCommands();
@@ -442,10 +489,12 @@ namespace Nova.ViewModels.Pages.Manual
             {
                 await send(_service);
                 SetAction(what + " sent to " + Devices[SelectedDeviceIndex] + ".", false);
+                return true;
             }
             catch (Exception ex)
             {
                 SetAction(what + " could not be sent: " + ex.Message, true);
+                return false;
             }
             finally
             {
@@ -548,7 +597,6 @@ namespace Nova.ViewModels.Pages.Manual
 
             IsAutoMode = live && AutoModeKey != null && _service.TryGetFlag(device, AutoModeKey, out flag) && flag;
             OnPropertyChanged(nameof(AutoModeText));
-
             foreach (DeviceIndicator indicator in Indicators)
                 indicator.State = live && _service.TryGetFlag(device, indicator.Key, out flag) ? flag : (bool?)null;
 
@@ -669,8 +717,7 @@ namespace Nova.ViewModels.Pages.Manual
 
             _isActive = false;
             _following?.Dispose();
-            _following = null;
-        }
+            _following = null;        }
 
         private void OnUi(Action action)
         {
