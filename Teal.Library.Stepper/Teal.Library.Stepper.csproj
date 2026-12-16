@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Beckhoff library, referenced as a project (it used to be the DLL in References\Beckhoff). -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>Teal.Library.Stepper</AssemblyName>
+    <RootNamespace>Teal.Library.Stepper</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Teal.Library.Contracts\Teal.Library.Contracts.csproj" />
+    <ProjectReference Include="..\Teal.Library.Logger\Teal.Library.Log.csproj" />
+    <ProjectReference Include="..\Teal.Library.Twincat\Teal.Library.Twincat.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+</Project>

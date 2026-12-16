@@ -1,0 +1,53 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Teal.Library.Cylinder</name>
+    </assembly>
+    <members>
+        <member name="T:Teal.Library.Cylinder.Cylinder">
+            <summary>
+            A cylinder run by the PLC's FB_CylinderSD. The card's {DBName}.{CylinderDUTName} is the
+            PLC's FB_CylinderMapping instance (MAIN.cylindercall), which holds every cylinder's
+            typeCylFB in CylinderData[Id]. Extend is the PLC's work side, retract its home side.
+            The PLC only takes HMI commands while the cylinder's module is in MANUAL.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Cylinder.Cylinder.#ctor(Teal.Library.Twincat.TwincatCard,Teal.Library.Contracts.CylinderProperties)">
+            <summary>
+            Creates the cylinder from its properties.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Cylinder.Cylinder.Id">
+            <summary>Index of the cylinder in the PLC's CylinderData array.</summary>
+        </member>
+        <member name="P:Teal.Library.Cylinder.Cylinder.HmiDisplaySymbol">
+            <summary>
+            Full PLC symbol of the struct holding the cylinder's live sensors and interlocks
+            (typeCylFBIn), for example MAIN.cylindercall.CylinderData[1].in. Null when the card
+            names no CylinderDUTName.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Cylinder.Cylinder.Extend">
+            <summary>
+            Asks the PLC to extend the cylinder.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Cylinder.Cylinder.Retract">
+            <summary>
+            Asks the PLC to retract the cylinder.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Cylinder.Cylinder.UpdateCylinderProperties">
+            <summary>
+            Reads the cylinder's sensors from the PLC and updates IsExtended, IsRetracted,
+            IsSafeToExtend and IsSafeToRetract.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Cylinder.Cylinder.WriteCommand(System.String,System.Boolean,System.String)">
+            <summary>
+            Writes a request bit to the PLC and logs whether the write worked. The PLC runs
+            the actual move and clears the bit once it has taken it, so it is not read back.
+            </summary>
+        </member>
+    </members>
+</doc>

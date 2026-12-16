@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Beckhoff library logger, referenced as a project (it used to be the DLL in References\Beckhoff).
+       SDK-style like the other Teal.Library.* projects, so NuGet restores it from packages\. -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>Teal.Library.Log</AssemblyName>
+    <RootNamespace>Teal.Library.Log</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- Same NLog version as Nova.Wpf.App. -->
+    <PackageReference Include="NLog" Version="6.1.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Configuration" />
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+</Project>

@@ -1,0 +1,11 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Beckhoff library contracts, referenced as a project (it used to be the DLL in References\Beckhoff).
+       SDK-style like the other Teal.Library.* projects, so NuGet restores it from packages\. -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <AssemblyName>Teal.Library.Contracts</AssemblyName>
+    <RootNamespace>Teal.Library.Contracts</RootNamespace>
+    <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+</Project>

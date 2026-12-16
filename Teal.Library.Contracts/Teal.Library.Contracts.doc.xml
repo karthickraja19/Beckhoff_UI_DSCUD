@@ -1,0 +1,249 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Teal.Library.Contracts</name>
+    </assembly>
+    <members>
+        <member name="T:Teal.Library.Contracts.InterlockDelegate">
+            <summary>
+            A check that runs before a move. Return CanProceed = false, with the reasons in
+            Failures, to block the move.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.NetworkDeviceType">
+            <summary>
+            The kinds of device the machine talks to over TCP/IP rather than over I/O.
+            Scanner and Vision have classes so far - the rest are here so config, logging and
+            the HMI can already name them.
+            </summary>
+        </member>
+        <member name="F:Teal.Library.Contracts.NetworkDeviceType.Robot">
+            <summary>Not a TCP/IP device any more: the robot is on EtherCAT (TwincatRobot). Kept so Vision keeps its number.</summary>
+        </member>
+        <member name="F:Teal.Library.Contracts.NetworkDeviceType.Vision">
+            <summary>
+            The vision system (camera). It keeps the number Camera used to have, so a value
+            saved as Camera before now loads as Vision.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.On">
+            <summary>Turns the axis on.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.Off">
+            <summary>Turns the axis off.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.Reset">
+            <summary>Clears the axis error.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.Stop">
+            <summary>Stops the axis.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.MoveAbsolute(System.Double,System.Double)">
+            <summary>Moves to the given position at the given velocity.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.MoveRelative(System.Double,System.Double)">
+            <summary>Moves by the given distance at the given velocity.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.JogForward(System.Double)">
+            <summary>Starts jogging forward at the given velocity.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.JogForwardStop">
+            <summary>Stops the forward jog.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.JogBackward(System.Double)">
+            <summary>Starts jogging backward at the given velocity.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.JogBackwardStop">
+            <summary>Stops the backward jog.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.HomeStop">
+            <summary>Stops homing.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IAxis.Home(System.Double)">
+            <summary>Starts homing at the given velocity.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.ICard.ConnectCard">
+            <summary>Connects to the card. Returns true when it is running.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.ICard.DisconnectCard">
+            <summary>Disconnects from the card.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.ICylinder.Extend">
+            <summary>Extends the cylinder.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.ICylinder.Retract">
+            <summary>Retracts the cylinder.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IInputOutput.ReadDI(System.Int32)">
+            <summary>Reads a digital input.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IInputOutput.ReadDO(System.Int32)">
+            <summary>Reads back the state of a digital output.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IInputOutput.WriteDO(System.Int32,System.Boolean)">
+            <summary>Turns a digital output on or off.</summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.IStepper">
+            <summary>
+            One I/O stepper (conveyor style): the PLC's FB_StepperSD with config.baxisstepper FALSE,
+            run forward or in reverse at its own speed until it is stopped. It has no on or off.
+            It has no encoder, so it reports only whether it runs and whether it is in error. A
+            stepper driven as an NC axis is a servo (Data\Servos.json), not one of these.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.IStepper.Id">
+            <summary>Index of the stepper in the PLC's stepper array, from 1.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IStepper.Forward">
+            <summary>Runs forward until <see cref="M:Teal.Library.Contracts.IStepper.Stop"/>.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IStepper.Reverse">
+            <summary>Runs in reverse until <see cref="M:Teal.Library.Contracts.IStepper.Stop"/>.</summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.IVacuum.IsVacuumOn">
+            <summary>Vacuum feedback sensor - whether vacuum was actually achieved.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IVacuum.BlowOn">
+            <summary>Turns the blow-off on.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IVacuum.Off">
+            <summary>Turns both vacuum and blow-off off.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.IVacuum.VacuumOn">
+            <summary>Turns the vacuum on.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.AxisEventArgs.#ctor(System.String)">
+            <summary>
+            Creates the event data for an axis, stamped with the current time.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.CylinderProperties.Id">
+            <summary>Index of the cylinder in the PLC's cylinder array (CylinderData[Id]).</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.InterlockEventArgs.#ctor(System.String,System.Collections.Generic.List{System.String})">
+            <summary>
+            Creates the event data for a move that an interlock blocked, with the reasons.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.NetworkDeviceEventArgs">
+            <summary>
+            What a TCP/IP device reports - a payload it sent, or the reason a command failed.
+            Device specific arguments derive from this, so a handler written against the base
+            keeps working for every component.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.NetworkDeviceEventArgs.Message">
+            <summary>The string the device sent, or the reason the command failed.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.NetworkDeviceEventArgs.#ctor(System.String,Teal.Library.Contracts.NetworkDeviceType,System.String)">
+            <summary>
+            Creates the event data for a device, stamped with the current time.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.NetworkDeviceProperties">
+            <summary>
+            Everything the library needs to bind a TCP/IP device (scanner, vision) to its
+            PLC function block. One class per device type derives from this and fills in the
+            defaults it knows - see <see cref="T:Teal.Library.Contracts.ScannerProperties"/> and <see cref="T:Teal.Library.Contracts.VisionProperties"/>.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.NetworkDeviceProperties.EnumName">
+            <summary>Key the application looks the device up by. Falls back to Name.</summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.NetworkDeviceProperties.Id">
+            <summary>The device's index in the PLC array that holds its kind of device. The PLC arrays start at 1.</summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.NetworkDeviceProperties.InstancePath">
+            <summary>
+            The PLC block that maps this kind of device, for example MAIN.scannercall. The
+            library adds the array name and <see cref="P:Teal.Library.Contracts.NetworkDeviceProperties.Id"/> itself.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.NetworkDeviceProperties.ConnectTimeout">
+            <summary>
+            Milliseconds to wait for the PLC to report the connection. The PLC gives up after
+            its own 5 s (par.connectTimeOut), so this is a little longer: the PLC's alarm is set
+            by the time the library gives up.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.NetworkDeviceProperties.ResponseTimeout">
+            <summary>Milliseconds to wait for a reply after a command (the PLC's par.triggerTimeOut is 5 s).</summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.NetworkDeviceProperties.PollIntervalMs">
+            <summary>How often to re-read the PLC while waiting on it.</summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.RobotIOType">
+            <summary>What a robot I/O point holds.</summary>
+        </member>
+        <member name="F:Teal.Library.Contracts.RobotIOType.Word">
+            <summary>A WORD the robot sends as two BYTEs (..._BYTE1 high, ..._BYTE2 low), merged into one.</summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.RobotIOPoint">
+            <summary>
+            One point of a robot's I/O image, with the PLC member's name (a merged word is named
+            without its _BYTE1 / _BYTE2).
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.RobotIOPoint.Value">
+            <summary>0 or 1 for a Bool; the number for a Byte or Word.</summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.RobotProperties">
+            <summary>
+            A robot on EtherCAT. Its I/O image is the PLC's Robot{Id}_hw_IO_GVL (hwInputs, hwOutputs),
+            and FB_RobotSD runs it as RobotGVL.Robots[Id]. The PLC arrays start at 1.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.RobotProperties.EnumName">
+            <summary>Key the application looks the robot up by. Falls back to Name.</summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.RobotProperties.Id">
+            <summary>The robot's number in the PLC: Robot{Id}_hw_IO_GVL and RobotGVL.Robots[Id].</summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.ScannerEventArgs.Code">
+            <summary>The barcode the scanner read. The same string as Message.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.ScannerEventArgs.#ctor(System.String,System.String)">
+            <summary>
+            Creates the event data for a scanner, with the barcode it read.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.ScannerProperties">
+            <summary>
+            A barcode scanner's binding to its PLC function block (FB_ScannerSD). Everything it
+            needs is on <see cref="T:Teal.Library.Contracts.NetworkDeviceProperties"/>.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.StepperProperties">
+            <summary>
+            An I/O stepper's properties. It runs at the speed its drive is set to, so there is no
+            pulse, velocity or ramp to give it.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.StepperProperties.Id">
+            <summary>Index of the stepper in the PLC's stepper array (stepperdata[Id]), from 1.</summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.VacuumProperties.Id">
+            <summary>Index of the vacuum in the PLC's vacuum array (vacuumdata[Id]).</summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.VisionEventArgs.Result">
+            <summary>The result the vision sent back. The same string as Message.</summary>
+        </member>
+        <member name="M:Teal.Library.Contracts.VisionEventArgs.#ctor(System.String,System.String)">
+            <summary>
+            Creates the event data for a vision, with the result it sent back.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Contracts.VisionProperties">
+            <summary>
+            A vision system's binding to its PLC function block (FB_VisionSD). Everything else it
+            needs is on <see cref="T:Teal.Library.Contracts.NetworkDeviceProperties"/>.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Contracts.VisionProperties.TriggerCommand">
+            <summary>
+            The string the PLC sends to trigger a read, when the caller gives none. Kept here so
+            the HMI does not repeat it at every call site.
+            </summary>
+        </member>
+    </members>
+</doc>

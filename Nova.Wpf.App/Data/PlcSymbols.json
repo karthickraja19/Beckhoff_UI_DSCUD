@@ -35,9 +35,6 @@
     // Set TRUE by the Homing button. PLC TODO: there is no home command bit yet - the PLC
     // goes to HOMING on START while it is not homed.
     "HomingStart": "",
-    // UDINT, not BOOL: a counter written every 500 ms while the HMI runs. The PLC takes a value
-    // unchanged for 3 s as the HMI being gone. PLC TODO: the variable and that timer.
-    "Heartbeat": "MAIN.nHmiHeartbeat",
     "PulseMilliseconds": 200
   },
 
@@ -157,8 +154,7 @@
   // ---------------------------------------------------------------------------------
   "Calibration": {
     // FB_CalibrationManager (MAIN.calibration), what the HMI talks to for running a calibration -
-    // except the nine point (run through NinePoint below) and the five axis (run by the HMI itself,
-    // Master.Sequences: it neither reads nor writes anything here).
+    // except the nine point (run through NinePoint below) and the five axis (run by the HMI).
     // Select is E_Calibration: 1 nine point, 2 five axis, 3 needle,
     // 4 camera needle (1 is not selected by the HMI: the nine point runs through NinePoint below).
     // Start / Abort / Reset are rising edges, held TRUE for 200 ms. The PLC allows a calibration
@@ -223,15 +219,13 @@
       "VisionZ": "GVL_StaticDynamic.rVisionZ"              // LREAL
     },
     // 9-Point tab, run side (GVL_NinePoint; sequence NinePoint_Calibration). The PLC takes the station's
-    // Teach.NinePoint record, moves Z to its FOV height, then for point 1..9 moves X then Y to the start
-    // + the running sum of xMove[n] * GridStepX / yMove[n] * GridStepY (XMove / YMove below), triggers
-    // the vision ("CAL,NP<station>,<point>[,X,Y]"; OK and no NG in the answer = point OK) and brings
-    // X / Y back to the start. The HMI writes Station and pulses Start / Stop / Reset (rising edges, held
-    // TRUE for 200 ms). A run needs the station's module in AUTO_RUNNING and the run mode CALIBRATION;
-    // the PLC answers in Status.sFailReason when it refuses or raises an alarm. Status and each
-    // Points[n] are followed whole (ST_NinePointStatus 102 bytes, ST_NinePointPoint 168 bytes).
-    // PLC TODO: the sequence does not fill Points[n].nRow / nColumn / rCommandedX / rCommandedY; the
-    // HMI places the dots from XMove / YMove and shows the actual X / Y only.
+    // Teach.NinePoint record, moves Z to its FOV height and X / Y to the start position (point 1), works
+    // out points 2..9 as start + column * GridStepX / row * GridStepY, triggers the vision at each
+    // ("CAL,<station>,<point>[,X,Y]") and brings X / Y back to the start. The HMI writes Station and
+    // pulses Start / Stop / Reset (rising edges, held TRUE for 200 ms). A run needs the station's module
+    // in AUTO and the run mode CALIBRATION; the PLC answers in Status.sFailReason when it refuses.
+    // Status and each Points[n] are followed whole (ST_NinePointStatus 102 bytes, ST_NinePointPoint
+    // 168 bytes); a size the PLC declares differently is reported and that value is not shown.
     "NinePoint": {
       "Stations": 4,                                       // GVL_NinePoint.STATIONS
       "Station": "GVL_NinePoint.nStation",                 // INT, 1..Stations
@@ -293,42 +287,35 @@
       "1": { "PlcChannel": 1, "RecipeGantry": 4 },
       "2": { "PlcChannel": 2, "RecipeGantry": 5 }
     },
-    // The FB_Recipe of the X2 / Z2 positions from Setting > CNC > Pre-Inspection and
-    // Post-Inspection, one table each for both channels; 0 = not written.
-    // PLC TODO: nothing reads these two tables yet.
-    "PreInspectionRecipeGantry": 6,
-    "PostInspectionRecipeGantry": 7,
     // Number of each HMI axis inside its channel: its place in stAxisCmdStatus[] / stAxisCmd[]
     // and the jog axis index (nJogAxisIndex).
     // This is the channel's axis order in the CNC configuration (DSCUD3_1.tsproj,
     // gruppe[0].achse[0..6] = X, Y, Z, B, C, X2, Z2 = S1_X1, S1_Y1, S1_Z1, S1_B1, S1_C1,
     // S1_X2, S1_Z2), which F_ReadChannelData (stAxisCmdStatus[i] = coord_r[i-1]),
     // FB_PLCOpenFunctions and FB_WriteCNCData's jog (coord_r[nJogAxisIndex-1]) all follow.
-    // B and C are the CNC's own names; a file that still says A and R is read as B and C.
-    "AxisIndex": { "X1": 1, "Y1": 2, "Z1": 3, "B": 4, "C": 5, "X2": 6, "Z2": 7 },
+    // A = B, R = C.
+    "AxisIndex": { "X1": 1, "Y1": 2, "Z1": 3, "A": 4, "R": 5, "X2": 6, "Z2": 7 },
     // Column of each HMI axis in the channel's recipe table: Load_Pos copies Step[pos, col]
     // into VE variable (col - 1) * 10 + pos for the CNC program. Blank = AxisIndex.
-    // The order the CNC recipe screen shows the axes in (decided 2026-12-11).
-    // PLC TODO - NOT CONFIRMED: the CNC program that reads the VE variables is not in the
-    // PLC backup, and NinePointCalibration_StationN assumes another order (vision X,
-    // vision Z, dispensing X, dispensing Z, working Y, B, C). Both have to match this.
-    "RecipeColumn": { "X1": 1, "Y1": 2, "Z1": 3, "B": 4, "C": 5, "X2": 6, "Z2": 7 },
+    // PLC TODO - NOT CONFIRMED: taken from the order assumed in NinePointCalibration_StationN
+    // (vision X, vision Z, dispensing X, dispensing Z, working Y, A, R); the CNC program that
+    // reads the VE variables is not in the PLC backup. Check it before trusting this.
+    "RecipeColumn": { "X2": 1, "Z2": 2, "X1": 3, "Z1": 4, "Y1": 5, "A": 6, "R": 7 },
     // The Setting > CNC tab's Move: the axis names in a G-code block (gruppe[0].achse[n].bezeichnung),
     // one axis word ({axis}, {value}; "=" is needed after X2 / Z2 - NOT CONFIRMED that the CNC takes it after Y),
     // and the program file it writes and runs in Auto mode
     // ({channel} = PLC channel), handed to the PLC as sProgramPath. The CNC reads it by this
     // path: PLC TODO - NOT CONFIRMED on the machine that the CNC takes an absolute path
     // (its only program path is pfad[0].prg[0] "sub").
-    "GCodeAxis": { "X1": "X", "Y1": "Y", "Z1": "Z", "B": "B", "C": "C", "X2": "X2", "Z2": "Z2" },
+    "GCodeAxis": { "X1": "X", "Y1": "Y", "Z1": "Z", "A": "B", "R": "C", "X2": "X2", "Z2": "Z2" },
     "MoveAxisWord": "{axis}={value}",
     "MoveProgramFile": "C:\\TEAL\\Data\\Cnc\\HmiMove_Ch{channel}.nc",
-    // Written where a position's speed, acceleration or deceleration is not set (0) in the CNC
-    // recipe: FB_Recipe.Ok() takes speed 0 as "not taught". The feed itself is in the CNC program.
+    // Written as the speed of every taught position: FB_Recipe.Ok() takes speed 0 as
+    // "not taught". The feed itself is in the CNC program.
     "TaughtVelocity": 1.0,
     // Members of one channel, relative to "Channel"; {axis} is the axis number 1..7, {index}
     // an M-code (31..99) or VE variable (1..100) number. Every bit the PLC takes on a rising
-    // edge (FB_WriteCNCData's R_TRIGs) is pulsed by the HMI for 200 ms, except bAutoMode: TRUE until
-    // bAutoModeEnabled, and written FALSE whenever both are TRUE.
+    // edge (FB_WriteCNCData's R_TRIGs) is pulsed by the HMI for 200 ms.
     "Members": {
       // ST_UI_To_PLC
       "AutoModeRequest": "UiToPlc.bAutoMode",
@@ -344,8 +331,8 @@
       "FeedOverride": "UiToPlc.nFeedOverride",
       "JogType": "UiToPlc.nJogMode",
       "JogAxisIndex": "UiToPlc.nJogAxisIndex",
-      // TRUE while the key is held: FB_WriteCNCData releases it on the falling edge. The channel
-      // is put in jog mode first. PLC TODO: a watchdog for a lost HMI.
+      // PLC TODO: FB_WriteCNCData latches bKeyPos / bKeyNeg on the rising edge and never clears
+      // them when the key is let go; the HMI releases a jog with Cycle Stop then Reset.
       "JogPlus": "UiToPlc.bJogPlus",
       "JogMinus": "UiToPlc.bJogMinus",
       "JogSpeed": "UiToPlc.nJogUserDefinedSpeed",
@@ -837,6 +824,18 @@
         },
         "Reset": {
           "Symbol": "hmicmd.breset",
+          "Type": "BOOL"
+        },
+        "Calibrate": {
+          "Symbol": "hmicmd.bcalib",
+          "Type": "BOOL"
+        },
+        "CalibBusy": {
+          "Symbol": "status.bcalibbusy",
+          "Type": "BOOL"
+        },
+        "CalibDone": {
+          "Symbol": "status.bcalibdone",
           "Type": "BOOL"
         },
         "MinWeight": {

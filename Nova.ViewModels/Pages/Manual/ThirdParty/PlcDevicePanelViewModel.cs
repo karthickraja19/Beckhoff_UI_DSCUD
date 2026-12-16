@@ -122,6 +122,12 @@ namespace Nova.ViewModels.Pages.Manual
         public string Range => Min.ToString("0.###", CultureInfo.InvariantCulture) + " to " + Max.ToString("0.###", CultureInfo.InvariantCulture)
                                + (Unit.Length > 0 ? " " + Unit : string.Empty);
 
+        /// <summary>The hint shown in the entry box while it is empty ("Enter 0 to 1000"); blank shows none.</summary>
+        public string Placeholder { get; set; } = string.Empty;
+
+        /// <summary>True when the entry box stays empty (showing the placeholder) instead of starting from the value in use.</summary>
+        public bool StartsEmpty { get; set; }
+
         /// <summary>What the operator typed.</summary>
         [ObservableProperty]
         private string _text = string.Empty;
@@ -164,6 +170,12 @@ namespace Nova.ViewModels.Pages.Manual
         public IReadOnlyList<DeviceSetting> Items { get; }
 
         public IRelayCommand ApplyCommand { get; internal set; }
+
+        /// <summary>True when the card has a Reset button that sets its values in the PLC to 0.</summary>
+        public bool CanClear { get; internal set; }
+
+        /// <summary>Writes 0 to every value of the card in the PLC and empties the entry boxes.</summary>
+        public IRelayCommand ClearCommand { get; internal set; }
     }
 
     /// <summary>A button: a one-shot command the PLC acts on.</summary>
@@ -286,7 +298,11 @@ namespace Nova.ViewModels.Pages.Manual
         /// <summary>The key of the PLC's auto flag: TRUE means the sequence owns the device.</summary>
         protected string AutoModeKey { get; set; }
 
+        /// <summary>The key of the flag that shows the red warning banner while it is TRUE.</summary>
         protected string AlarmActiveKey { get; set; }
+
+        /// <summary>First words of the banner, for a device whose PLC block has no alarm text (e.g. "Communication error").</summary>
+        protected string AlarmTitle { get; set; }
 
         protected string AlarmCodeKey { get; set; }
 
@@ -294,6 +310,38 @@ namespace Nova.ViewModels.Pages.Manual
 
         /// <summary>A second alarm text (the weighing scale has an operation and a detail text).</summary>
         protected string AlarmDetailKey { get; set; }
+
+        /// <summary>
+        /// TRUE for a set time after a command that must not be interrupted was sent (the
+        /// scale's calibration): no button or setting is taken until it runs out.
+        /// </summary>
+        [ObservableProperty]
+        private bool _isLocked;
+
+        /// <summary>The notice shown while <see cref="IsLocked"/>, with the seconds left.</summary>
+        [ObservableProperty]
+        private string _lockNotice = string.Empty;
+
+        private int _lockVersion;
+
+        /// <summary>Locks every button and setting for <paramref name="seconds"/>, counting down on the notice.</summary>
+        private async Task LockForAsync(string what, int seconds)
+        {
+            int version = ++_lockVersion;
+            IsLocked = true;
+            UpdateCommands();
+            for (int left = seconds; left > 0; left--)
+            {
+                LockNotice = what + " running: the buttons are locked for " + left + " s.";
+                await Task.Delay(1000);
+                if (version != _lockVersion)
+                    return;
+            }
+
+            IsLocked = false;
+            LockNotice = string.Empty;
+            UpdateCommands();
+        }
 
         [ObservableProperty]
         private string _linkText = string.Empty;
@@ -320,7 +368,7 @@ namespace Nova.ViewModels.Pages.Manual
         private bool _actionFailed;
 
         /// <summary>Buttons and settings are taken: the PLC is live, the device is in manual, nothing is being sent.</summary>
-        public bool CanOperate => IsAvailable && _service.IsLive && !IsAutoMode && !_isSending && SelectedDeviceIndex >= 0;
+        public bool CanOperate => IsAvailable && _service.IsLive && !IsAutoMode && !IsLocked && !_isSending && SelectedDeviceIndex >= 0;
 
         // ==================================================================
         // Building the page (subclasses)
@@ -349,7 +397,23 @@ namespace Nova.ViewModels.Pages.Manual
             return new DeviceReading(label, key, string.Empty, 0, true);
         }
 
+        /// <summary>A setting whose entry box shows a hint while it is empty: <paramref name="placeholder"/>, else the allowed range.</summary>
+        protected static DeviceSetting Limit(string label, string key, string unit, double min, double max, int decimals,
+            string placeholder = null)
+        {
+            var setting = new DeviceSetting(label, key, unit, min, max, decimals);
+            setting.Placeholder = string.IsNullOrEmpty(placeholder) ? "Enter " + setting.Range : placeholder;
+            setting.StartsEmpty = true;
+            return setting;
+        }
+
         protected void AddSettings(string title, string applyLabel, string applyKey, params DeviceSetting[] settings)
+        {
+            AddSettings(title, applyLabel, applyKey, false, settings);
+        }
+
+        /// <param name="canClear">Adds a Reset button that writes 0 to every value of the card in the PLC.</param>
+        protected void AddSettings(string title, string applyLabel, string applyKey, bool canClear, params DeviceSetting[] settings)
         {
             List<DeviceSetting> mapped = settings.Where(s => _service != null && _service.Has(s.Key)).ToList();
             if (mapped.Count == 0)
@@ -358,16 +422,32 @@ namespace Nova.ViewModels.Pages.Manual
             var group = new DeviceSettingGroup(title, applyLabel,
                 applyKey != null && _service.Has(applyKey) ? applyKey : null, mapped);
             group.ApplyCommand = new AsyncRelayCommand(() => ApplyAsync(group), () => CanOperate);
+            group.CanClear = canClear;
+            group.ClearCommand = new AsyncRelayCommand(() => ClearGroupAsync(group), () => CanOperate);
             SettingGroups.Add(group);
         }
 
-        protected void AddCommand(string label, string key, string icon, bool isPrimary = false)
+        /// <param name="confirm">A question asked before the command is sent (e.g. "Is the pan empty?"), or null to send at once.</param>
+        /// <param name="lockSeconds">When above 0, every button and setting is locked for this long once the command was sent.</param>
+        protected void AddCommand(string label, string key, string icon, bool isPrimary = false, string confirm = null,
+            int lockSeconds = 0)
         {
             if (_service == null || !_service.Has(key))
                 return;
 
             var command = new DeviceCommand(label, key, icon, isPrimary);
-            command.Command = new AsyncRelayCommand(() => SendAsync(label, service => service.PulseAsync(SelectedDeviceIndex, key)),
+            command.Command = new AsyncRelayCommand(async () =>
+                {
+                    if (confirm != null && _dialog != null && SelectedDeviceIndex >= 0
+                        && !_dialog.Confirm(confirm, label))
+                    {
+                        return;
+                    }
+
+                    bool sent = await SendAsync(label, service => service.PulseAsync(SelectedDeviceIndex, key));
+                    if (sent && lockSeconds > 0)
+                        await LockForAsync(label, lockSeconds);
+                },
                 () => CanOperate);
             Commands.Add(command);
         }
@@ -397,10 +477,11 @@ namespace Nova.ViewModels.Pages.Manual
         // Sending
         // ==================================================================
 
-        private async Task SendAsync(string what, Func<IPlcDeviceService, Task> send)
+        /// <returns>True when it was sent.</returns>
+        private async Task<bool> SendAsync(string what, Func<IPlcDeviceService, Task> send)
         {
             if (!CanOperate)
-                return;
+                return false;
 
             _isSending = true;
             UpdateCommands();
@@ -408,10 +489,12 @@ namespace Nova.ViewModels.Pages.Manual
             {
                 await send(_service);
                 SetAction(what + " sent to " + Devices[SelectedDeviceIndex] + ".", false);
+                return true;
             }
             catch (Exception ex)
             {
                 SetAction(what + " could not be sent: " + ex.Message, true);
+                return false;
             }
             finally
             {
@@ -465,6 +548,28 @@ namespace Nova.ViewModels.Pages.Manual
             });
         }
 
+        /// <summary>
+        /// Sets every value of the card to 0 in the PLC (written and read back like any other
+        /// write) and empties the entry boxes and their error marks.
+        /// </summary>
+        private async Task ClearGroupAsync(DeviceSettingGroup group)
+        {
+            if (!CanOperate || !group.CanClear)
+                return;
+
+            foreach (DeviceSetting setting in group.Items)
+            {
+                setting.Text = string.Empty;
+                setting.Error = null;
+            }
+
+            var zeros = new Dictionary<string, double>();
+            foreach (DeviceSetting setting in group.Items)
+                zeros[setting.Key] = 0;
+
+            await SendAsync("Reset " + group.Title.ToLowerInvariant(), service => service.WriteAsync(SelectedDeviceIndex, zeros));
+        }
+
         private void SetAction(string text, bool failed)
         {
             ActionText = text;
@@ -492,7 +597,6 @@ namespace Nova.ViewModels.Pages.Manual
 
             IsAutoMode = live && AutoModeKey != null && _service.TryGetFlag(device, AutoModeKey, out flag) && flag;
             OnPropertyChanged(nameof(AutoModeText));
-
             foreach (DeviceIndicator indicator in Indicators)
                 indicator.State = live && _service.TryGetFlag(device, indicator.Key, out flag) ? flag : (bool?)null;
 
@@ -521,6 +625,9 @@ namespace Nova.ViewModels.Pages.Manual
         private string AlarmDescription(int device)
         {
             var parts = new List<string>();
+            if (!string.IsNullOrWhiteSpace(AlarmTitle))
+                parts.Add(AlarmTitle);
+
             double code;
             if (AlarmCodeKey != null && _service.TryGetNumber(device, AlarmCodeKey, out code) && code != 0)
                 parts.Add("Code " + code.ToString("0", CultureInfo.InvariantCulture));
@@ -558,6 +665,12 @@ namespace Nova.ViewModels.Pages.Manual
             {
                 double value;
                 setting.Error = null;
+                if (setting.StartsEmpty)
+                {
+                    setting.Text = string.Empty;
+                    continue;
+                }
+
                 setting.Text = IsAvailable && device >= 0 && _service.TryGetNumber(device, setting.ReadBackKey, out value)
                     ? value.ToString("F" + Math.Max(0, setting.Decimals), CultureInfo.InvariantCulture)
                     : string.Empty;
@@ -572,7 +685,10 @@ namespace Nova.ViewModels.Pages.Manual
             foreach (DeviceSwitch toggle in Switches)
                 toggle.ToggleCommand.NotifyCanExecuteChanged();
             foreach (DeviceSettingGroup group in SettingGroups)
+            {
                 group.ApplyCommand.NotifyCanExecuteChanged();
+                group.ClearCommand.NotifyCanExecuteChanged();
+            }
         }
 
         /// <summary>The tab came on screen: the device's values are followed.</summary>
@@ -601,8 +717,7 @@ namespace Nova.ViewModels.Pages.Manual
 
             _isActive = false;
             _following?.Dispose();
-            _following = null;
-        }
+            _following = null;        }
 
         private void OnUi(Action action)
         {

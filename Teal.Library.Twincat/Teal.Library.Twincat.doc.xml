@@ -1,0 +1,166 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Teal.Library.Twincat</name>
+    </assembly>
+    <members>
+        <member name="T:Teal.Library.Twincat.typeRobotFBHwInputs">
+            <summary>
+            The robot's inputs, as the PLC declares them (typeRobotFBHwInputs, Robot{Id}_hw_IO_GVL.hwInputs
+            AT %I*): the same members in the same order, one byte each. <see cref="T:Teal.Library.Twincat.TwincatRobot"/> reads
+            the PLC's bytes at these members' offsets, so a member added to the PLC struct is added
+            here too. The byte comments are the robot's EtherCAT process image.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Twincat.typeRobotFBHwOutputs">
+            <summary>
+            The robot's outputs, as the PLC declares them (typeRobotFBHwOutputs, Robot{Id}_hw_IO_GVL.hwOutputs
+            AT %Q*): the same members in the same order, one byte each.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.#ctor(Teal.Library.Contracts.Models.CardProperties)">
+            <summary>
+            Creates the card from its properties. Call ConnectCard before reading or writing.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.InstancePath(System.String)">
+            <summary>
+            The PLC instance that holds one kind of device: {DBName}.{dutName}, for example
+            MAIN.servocall, or dutName alone when DBName is empty. Null when dutName is empty,
+            so a device kind the card does not name has no PLC symbols.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatCard.IsConnected">
+            <summary>
+            True when the PLC can be reached and is in Run state. Every read and write checks
+            this, so it only logs when the state changes - not on every call.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.LogStateChange(System.Boolean,System.String)">
+            <summary>
+            Writes the card state to the log, but only when it is different from the last
+            state logged. Polling the PLC then logs one line when the card goes down or comes
+            back, instead of one line per read.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.ConnectCard">
+            <summary>
+            Connects to the PLC over ADS. Returns true when the PLC is in Run state.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.DisconnectCard">
+            <summary>
+            Disconnects from the PLC. Returns false if the card was not connected.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.Read``1(System.String)">
+            <summary>
+            Reads a PLC variable by its symbol name. Returns the type's default value
+            (false, 0 or null) if the card is not running or the read fails. The card going
+            down is logged once by IsConnected, not here.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.Write``1(System.String,``0)">
+            <summary>
+            Writes a PLC variable and reads it back. Returns true only if the value read
+            back matches the value written.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.WriteNoVerify``1(System.String,``0)">
+            <summary>
+            Writes a PLC variable without reading it back. Use it for command bits the PLC
+            clears by itself - a read-back would report a failure for a write that worked.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.OnAllAxes">
+            <summary>
+            Asks the PLC to turn on all servo axes. Returns the value of that bit read back
+            from the PLC.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.ReadDI(System.Int32)">
+            <summary>
+            Reads a digital input. Not mapped to a PLC symbol yet, so it always returns false.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.ReadDO(System.Int32)">
+            <summary>
+            Reads back a digital output. Not mapped to a PLC symbol yet, so it always returns false.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatCard.WriteDO(System.Int32,System.Boolean)">
+            <summary>
+            Sets a digital output. Not mapped to a PLC symbol yet, so it always returns false.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Twincat.TwincatRobot">
+            <summary>
+            A robot on EtherCAT. Its I/O image is the PLC's Robot{Id}_hw_IO_GVL: hwInputs
+            (<see cref="T:Teal.Library.Twincat.typeRobotFBHwInputs"/>) and hwOutputs (<see cref="T:Teal.Library.Twincat.typeRobotFBHwOutputs"/>).
+            As with the card's ReadAllInput and ReadAllOutput, each read is the whole image in one
+            ADS read. The points are every member but the spares, with each word the robot sends as
+            two bytes (..._BYTE1 high, ..._BYTE2 low, as FB_RobotSD merges them) given as one.
+            </summary>
+            <remarks>
+            Connected is FB_RobotSD's heartbeat check, RobotGVL.Robots[Id].status.connected - the
+            I/O image alone cannot say whether the robot is there. A read the PLC refuses is logged
+            once, not on every read, until a read works again.
+            </remarks>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatRobot.#ctor(Teal.Library.Twincat.TwincatCard,Teal.Library.Contracts.RobotProperties)">
+            <summary>Creates the robot on the card. Call the card's ConnectCard before reading or writing.</summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatRobot.InputSymbol">
+            <summary>The robot's inputs in the PLC, e.g. Robot1_hw_IO_GVL.hwInputs.</summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatRobot.OutputSymbol">
+            <summary>The robot's outputs in the PLC, e.g. Robot1_hw_IO_GVL.hwOutputs.</summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatRobot.ConnectedSymbol">
+            <summary>FB_RobotSD's heartbeat check, e.g. RobotGVL.Robots[1].status.connected.</summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatRobot.InputSize">
+            <summary>The size in bytes of the PLC's typeRobotFBHwInputs this library reads.</summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatRobot.OutputSize">
+            <summary>The size in bytes of the PLC's typeRobotFBHwOutputs this library reads.</summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatRobot.InputPoints">
+            <summary>The input points, all at 0, without reading the PLC.</summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatRobot.OutputPoints">
+            <summary>The output points, all at 0, without reading the PLC.</summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.TwincatRobot.IsConnected">
+            <summary>
+            True when the PLC sees the robot's heartbeat. False when the card is not running or
+            the read fails.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatRobot.ReadAllInput">
+            <summary>Every input point but the spares. All at 0 when the card is not running or the read fails.</summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatRobot.ReadAllOutput">
+            <summary>Every output point but the spares. All at 0 when the card is not running or the read fails.</summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.TwincatRobot.WriteOutput(System.String,System.Boolean)">
+            <summary>
+            Sets one BOOL output, e.g. SI512_START, without reading it back: FB_RobotSD writes the
+            outputs every PLC scan, so the next read shows what the PLC made of it. Returns false
+            for a name that is not a BOOL output, or when the card is not running.
+            </summary>
+        </member>
+        <member name="T:Teal.Library.Twincat.RobotIOLayout">
+            <summary>
+            Where each point is in one of the robot's I/O structs: the members in the order of their
+            offsets, spares left out, and each ..._BYTE1 / ..._BYTE2 pair as one word.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Twincat.RobotIOLayout.Size">
+            <summary>The struct's size in bytes.</summary>
+        </member>
+        <member name="M:Teal.Library.Twincat.RobotIOLayout.Points(System.Byte[])">
+            <summary>The points with their values in <paramref name="image"/>; all 0 when it is null.</summary>
+        </member>
+    </members>
+</doc>

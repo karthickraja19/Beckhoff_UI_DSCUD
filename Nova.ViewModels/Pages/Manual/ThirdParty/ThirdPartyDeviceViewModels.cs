@@ -113,12 +113,22 @@ namespace Nova.ViewModels.Pages.Manual
             AddIndicator("Pass", "Pass");
             AddIndicator("Fail", "Fail", onIsBad: true);
             AddIndicator("Communication error", "CommError", onIsBad: true);
+            AddIndicator("Calibrating", "CalibBusy");
+            AddIndicator("Calibration done", "CalibDone");
 
             AddCommand("Weigh", "Weigh", "Scale", isPrimary: true);
-            AddCommand("Read once", "ReadOnce", "Eye");
+            // Read keeps reading the weight (always on) until Stop.
+            AddCommand("Read", "ReadOnce", "Eye");
             AddCommand("Tare / zero", "Tare", "CircleDashed");
             AddCommand("Stop", "Stop", "Square");
             AddCommand("Reset error", "Reset", "RotateCcw");
+
+            // Internal calibration: hmicmd.bcalib; the PLC (manual mode only) sends 'C3' to the
+            // scale. Every button here is locked for 20 s once it is sent.
+            AddCommand("Calibration", "Calibrate", "Crosshair",
+                confirm: "Start the scale's internal calibration?\n\nThe weighing pan must be empty and nothing may touch the scale. "
+                         + "The other buttons are locked for 20 seconds.",
+                lockSeconds: 20);
 
             AddSettings("Pass / fail limits", null, null,
                 new DeviceSetting("Minimum weight", "MinWeight", "g", 0, 1000, 4),
@@ -139,8 +149,7 @@ namespace Nova.ViewModels.Pages.Manual
     /// <summary>
     /// Manual &gt; Vibration: the vibration and temperature sensors (Banner QM30VT3, Modbus
     /// RS-485). Monitoring reads vibration and temperature continuously and checks them
-    /// against the health limits; the sensor's own settings (Fmax) are read and written
-    /// with monitoring off.
+    /// against the health limits; the sensor's own settings are read back with monitoring off.
     /// </summary>
     public sealed class VibrationSensorControlViewModel : PlcDevicePanelViewModel
     {
@@ -150,46 +159,45 @@ namespace Nova.ViewModels.Pages.Manual
             : base(service, dialog)
         {
             ConnectedKey = "Connected";
-            AlarmActiveKey = "AlarmActive";
-            AlarmCodeKey = "AlarmCode";
 
-            AddIndicator("Data valid", "DataValid");
-            AddIndicator("Busy", "Busy");
+            // The red warning banner at the top (like the dispenser's) shows while the PLC
+            // reports a communication error with the sensor; the PLC's alarm.berror is never set.
+            AlarmActiveKey = "CommError";
+            AlarmCodeKey = "ErrorId";
+            AlarmTitle = "Communication error: the sensor does not answer";
+
+           //AddIndicator("Data valid", "DataValid");
+            //AddIndicator("Busy", "Busy");
             AddIndicator("Vibration warning", "VibrationWarning", onIsBad: true);
             AddIndicator("Over-jerk", "OverJerk", onIsBad: true);
             AddIndicator("Temperature warning", "TemperatureWarning", onIsBad: true);
             AddIndicator("Over-temperature", "OverTemperature", onIsBad: true);
-            AddIndicator("Settings read", "ConfigReadDone");
-            AddIndicator("Settings written", "ConfigWriteDone");
-            AddIndicator("Settings write failed", "ConfigWriteError", onIsBad: true);
+           // AddIndicator("Settings read", "ConfigReadDone");
+          //  AddIndicator("Settings written", "ConfigWriteDone");
+          //  AddIndicator("Settings write failed", "ConfigWriteError", onIsBad: true);
             AddIndicator("Communication error", "CommError", onIsBad: true);
 
             AddSwitch("Monitoring", "Monitoring", "Reads vibration and temperature continuously and checks them against the limits. "
-                + "Switch it off to read or write the sensor's settings.");
+                + "Switch it off to read the sensor's settings.");
 
-            AddCommand("Read sensor settings", "ReadSettings", "Download");
-            AddCommand("Reset warnings", "Reset", "RotateCcw");
-
-            AddSettings("Sensor setting", "Write to sensor", "WriteSettings",
-                new DeviceSetting("Fmax setting", "Fmax", "", 0, 15, 0, readBackKey: "FmaxInUse"));
-
-            AddSettings("Health limits", null, null,
-                new DeviceSetting("Vibration minimum", "VibrationMin", "", 0, 1000, 3),
-                new DeviceSetting("Vibration maximum", "VibrationMax", "", 0, 1000, 3),
-                new DeviceSetting("Over-jerk limit", "OverJerkLimit", "", 0, 1000, 3),
-                new DeviceSetting("Temperature minimum", "TemperatureMin", "°C", -40, 150, 1),
-                new DeviceSetting("Temperature maximum", "TemperatureMax", "°C", -40, 150, 1),
-                new DeviceSetting("Over-temperature limit", "OverTemperatureLimit", "°C", -40, 150, 1),
-                new DeviceSetting("Scale factor", "ScaleFactor", "", 0, 100, 4));
+          //  AddCommand("Read", "ReadSettings", "Download");
+            AddSettings("Health limits", null, null, true,
+                Limit("Vibration minimum", "VibrationMin", "", 0, 1000, 3, "0.00"),
+                Limit("Vibration maximum", "VibrationMax", "", 0, 1000, 3, "65.35"),
+                Limit("Over-jerk limit", "OverJerkLimit", "", 0, 1000, 3, "65.35"),
+                Limit("Temperature minimum", "TemperatureMin", "°C", -40, 150, 1, "0"),
+                Limit("Temperature maximum", "TemperatureMax", "°C", -40, 150, 1, "105"),
+                Limit("Over-temperature limit", "OverTemperatureLimit", "°C", -40, 150, 1, "105"));
+               // new DeviceSetting("Scale factor", "ScaleFactor", "", 0, 100, 4))
 
             AddReadings("Live",
                 Number("Vibration (RMS velocity)", "Vibration", "", 3),
                 Number("Temperature", "Temperature", "°C", 1));
 
             AddReadings("Sensor settings (read back)",
-                Number("Fmax", "FmaxInUse", "", 0),
-                Number("Baud rate (code)", "BaudRate", "", 0),
-                Number("Parity (code)", "Parity", "", 0),
+               
+                Text("Baud rate", "BaudRateText"),
+                Text("Parity", "ParityText"),
                 Number("Modbus address", "ModbusAddress", "", 0),
                 Number("Axis (1 X, 2 Y, 3 Z)", "Axis", "", 0),
                 Number("Error id", "ErrorId", "", 0));

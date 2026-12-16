@@ -9,6 +9,7 @@
                      Width="1024"
                      WindowStartupLocation="CenterScreen"
                      WindowState="Maximized"
+                     UseLayoutRounding="True"
                      Background="{DynamicResource SecondaryRegionBrush}"
                      Foreground="{DynamicResource PrimaryTextBrush}"
                      FontSize="{DynamicResource Nova.FontSize.Base}"

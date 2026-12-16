@@ -1,0 +1,46 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Teal.Library.Servo</name>
+    </assembly>
+    <members>
+        <member name="T:Teal.Library.Servo.AxisServo">
+            <summary>
+            A servo axis run by the PLC's FB_ServoSD. The card's {DBName}.{ServoDUTName} is the
+            PLC's FB_ServoMapping instance (MAIN.servocall), which holds every servo in two arrays
+            indexed by <see cref="P:Teal.Library.Servo.AxisServo.Id"/>: servoItf[Id] (SERVO_INTERFACE) takes the HMI commands and
+            servo[Id] (FB_ServoSD) reports HMI_DISPLAY (SERVO_SD_HMI_DISPLAY).
+            The PLC only takes HMI commands while the axis's module is in MANUAL; Stop is taken in
+            every mode.
+            </summary>
+            "servocall.servo[1].ServoInterface.HMI_CMD.bSERVO_ENABLE"
+        </member>
+        <member name="P:Teal.Library.Servo.AxisServo.HmiDisplaySymbol">
+            <summary>
+            Full PLC symbol of the axis's status struct (SERVO_SD_HMI_DISPLAY), for example
+            MAIN.servocall.servo[1].HMI_DISPLAY. Null when the card names no ServoDUTName.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Servo.AxisServo.HomeStop">
+            <summary>The PLC has one stop for homing and moves, so this is <see cref="M:Teal.Library.Servo.AxisServo.Stop"/>.</summary>
+        </member>
+        <member name="M:Teal.Library.Servo.AxisServo.JogForward(System.Double)">
+            <summary>Jogs forward until <see cref="M:Teal.Library.Servo.AxisServo.JogForwardStop"/> - the PLC jogs while the bit is TRUE.</summary>
+        </member>
+        <member name="M:Teal.Library.Servo.AxisServo.JogBackward(System.Double)">
+            <summary>Jogs backward until <see cref="M:Teal.Library.Servo.AxisServo.JogBackwardStop"/> - the PLC jogs while the bit is TRUE.</summary>
+        </member>
+        <member name="M:Teal.Library.Servo.AxisServo.MoveAbsolute(System.Double,System.Double)">
+            <summary>
+            Moves to the position. The PLC refuses it (alarm E117) until the axis is homed.
+            Acceleration and deceleration are left 0, so the PLC uses the NC axis defaults.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Servo.AxisServo.PulseCommand(System.String,System.String)">
+            <summary>
+            Sets a command bit the PLC clears once it has taken it, so it is not read back -
+            a read-back would report a failure for a write that worked.
+            </summary>
+        </member>
+    </members>
+</doc>

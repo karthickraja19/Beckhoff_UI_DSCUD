@@ -153,15 +153,14 @@
     <!-- HandyControl's EffectShadow1/2 are pronounced drop shadows, and the
          pre-Audio screens apply them to 23 separate panels. HIG separates a
          grouped card from its background by fill, not by lifting it off the
-         page, so these are softened to near-flat rather than removed - the keys
-         are still referenced in a dozen views, and a missing resource would
-         throw at load. Redefined here because this dictionary is merged after
+         page, so these are now no effect at all (x:Null). The keys stay because
+         they are still referenced in a dozen views, and a missing resource would
+         throw at load. A DropShadowEffect on a panel draws everything inside it
+         (labels, values, boxes) through a software effect, which loses ClearType
+         and made the text blurry on the machine, so even the near-flat shadow
+         is gone. Redefined here because this dictionary is merged after
          HandyControl's Theme.xaml. -->
-    <DropShadowEffect x:Key="EffectShadow1"
-                      BlurRadius="6" ShadowDepth="1" Direction="270"
-                      Color="#FF000000" Opacity="0.04"/>
-    <DropShadowEffect x:Key="EffectShadow2"
-                      BlurRadius="10" ShadowDepth="2" Direction="270"
-                      Color="#FF000000" Opacity="0.06"/>
+    <x:Null x:Key="EffectShadow1"/>
+    <x:Null x:Key="EffectShadow2"/>
 
 </ResourceDictionary>

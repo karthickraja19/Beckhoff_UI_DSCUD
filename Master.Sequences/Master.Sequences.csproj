@@ -13,6 +13,7 @@
   <ItemGroup>
     <!-- FiveAxisTeach (the taught table the sequence reads) and IAxis (the axes it moves). -->
     <ProjectReference Include="..\Nova.Abstractions\Nova.Abstractions.csproj" />
+    <ProjectReference Include="..\Teal.Library.Logger\Teal.Library.Log.csproj" />
   </ItemGroup>
   <ItemGroup>
     <!-- The SOP (Kinematic calibration SOP, steps 1.4 to 4.3) is written as OpenCV calls (calibrateCamera, solvePnP,
@@ -20,13 +21,5 @@
          (restored once with internet). -->
     <PackageReference Include="OpenCvSharp4" Version="4.11.0.20250507" />
     <PackageReference Include="OpenCvSharp4.runtime.win" Version="4.11.0.20250507" />
-  </ItemGroup>
-  <ItemGroup>
-    <Reference Include="Teal.Library.Contracts">
-      <HintPath>..\References\Beckhoff\Teal.Library.Contracts.dll</HintPath>
-    </Reference>
-    <Reference Include="Teal.Library.Log">
-      <HintPath>..\References\Beckhoff\Teal.Library.Log.dll</HintPath>
-    </Reference>
   </ItemGroup>
 </Project>

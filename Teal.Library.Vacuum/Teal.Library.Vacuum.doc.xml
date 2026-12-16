@@ -1,0 +1,60 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Teal.Library.Vacuum</name>
+    </assembly>
+    <members>
+        <member name="T:Teal.Library.Vacuum.Vacuum">
+            <summary>
+            A vacuum run by the PLC's FB_VacuumSD. The card's {DBName}.{VacuumDUTName} is the PLC's
+            FB_VacuumMapping instance (MAIN.vaccumcall), which holds every vacuum's typeVacFB in
+            vacuumdata[Id] and runs it with vacuum[Id]. The PLC takes the HMI commands
+            (hmicmd.vacuum, hmicmd.blow) only while the vacuum's module is in MANUAL, and clears
+            each one as it takes it; a scan with no command pending turns vacuum and blow off.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Vacuum.Vacuum.#ctor(Teal.Library.Twincat.TwincatCard,Teal.Library.Contracts.VacuumProperties)">
+            <summary>
+            Creates the vacuum from its properties.
+            </summary>
+        </member>
+        <member name="P:Teal.Library.Vacuum.Vacuum.Id">
+            <summary>Index of the vacuum in the PLC's vacuumdata array.</summary>
+        </member>
+        <member name="P:Teal.Library.Vacuum.Vacuum.HmiDisplaySymbol">
+            <summary>
+            Full PLC symbol of the vacuum's typeVacFB, for example MAIN.vaccumcall.vacuumdata[1]:
+            the PLC has no smaller struct holding both its sensor (in) and what it made of the
+            command (status). Null when the card names no VacuumDUTName.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Vacuum.Vacuum.ReadFlag(System.String,System.String)">
+            <summary>
+            Reads one PLC bit. Returns false if the PLC symbol is not set yet or the read fails.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Vacuum.Vacuum.VacuumOn">
+            <summary>
+            Asks the PLC to turn the vacuum on (hmicmd.vacuum TRUE, which the PLC clears).
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Vacuum.Vacuum.BlowOn">
+            <summary>
+            Asks the PLC to turn the blow-off on (hmicmd.blow TRUE, which the PLC clears).
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Vacuum.Vacuum.Off">
+            <summary>
+            The PLC has no off command: FB_VacuumSD turns vacuum and blow off on a scan with no
+            command pending. So this withdraws any command it has not taken yet.
+            </summary>
+        </member>
+        <member name="M:Teal.Library.Vacuum.Vacuum.Command(System.String,System.Boolean,System.String)">
+            <summary>
+            Writes one of the PLC's HMI commands, without reading it back: FB_VacuumSD clears
+            hmicmd.vacuum / hmicmd.blow in the scan that takes them, so a read-back would report
+            a command that worked as failed.
+            </summary>
+        </member>
+    </members>
+</doc>
