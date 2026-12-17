@@ -23,6 +23,7 @@
 
     <UserControl.Resources>
         <converters:RatioToStarConverter x:Key="RatioToStar"/>
+        <converters:RankToBrushConverter x:Key="RankToBrush"/>
         <converters:BoolToBrushKeyConverter x:Key="BoolToBrushKey"/>
         <converters:AudioBoolToVisibilityConverter x:Key="BoolToVisibility"/>
         <converters:HealthLevelToBrushConverter x:Key="HealthLevelToBrush"/>
@@ -205,7 +206,7 @@
                                                         </Grid.ColumnDefinitions>
 
                                                         <Border Grid.Column="0" Height="16"
-                                                                Background="{DynamicResource Audio.UnitSn.FailBrush}"
+                                                                Background="{Binding Rank, Converter={StaticResource RankToBrush}}"
                                                                 CornerRadius="3"
                                                                 HorizontalAlignment="Stretch"/>
 

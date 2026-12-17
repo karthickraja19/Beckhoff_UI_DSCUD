@@ -44,8 +44,12 @@ namespace Nova.ViewModels.Pages.Audio
         /// <summary>Tooltip line, e.g. the downtime the category cost. Null when there is none.</summary>
         public string Detail { get; }
 
-        public ErrorStatRow(string label, int count, int maxCount, string detail = null)
+        /// <summary>Zero-based place in the list, which selects the DFM's Top 10 colour, as on the Alarm page.</summary>
+        public int Rank { get; }
+
+        public ErrorStatRow(string label, int count, int maxCount, string detail = null, int rank = 0)
         {
+            Rank = rank;
             Label = label;
             Detail = detail;
             Count = count;

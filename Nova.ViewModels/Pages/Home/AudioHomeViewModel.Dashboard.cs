@@ -304,15 +304,17 @@ namespace Nova.ViewModels.Pages.Audio
                     // A standing alarm counts until now.
                     Minutes = g.Sum(a => ((a.EndTime > a.StartTime ? a.EndTime : until) - a.StartTime).TotalMinutes)
                 })
-                .OrderByDescending(x => x.Count)
-                .ThenByDescending(x => x.Minutes)
+                // Downtime first, as the Alarm page's Top 10, so a type gets the same colour on both.
+                .OrderByDescending(x => x.Minutes)
+                .ThenByDescending(x => x.Count)
                 .ToList();
 
             int max = byType.Count > 0 ? byType.Max(x => x.Count) : 0;
-            foreach (var type in byType)
+            for (int i = 0; i < byType.Count; i++)
             {
+                var type = byType[i];
                 ErrorStatistics.Add(new ErrorStatRow(type.Name, type.Count, max,
-                    type.Count + " alarm(s), " + type.Minutes.ToString("0.#") + " min of downtime"));
+                    type.Count + " alarm(s), " + type.Minutes.ToString("0.#") + " min of downtime", i));
             }
 
             ErrorStatisticsNote = byType.Count == 0 ? "No alarms in this window." : string.Empty;
