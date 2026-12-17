@@ -1097,6 +1097,10 @@
         "StationName": {
           "Symbol": "config.sstationname",
           "Type": "STRING(80)"
+        },
+        "ErrorText": {
+          "Symbol": "alarm.errordescription",
+          "Type": "STRING(100)"
         }
       }
     },

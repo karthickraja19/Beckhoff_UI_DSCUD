@@ -13,6 +13,39 @@ namespace Nova.ViewModels.Pages.Manual
     {
         public override string SelectorCaption => "Select dispenser";
 
+        /// <summary>
+        /// Every error number the PLC's dispenser block reports (FB_DispenserSD, "Alarm text" region,
+        /// PLC project DSCUD3_1) with its text: 1 to 4 come from the RS-232 link, 1000 and up from
+        /// the dispenser itself (1000 + its own alarm number). Keep it in step with that list.
+        /// </summary>
+        private static readonly string ErrorReference =
+            "All error numbers" + Environment.NewLine
+            + "1 - no reply from dispenser" + Environment.NewLine
+            + "2 - dispenser did not answer OK" + Environment.NewLine
+            + "3 - send error (TX buffer)" + Environment.NewLine
+            + "4 - receive error (RX buffer)" + Environment.NewLine
+            + "1000 - dispenser not communicating" + Environment.NewLine
+            + "1002 - Valve A fluid pressure alarm" + Environment.NewLine
+            + "1003 - Valve B fluid pressure alarm" + Environment.NewLine
+            + "1004 - Valve A current overload" + Environment.NewLine
+            + "1005 - Valve B current overload" + Environment.NewLine
+            + "1006 - Level difference alarm" + Environment.NewLine
+            + "1011 - Valve A encoder fault" + Environment.NewLine
+            + "1012 - Valve B encoder fault" + Environment.NewLine
+            + "1013 - Valve A not connected" + Environment.NewLine
+            + "1014 - Valve B not connected" + Environment.NewLine
+            + "1015 - Valve A logical position error" + Environment.NewLine
+            + "1016 - Valve B logical position error" + Environment.NewLine
+            + "1017 - Valve A logical speed error" + Environment.NewLine
+            + "1018 - Valve B logical speed error" + Environment.NewLine
+            + "1019 - Valve A speed fault" + Environment.NewLine
+            + "1020 - Valve B speed fault" + Environment.NewLine
+            + "1021 - Valve A connection abnormal" + Environment.NewLine
+            + "1022 - Valve B connection abnormal" + Environment.NewLine
+            + "Any other number - unknown error" + Environment.NewLine
+            + Environment.NewLine
+            + "Press Reset error to clear an error once its cause is fixed.";
+
         public DispenserControlViewModel(IPlcDeviceService service, IDialogService dialog = null)
             : base(service, dialog)
         {
@@ -37,15 +70,37 @@ namespace Nova.ViewModels.Pages.Manual
             AddCommand("Stop", "Stop", "Square");
             AddCommand("Reset error", "Reset", "RotateCcw");
 
+            // Error details: a pop-up with the current error (number and text) and what every number means.
+            AddDetailsButton("Error details", "Info", "Dispenser error details", ErrorReference);
+
             AddSettings("Dispensing settings", "Save to dispenser", "Save",
-                new DeviceSetting("Recipe (file) no.", "Recipe", "", 0, 99, 0, readBackKey: "RecipeInUse"),
+                new DeviceSetting("Recipe (file) no.", "Recipe", "", 0, 99, 0, readBackKey: "RecipeInUse")
+                {
+                    Note = "0 keeps the file the dispenser has now. 1 to 99 selects that file before the values are sent.",
+                },
                 new DeviceSetting("Mixing ratio", "Ratio", ": 1", 0, 99.9, 1, readBackKey: "RatioInUse",
-                    visibleWhenKey: "DualFluid", visibleWhenValue: true),
+                    visibleWhenKey: "DualFluid", visibleWhenValue: true)
+                {
+                    Note = "Dual fluid dispensers only. Sent with one decimal (9.7 is sent as 97).",
+                },
                 new DeviceSetting("Time", "Time", "s", 0, 99.9, 1, readBackKey: "TimeInUse",
-                    visibleWhenKey: "DualFluid", visibleWhenValue: false),
+                    visibleWhenKey: "DualFluid", visibleWhenValue: false)
+                {
+                    Note = "Single fluid dispensers only: how long a shot runs.",
+                },
                 new DeviceSetting("Volume", "Volume", "µl", 0, 999.9, 1, readBackKey: "VolumeInUse",
-                    visibleWhenKey: "DualFluid", visibleWhenValue: false),
-                new DeviceSetting("Speed", "Speed", "µl/s", 0, 999.9, 1, readBackKey: "SpeedInUse"));
+                    visibleWhenKey: "DualFluid", visibleWhenValue: false)
+                {
+                    Note = "Single fluid dispensers only: the volume of a shot.",
+                },
+                new DeviceSetting("Speed", "Speed", "µl/s", 0, 999.9, 1, readBackKey: "SpeedInUse")
+                {
+                    Note = "The dispensing speed, sent for both types.",
+                });
+
+            AddGroupNote("Dispensing settings", "Save to dispenser sends only the values that fit the dispenser's type: the mixing ratio "
+                + "for a dual fluid dispenser, time and volume for a single fluid one; speed goes to both. "
+                + "The In use column shows what the dispenser reports back.");
 
             AddReadings("Dispenser",
                 Number("Mode (0 time, 1 auto, 2 volume, 3 suction, 4 drop)", "Mode", "", 0),
@@ -171,14 +226,26 @@ namespace Nova.ViewModels.Pages.Manual
             {
                 Placeholder = "1 g",
                 StartsEmpty = true,
+                Note = "Plus and minus around the nominal value: a tolerance of 1 g and a nominal value of 30 g pass from 29 to 31 g.",
             };
             AddSettings("Pass / fail limits", null, null, true,
                 new NominalSetting("Nominal value", "MinWeight", "MaxWeight", "g", 0, maxWeightGrams, 4, tolerance)
                 {
                     Placeholder = "Nominal weight in g",
                     StartsEmpty = true,
+                    Note = "The weight the glue should have. The nominal value plus the tolerance may not go above "
+                           + maxWeightGrams.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture) + " g.",
                 },
                 tolerance);
+
+            AddGroupNote("Pass / fail limits", "Write to PLC sets the PLC's minimum weight to nominal minus tolerance and its maximum "
+                + "to nominal plus tolerance. A weighing inside that band, ends included, passes; outside it fails. "
+                + "Reset sets both limits to 0, so every weighing fails until a nominal value is written again.");
+
+            // The read mode is shown in the "Scale settings" card; the PLC sets it, so there is no input for it.
+            AddGroupNote("Pass / fail limits", "Set by the PLC, shown only. 0 (S): wait for a stable weight. 1 (SI): read the current weight "
+                + "at once, stable or not. 2 (SIR) and 3 (SNR): the scale sends the weight continuously; the PLC reads with SI for these.",
+                "Read mode");
 
             AddReadings("Weight",
                 Number("Actual weight", "Weight", "g", 4),
@@ -207,6 +274,42 @@ namespace Nova.ViewModels.Pages.Manual
     {
         public override string SelectorCaption => "Select vibration sensor";
 
+        /// <summary>
+        /// The Modbus error numbers the PLC names for the vibration sensor (FB_VibrationSD, "Alarm id"
+        /// region, PLC project DSCUD3_1). The number is only set when the Modbus master reports an
+        /// error; a sensor that does not answer at all leaves it at 0. Keep it in step with that list.
+        /// </summary>
+        private static readonly string ErrorReference =
+            "All error numbers" + Environment.NewLine
+            + "0 - no Modbus error number (with a communication error: the sensor did not answer)" + Environment.NewLine
+            + "1 - ILLEGAL_FUNCTION" + Environment.NewLine
+            + "2 - ILLEGAL_DATA_ADDRESS" + Environment.NewLine
+            + "3 - ILLEGAL_DATA_VALUE" + Environment.NewLine
+            + "4 - SLAVE_DEVICE_FAILURE" + Environment.NewLine
+            + "5 - ACKNOWLEDGE" + Environment.NewLine
+            + "6 - SLAVE_DEVICE_BUSY" + Environment.NewLine
+            + "7 - NEGATIVE_ACKNOWLEDGE" + Environment.NewLine
+            + "8 - MEMORY_PARITY" + Environment.NewLine
+            + "10 - GATEWAY_PATH_UNAVAILABLE" + Environment.NewLine
+            + "11 - GATEWAY_TARGET_DEVICE_FAILED_TO_RESPOND" + Environment.NewLine
+            + "32 - CHARREC_TIMEOUT" + Environment.NewLine
+            + "33 - ILLEGAL_DATA_SIZE" + Environment.NewLine
+            + "34 - ILLEGAL_DEVICE_ADDRESS" + Environment.NewLine
+            + "35 - ILLEGAL_DESTINATION_ADDRESS" + Environment.NewLine
+            + "36 - ILLEGAL_DESTINATION_SIZE" + Environment.NewLine
+            + "37 - NO_RESPONSE" + Environment.NewLine
+            + "102 - TXBUFFOVERRUN" + Environment.NewLine
+            + "103 - SENDTIMEOUT" + Environment.NewLine
+            + "107 - DATASIZEOVERRUN" + Environment.NewLine
+            + "110 - STRINGOVERRUN" + Environment.NewLine
+            + "120 - INVALIDPOINTER" + Environment.NewLine
+            + "150 - CRC" + Environment.NewLine
+            + "232 - INVALIDMEMORYADDRESS" + Environment.NewLine
+            + "233 - TRANSMITBUFFERTOOSMALL" + Environment.NewLine
+            + Environment.NewLine
+            + "The limit warnings (vibration warning, over-jerk, temperature warning, over-temperature) have no number: "
+            + "they show in the banner while the reading is outside the limits.";
+
         public VibrationSensorControlViewModel(IPlcDeviceService service, IDialogService dialog = null)
             : base(service, dialog)
         {
@@ -216,6 +319,7 @@ namespace Nova.ViewModels.Pages.Manual
             // reports a communication error with the sensor; the PLC's alarm.berror is never set.
             AlarmActiveKey = "CommError";
             AlarmCodeKey = "ErrorId";
+            AlarmTextKey = "ErrorText";   // the Modbus error name, when the PLC has one (empty for no answer at all)
             AlarmTitle = "Communication error: the sensor does not answer";
 
             // The same banner also shows the PLC's limit warnings: the vibration warning is yellow,
@@ -240,6 +344,9 @@ namespace Nova.ViewModels.Pages.Manual
                 + "Switch it off to read the sensor's settings.");
 
           //  AddCommand("Read", "ReadSettings", "Download");
+
+            // Error details: a pop-up with the current warnings / error and what every number means.
+            AddDetailsButton("Error details", "Info", "Vibration sensor error details", ErrorReference);
             AddSettings("Health limits", null, null, true,
                 Limit("Vibration minimum", "VibrationMin", "mm/s", 0, 1000, 3, "0.00 mm/s",
                     note: "Machine idle is about 0.01 to 0.02 mm/s. Vibration warning (yellow) when the vibration falls below this."),
@@ -265,12 +372,12 @@ namespace Nova.ViewModels.Pages.Manual
                 Number("Temperature", "Temperature", "°C", 1));
 
             AddReadings("Sensor settings",
-               
+
                 Text("Baud rate", "BaudRateText"),
                 Text("Parity", "ParityText"),
                 Number("Modbus address", "ModbusAddress", "", 0),
-                Number("Axis (1 X, 2 Y, 3 Z)", "Axis", "", 0),
-                Number("Error id", "ErrorId", "", 0));
+                Number("Axis (1 X, 2 Y, 3 Z)", "Axis", "", 0));
+                //Number("Error id", "ErrorId", "", 0)
 
             Complete();
         }
@@ -285,6 +392,31 @@ namespace Nova.ViewModels.Pages.Manual
     public sealed class ChillerControlViewModel : PlcDevicePanelViewModel
     {
         public override string SelectorCaption => "Select chiller";
+
+        /// <summary>
+        /// What the chiller's PLC block reports (FB_ChillerSD, "Alarm" region, PLC project DSCUD3_1):
+        /// the texts it gives for each fault, and the temperature controller's sensor codes. The
+        /// error number is the Modbus error number of the RS-485 link. Keep it in step with that block.
+        /// </summary>
+        private static readonly string ErrorReference =
+            "What the chiller can report" + Environment.NewLine
+            + "Controller not responding - the chiller does not answer on RS-485" + Environment.NewLine
+            + "Temperature sensor error - the controller sends a sensor code instead of a temperature (list below)" + Environment.NewLine
+            + "Write refused - the set temperature or ON / OFF was not accepted (check that the controller's Communication write is YES)" + Environment.NewLine
+            + "Not reached in time - the set temperature was not reached within the reach time" + Environment.NewLine
+            + "Out of range - the water temperature is outside the minimum / maximum" + Environment.NewLine
+            + Environment.NewLine
+            + "Sensor codes" + Environment.NewLine
+            + "8001 - starting, no temperature yet" + Environment.NewLine
+            + "8003 - temperature sensor not connected" + Environment.NewLine
+            + "8004 - wrong sensor type" + Environment.NewLine
+            + "8006 - ADC input error" + Environment.NewLine
+            + "8007 - memory read / write error" + Environment.NewLine
+            + "Any other code - sensor error" + Environment.NewLine
+            + Environment.NewLine
+            + "The error number is the Modbus error number of the RS-485 link; it is 0 when the chiller simply does not answer. "
+            + "The vibration sensor's Error details lists the Modbus numbers." + Environment.NewLine
+            + "Press Reset error to clear a write refused error once its cause is fixed.";
 
         public ChillerControlViewModel(IPlcDeviceService service, IDialogService dialog = null)
             : base(service, dialog)
@@ -315,10 +447,26 @@ namespace Nova.ViewModels.Pages.Manual
             // Clears the PLC's "write refused" error only.
             AddCommand("Reset error", "Reset", "RotateCcw");
 
+            // Error details: a pop-up with the current error and what the chiller can report.
+            AddDetailsButton("Error details", "Info", "Chiller error details", ErrorReference);
+
             AddSettings("Temperature limits", null, null,
-                new DeviceSetting("Minimum temperature", "MinTemperature", "°C", 0, 100, 1),
-                new DeviceSetting("Maximum temperature", "MaxTemperature", "°C", 0, 100, 1),
-                new DeviceSetting("Tolerance", "Tolerance", "°C", 0, 10, 1));
+                new DeviceSetting("Minimum temperature", "MinTemperature", "°C", 0, 100, 1)
+                {
+                    Note = "Out of range warning when the water temperature falls below this. The PLC starts with 15 °C.",
+                },
+                new DeviceSetting("Maximum temperature", "MaxTemperature", "°C", 0, 100, 1)
+                {
+                    Note = "Out of range warning when the water temperature goes above this. The PLC starts with 30 °C.",
+                },
+                new DeviceSetting("Tolerance", "Tolerance", "°C", 0, 10, 1)
+                {
+                    Note = "The chiller counts as at its set temperature when the water is within plus or minus this of it. The PLC starts with 1 °C.",
+                });
+
+            AddGroupNote("Temperature limits", "The set temperature is sent by the PLC's sequence, not from here. Temperature reached "
+                + "lights once the water has stayed within the tolerance for 10 seconds; if that does not happen within 20 minutes "
+                + "after a new set temperature, the chiller reports not reached in time.");
 
             AddReadings("Live",
                 Number("Temperature", "Temperature", "°C", 1),
@@ -327,7 +475,7 @@ namespace Nova.ViewModels.Pages.Manual
 
             AddReadings("Controller",
                 Number("Sensor code (0 = ok)", "SensorCode", "", 0),
-                Number("Modbus error id", "ErrorId", "", 0),
+                 Number("Modbus error id", "ErrorId", "", 0),
                 Number("Modbus address", "ModbusAddress", "", 0),
                 Number("Stable time", "StableTime", "s", 0),
                 Number("Reach timeout", "ReachTime", "min", 0));

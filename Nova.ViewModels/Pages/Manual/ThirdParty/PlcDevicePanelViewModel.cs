@@ -616,11 +616,11 @@ namespace Nova.ViewModels.Pages.Manual
         }
 
         /// <summary>A note about a whole settings card, shown first in the card's notes (not tied to one input).</summary>
-        protected void AddGroupNote(string groupTitle, string text)
+        protected void AddGroupNote(string groupTitle, string text, string label = null)
         {
             DeviceSettingGroup group = SettingGroups.FirstOrDefault(g => g.Title == groupTitle);
             if (group != null)
-                group.Notes.Add(new DeviceNote(null, text));
+                group.Notes.Add(new DeviceNote(label, text));
         }
 
         protected void AddSettings(string title, string applyLabel, string applyKey, params DeviceSetting[] settings)

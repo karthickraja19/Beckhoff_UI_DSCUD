@@ -51,6 +51,15 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly Func<string> _station;
         private readonly Dictionary<string, Watched> _watched = new Dictionary<string, Watched>(StringComparer.OrdinalIgnoreCase);
         private readonly List<KeyValuePair<string, Type>> _names = new List<KeyValuePair<string, Type>>();
+
+        /// <summary>
+        /// Per sensor, the bits that must all be TRUE before a pop-up may come: Monitoring is on and
+        /// the sensor answers with valid data. Without them the PLC's warning bits are old values.
+        /// </summary>
+        private static readonly string[] SignalKeys = { "Monitoring", "Connected", "DataValid" };
+
+        private readonly Dictionary<int, List<string>> _signal = new Dictionary<int, List<string>>();
+        private readonly Dictionary<string, int> _signalIndex = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         private readonly object _sync = new object();
         private readonly List<Watched> _pending = new List<Watched>();
         private bool _flushScheduled;
@@ -71,6 +80,18 @@ namespace Nova.Wpf.App.Services.Twincat
                 // The names stored in the PLC (config.sdevicename, config.sstationname), when the map has them.
                 string namePath = NamePath(block, instances[n], "DeviceName", 50);
                 string stationPath = NamePath(block, instances[n], "StationName", 80);
+
+                _signal[n] = new List<string>();
+                foreach (string key in SignalKeys)
+                {
+                    DeviceMemberSymbol gate = block.Member(key);
+                    if (gate == null || !string.Equals((gate.Type ?? string.Empty).Trim(), "BOOL", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string gatePath = instances[n].Path.Trim() + "." + gate.Symbol.Trim();
+                    _signal[n].Add(gatePath);
+                    _signalIndex[gatePath] = n;
+                }
 
                 foreach (KeyValuePair<string, string> condition in Conditions)
                 {
@@ -130,6 +151,8 @@ namespace Nova.Wpf.App.Services.Twincat
                 _subscriptions.Watch(watched.Path, typeof(bool));
             foreach (KeyValuePair<string, Type> name in _names)
                 _subscriptions.Watch(name.Key, name.Value);
+            foreach (string gate in _signalIndex.Keys)
+                _subscriptions.Watch(gate, typeof(bool));
 
             // The reminders: a pop-up comes back while a bit stays TRUE.
             _repeat = new System.Threading.Timer(_ => CheckRepeat(), null, RepeatCheck, RepeatCheck);
@@ -160,7 +183,8 @@ namespace Nova.Wpf.App.Services.Twincat
             lock (_sync)
             {
                 DateTime now = DateTime.UtcNow;
-                var due = _watched.Values.Where(w => w.IsOn && now - w.LastShown >= RepeatEvery).Select(w => w.Index).Distinct().ToList();
+                var due = _watched.Values.Where(w => w.IsOn && now - w.LastShown >= RepeatEvery && SignalOk(w.Index))
+                    .Select(w => w.Index).Distinct().ToList();
                 foreach (Watched watched in _watched.Values.Where(w => w.IsOn && due.Contains(w.Index)))
                 {
                     if (!_pending.Contains(watched))
@@ -183,6 +207,13 @@ namespace Nova.Wpf.App.Services.Twincat
         /// <summary>Runs on the ADS thread: nothing slow.</summary>
         private void OnValueChanged(object sender, string symbol)
         {
+            int sensorIndex;
+            if (_signalIndex.TryGetValue(symbol, out sensorIndex))
+            {
+                SignalChanged(sensorIndex);
+                return;
+            }
+
             Watched watched;
             bool on;
             if (!_watched.TryGetValue(symbol, out watched) || !_subscriptions.TryGet(symbol, out on))
@@ -193,11 +224,57 @@ namespace Nova.Wpf.App.Services.Twincat
             {
                 bool rose = on && !watched.IsOn;
                 watched.IsOn = on;
-                if (!rose)
+
+                // No signal from the sensor (Monitoring off, or it does not answer): the bit is an old value.
+                if (!rose || !SignalOk(watched.Index))
                     return;
 
                 _pending.Add(watched);
                 if (!_flushScheduled)
+                    _flushScheduled = schedule = true;
+            }
+
+            if (schedule)
+                Task.Delay(Gather).ContinueWith(_ => Show(), TaskScheduler.Default);
+        }
+
+        /// <summary>True when the sensor gives a signal: Monitoring is on and it answers with valid data.</summary>
+        private bool SignalOk(int index)
+        {
+            List<string> gates;
+            if (!_signal.TryGetValue(index, out gates))
+                return true;
+
+            foreach (string gate in gates)
+            {
+                bool on;
+                if (!_subscriptions.TryGet(gate, out on) || !on)
+                    return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Monitoring or the sensor's answer changed. A sensor that has lost its signal starts again
+        /// when it comes back (a warning still on then gets its pop-up); one that has it now and has
+        /// a warning on that was never shown gets it.
+        /// </summary>
+        private void SignalChanged(int index)
+        {
+            bool ok = SignalOk(index);
+            bool schedule = false;
+            lock (_sync)
+            {
+                foreach (Watched watched in _watched.Values.Where(w => w.Index == index))
+                {
+                    if (!ok)
+                        watched.LastShown = DateTime.MinValue;
+                    else if (watched.IsOn && watched.LastShown == DateTime.MinValue && !_pending.Contains(watched))
+                        _pending.Add(watched);
+                }
+
+                if (_pending.Count > 0 && !_flushScheduled)
                     _flushScheduled = schedule = true;
             }
 
@@ -215,7 +292,8 @@ namespace Nova.Wpf.App.Services.Twincat
                 _flushScheduled = false;
 
                 // A bit that went FALSE while the pop-up waited is not warned about.
-                rose = rose.Where(w => w.IsOn).ToList();
+                // Nor is one whose sensor has no signal now.
+                rose = rose.Where(w => w.IsOn && SignalOk(w.Index)).ToList();
                 DateTime now = DateTime.UtcNow;
                 foreach (Watched watched in rose)
                     watched.LastShown = now;
