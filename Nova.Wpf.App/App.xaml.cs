@@ -212,6 +212,7 @@ namespace Nova.Wpf.App
                 // Glue and nozzle warnings (S2.4.4.4); idle when there is no glue data source.
                 _serviceProvider.GetRequiredService<GlueWarningMonitor>().Start();
                 _serviceProvider.GetService<TwincatDispenserDataService>()?.Start();
+                _serviceProvider.GetRequiredService<GluePotLifePoller>().Start();
 
                 // Master.Scheduler (Quartz): the CSV clean-up under LogFilePath, the shift
                 // status / OEE refresh and the nightly database purge. Without a database only
@@ -609,6 +610,7 @@ namespace Nova.Wpf.App
                 services.AddSingleton(database.AlarmLog);
                 services.AddSingleton(database.Production);
                 services.AddSingleton(database.ProductionRecorder);
+                services.AddSingleton(database.GlueData);
                 services.AddSingleton(database.Reports);
             }
             else
@@ -1123,13 +1125,22 @@ namespace Nova.Wpf.App
             if (plcMap.Coordinates.IsMapped)
                 services.AddSingleton<ICoordinateDataSource>(new RecordedCoordinateDataSource(coordinateRecords));
 
-            // Data > Glue and Health, Home's glue panel and the glue warnings, when the PLC
-            // gives any glue figure. With none, those panels say they are not connected.
-            if (plcMap.Glue.IsMapped)
+            // S2.4.4.4 2.2: the remaining pot life of each gantry's glue, asked of MES every minute.
+            services.AddSingleton(sp => new GluePotLifePoller(sp.GetService<IMesClient>(), sp.GetRequiredService<IConsumableStore>()));
+
+            // Data > Glue and Health, Home's glue panel and the glue warnings: whenever the map
+            // names the gantries (Glue.Gantries), as nozzle health and pot life come from MES
+            // (S2.4.4.4) and the weighings from the database even before the PLC gives any glue
+            // figure. With no gantry and no glue figure, those panels say they are not connected.
+            if (plcMap.Glue.IsMapped || (plcMap.Glue.Gantries != null && plcMap.Glue.Gantries.Count > 0))
             {
-                services.AddSingleton(sp => new TwincatDispenserDataService(
-                    plc, subscriptions, plcMap.Glue, sp.GetRequiredService<IConsumableStore>(), weighingRecords, dataDirectory,
-                    sp.GetRequiredService<CurrentShift>().Name));
+                services.AddSingleton(sp =>
+                {
+                    GluePotLifePoller potLife = sp.GetRequiredService<GluePotLifePoller>();
+                    return new TwincatDispenserDataService(
+                        plc, subscriptions, plcMap.Glue, sp.GetRequiredService<IConsumableStore>(), weighingRecords, dataDirectory,
+                        sp.GetRequiredService<CurrentShift>().Name, sp.GetService<IGlueDataRepository>(), potLife.HoursLeft);
+                });
                 services.AddSingleton<IDispenserDataService>(sp => sp.GetRequiredService<TwincatDispenserDataService>());
             }
 

@@ -31,6 +31,19 @@ namespace Master.Repository
         void DeleteShiftStatusDataBefore(DateTime retentionDate);
         void DeleteAlarmDataBefore(DateTime retentionDate);
         void DeleteOEEDataBefore(DateTime retentionDate);
+
+        // Glue (Data page's Glue and Health tabs): Master.DB.Scripts\GlueData.sql.
+        void AddGlueWeighingData(GlueWeighingData weighing);
+        /// <summary>Weighings from start up to (not including) end, oldest first.</summary>
+        List<GlueWeighingData> GetGlueWeighingData(DateTime start, DateTime end);
+        void AddGlueRegressionData(GlueRegressionData regression);
+        /// <summary>The newest row of each gantry and path.</summary>
+        List<GlueRegressionData> GetLatestGlueRegressionData();
+        void AddGlueHealthData(GlueHealthData health);
+        /// <summary>The newest row of each gantry.</summary>
+        List<GlueHealthData> GetLatestGlueHealthData();
+        /// <summary>Deletes the weighing and health rows older than the date; the newest calibration of each gantry and path is kept.</summary>
+        void DeleteGlueDataBefore(DateTime retentionDate);
         void InsertAlarmQuery(string _shift, string _smsg, string _command, DateTime Starttime);
 
         /// <summary>

@@ -263,12 +263,22 @@ namespace Nova.ViewModels.Pages.Audio
                 _nozzles = await _dispenser.GetNozzleHealthAsync() ?? Empty<NozzleHealthRecord>();
                 _glueControl = await _dispenser.GetGlueControlSettingsAsync() ?? new GlueControlSettings();
                 HasGlueControl = true;
+
+                // PLC not live: the last figures saved in the database, said to be so.
+                GlueHealthSnapshot saved = await _dispenser.GetSavedHealthAsync();
+                _healthSavedAt = saved?.SavedAt;
+                if (saved != null)
+                {
+                    _cartridges = saved.Cartridges ?? Empty<GlueCartridgeStatus>();
+                    _nozzles = saved.Nozzles ?? Empty<NozzleHealthRecord>();
+                }
             }
             catch (Exception ex)
             {
                 _cartridges = Empty<GlueCartridgeStatus>();
                 _nozzles = Empty<NozzleHealthRecord>();
                 _healthReadAt = null;   // so the rebuild below keeps the failure on screen
+                _healthSavedAt = null;
                 HealthStatus = "Query failed: " + ex.Message;
                 BuildHealth();
                 return;
@@ -280,6 +290,9 @@ namespace Nova.ViewModels.Pages.Audio
         }
 
         private DateTime? _healthReadAt;
+
+        /// <summary>Set while the tab shows the database's last saved figures instead of live ones.</summary>
+        private DateTime? _healthSavedAt;
 
         /// <summary>
         /// The status line: when the values were read and how many are past a threshold.
@@ -294,7 +307,11 @@ namespace Nova.ViewModels.Pages.Audio
                            + PotLife.Count(r => r.Level >= HealthLevel.Warning)
                            + Nozzles.Count(r => r.Level >= HealthLevel.Warning);
 
-            HealthStatus = "Updated " + _healthReadAt.Value.ToString("HH:mm:ss") + ". "
+            string source = _healthSavedAt.HasValue
+                ? "The PLC is not connected: showing the values saved at " + _healthSavedAt.Value.ToString("dd/MM/yyyy HH:mm") + ". "
+                : "Updated " + _healthReadAt.Value.ToString("HH:mm:ss") + ". ";
+
+            HealthStatus = source
                            + (warnings == 0 ? "Everything is within its thresholds." : warnings + " item(s) need attention.");
         }
 

@@ -26,6 +26,12 @@ namespace Nova.Abstractions.Services
 
         Task<IReadOnlyList<NozzleHealthRecord>> GetNozzleHealthAsync();
 
+        /// <summary>
+        /// The Health figures last saved in the database, only while the PLC is not live (null
+        /// otherwise, and without a database). For the Health tab only: the getters above stay live.
+        /// </summary>
+        Task<GlueHealthSnapshot> GetSavedHealthAsync();
+
         Task<GlueWeighingSettings> GetWeighingSettingsAsync();
 
         Task SaveWeighingSettingsAsync(GlueWeighingSettings settings);

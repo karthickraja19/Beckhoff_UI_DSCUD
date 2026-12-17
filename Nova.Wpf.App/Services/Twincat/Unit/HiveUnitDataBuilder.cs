@@ -31,8 +31,11 @@ namespace Nova.Wpf.App.Services.Twincat
     /// <item>limits: the Config &gt; Spec Limits (Production) row of the same name.</item>
     /// <item>glue_sn, valve_sn, nozzle_sn, valve_manufacturing_date: the consumables the
     /// planned-downtime procedures recorded, per gantry ("front_" / "rear_" on a D-SCUD).</item>
-    /// <item>w, b, R2, last_glue_weight, last_weigh_time, purge_idx: the glue figures behind
-    /// Data &gt; Glue, when the PLC gives any.</item>
+    /// <item>w, b, R2, purge_idx: the glue figures behind Data &gt; Glue, when the PLC gives any.</item>
+    /// <item>last_weigh_time_{gantry}_path{n} (serials) and last_glue_weight_{gantry}_path{n}
+    /// (data, mg): the latest weighing of each gantry and glue path (S2.4.4.5 page 5); all of them,
+    /// with last_dispense_rate, "N/A" for path1 of each gantry while the weighing is not mapped.
+    /// last_dispense_rate (mg/s, the latest calibration result) has no source yet and is left out.</item>
     /// <item>station_id, mac_addr, machine_type, sw_version, ver_dig, limits_version, sequence:
     /// this machine's own settings.</item>
     /// </list>
@@ -50,6 +53,7 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly IMachineSettingsService _limits;
         private readonly IConsumableStore _consumables;
         private readonly IDispenserDataService _dispenser;
+        private readonly GlueSymbols _glue;
         private readonly string _stationId;
         private readonly string _limitsVersion;
         private readonly string _macAddress;
@@ -73,6 +77,7 @@ namespace Nova.Wpf.App.Services.Twincat
             _limits = limits;
             _consumables = consumables;
             _dispenser = dispenser;
+            _glue = map.Glue ?? new GlueSymbols();
             _stationId = (stationId ?? string.Empty).Trim();
             _limitsVersion = (limitsVersion ?? string.Empty).Trim();
             _macAddress = ReadMacAddress();
@@ -366,6 +371,20 @@ namespace Nova.Wpf.App.Services.Twincat
         /// </summary>
         private void AddGlueFigures(HiveUnitData unit)
         {
+            // S2.4.4.5 page 5: "Keep them 'N/A' if the station without weighing system." Until the
+            // PLC's weighing is mapped there is none the HMI can report, so path1 of each gantry is N/A.
+            bool weighingMapped = _glue.Weighing != null && _glue.Weighing.IsMapped;
+            if (!weighingMapped)
+            {
+                foreach (string gantry in GlueGantryNames())
+                {
+                    string suffix = "_" + gantry.ToLowerInvariant() + "_path1";
+                    unit.Serials["last_weigh_time" + suffix] = "N/A";
+                    unit.Data["last_glue_weight" + suffix] = "N/A";
+                    unit.Data["last_dispense_rate" + suffix] = "N/A";
+                }
+            }
+
             if (_dispenser == null)
                 return;
 
@@ -381,6 +400,10 @@ namespace Nova.Wpf.App.Services.Twincat
 
                 foreach (GlueCartridgeStatus cartridge in cartridges ?? new GlueCartridgeStatus[0])
                 {
+                    // Only when the PLC gives all four counters: an unmapped one reads 0.
+                    if (!CountersMapped(cartridge.Gantry))
+                        continue;
+
                     // Slide 18: +1 for every unit dispensed, every purge and every weighing,
                     // back to 0 at a glue change.
                     unit.Data[Prefix(cartridge.Gantry, gantryCount) + "purge_idx"] =
@@ -398,20 +421,46 @@ namespace Nova.Wpf.App.Services.Twincat
                     unit.Data[prefix + "R2"] = first.R2;
                 }
 
-                foreach (IGrouping<string, GlueWeighingRecord> gantry in (weighings ?? new GlueWeighingRecord[0])
-                    .Where(w => w != null)
-                    .GroupBy(w => w.Gantry ?? string.Empty, StringComparer.OrdinalIgnoreCase))
+                // S2.4.4.5 page 5: last_weigh_time_front_path1, last_glue_weight_front_path1 (mg), ...
+                // A single glue path is path1. A weighing with no gantry cannot be named and is skipped.
+                if (weighingMapped)
                 {
-                    GlueWeighingRecord last = gantry.OrderByDescending(w => w.Time).First();
-                    string prefix = Prefix(gantry.Key, gantryCount);
-                    unit.Data[prefix + "last_glue_weight"] = last.WeightMg;
-                    unit.Serials[prefix + "last_weigh_time"] = HivePayload.Time(last.Time);
+                    foreach (IGrouping<string, GlueWeighingRecord> group in (weighings ?? new GlueWeighingRecord[0])
+                        .Where(w => w != null && !string.IsNullOrWhiteSpace(w.Gantry))
+                        .GroupBy(w => w.Gantry.Trim().ToLowerInvariant() + "_path" + (w.Path > 0 ? w.Path : 1), StringComparer.Ordinal))
+                    {
+                        GlueWeighingRecord last = group.OrderByDescending(w => w.Time).First();
+                        unit.Data["last_glue_weight_" + group.Key] = last.WeightMg;
+                        unit.Serials["last_weigh_time_" + group.Key] = HivePayload.Time(last.Time);
+                    }
                 }
             }
             catch (Exception ex)
             {
                 Log("The glue figures of unit " + unit.UnitSn + " could not be read: " + ex.Message);
             }
+        }
+
+        /// <summary>The gantries of the symbol map's Glue section, else of the consumables ("Front", "Rear").</summary>
+        private IEnumerable<string> GlueGantryNames()
+        {
+            IEnumerable<string> names = (_glue.Gantries ?? new Dictionary<string, GlueGantrySymbols>()).Keys;
+            if (!names.Any() && _consumables != null)
+                names = _consumables.Gantries.Select(g => g.Gantry);
+
+            return names.Where(n => !string.IsNullOrWhiteSpace(n)).Select(n => n.Trim())
+                .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        }
+
+        /// <summary>True when the PLC gives the gantry's produced, long purge, short purge and weighing counters.</summary>
+        private bool CountersMapped(string gantry)
+        {
+            GlueGantrySymbols map;
+            if (gantry == null || _glue.Gantries == null || !_glue.Gantries.TryGetValue(gantry, out map) || map == null)
+                return false;
+
+            return PlcSymbolMap.Has(map.ProducedQty) && PlcSymbolMap.Has(map.LongPurgeCycles)
+                && PlcSymbolMap.Has(map.ShortPurgeCycles) && PlcSymbolMap.Has(map.WeighingCycles);
         }
 
         /// <summary>The spec limits of every number in the payload that has a row in Config &gt; Spec Limits (Production).</summary>

@@ -7,7 +7,7 @@ using System.Runtime.InteropServices.ComTypes;
 
 namespace Master.Repository
 {
-    public class SQLDataAccess : IDataAccess
+    public partial class SQLDataAccess : IDataAccess
     {
         private string _connectionString;
 
@@ -250,87 +250,87 @@ namespace Master.Repository
             return list;
         }
 
-        public void AddProductionData(ProductionData productionData)
-        {
-            string query = @"INSERT INTO [TEAL_Master].[dbo].[ProductionData]
-           ([Date] ,[Shift] ,[ProductionTime] ,[ProductCode] ,[ProductionStatus] ,[CycleTime] ,[Iteration] ,[Tossing])
-                VALUES
-           ( @Date, @Shift, @ProductionTime, @ProductCode, @ProductionStatus, @CycleTime, @Iteration, @Tossing)";
-
-
-            using (SqlConnection connection = new SqlConnection(_connectionString))
-            using (SqlCommand command = new SqlCommand(query, connection))
+            public void AddProductionData(ProductionData productionData)
             {
-                command.Parameters.AddWithValue("@Date", productionData.Date.ToString("yyyy-MM-dd"));
-                command.Parameters.AddWithValue("@Shift", productionData.Shift);
-                command.Parameters.AddWithValue("@ProductionTime", productionData.ProductionTime.ToString("yyyy-MM-dd HH:mm:ss"));
-                command.Parameters.AddWithValue("@ProductCode", productionData.ProductCode);
-                command.Parameters.AddWithValue("@ProductionStatus", productionData.ProductionStatus ? 1 : 0);
-                command.Parameters.AddWithValue("@CycleTime", productionData.CycleTime);
-                command.Parameters.AddWithValue("@Iteration", productionData.Iteration);
-                command.Parameters.AddWithValue("@Tossing", productionData.Tossing ? 1 : 0);
+                string query = @"INSERT INTO [TEAL_Master].[dbo].[ProductionData]
+               ([Date] ,[Shift] ,[ProductionTime] ,[ProductCode] ,[ProductionStatus] ,[CycleTime] ,[Iteration] ,[Tossing])
+                    VALUES
+               ( @Date, @Shift, @ProductionTime, @ProductCode, @ProductionStatus, @CycleTime, @Iteration, @Tossing)";
 
-                connection.Open();
-                command.ExecuteNonQuery();
-            }
-        }
 
-        public ProductionData GetProductionData(string productCode)
-        {
-            ProductionData productionData = null;
-
-            string query = @"SELECT [Date] ,[Shift] ,[ProductionTime] ,[ProductCode] ,[ProductionStatus] ,[CycleTime] ,[Iteration]
-                             FROM [TEAL_Master].[dbo].[ProductionData] Where [ProductCode] = @ProductCode";
-
-            try
-            {
-                using (SqlConnection conn = new SqlConnection(_connectionString))
-                using (SqlCommand cmd = new SqlCommand(query, conn))
+                using (SqlConnection connection = new SqlConnection(_connectionString))
+                using (SqlCommand command = new SqlCommand(query, connection))
                 {
-                    cmd.Parameters.AddWithValue("@ProductCode", productCode);
-                    conn.Open();
-                    using (SqlDataReader reader = cmd.ExecuteReader())
-                    {
-                        while (reader.Read())
-                        {
-                            productionData = new ProductionData
-                            {
-                                Date = reader.GetDateTime(1),
-                                Shift = reader.GetString(2),
-                                ProductionTime = reader.GetDateTime(3),
-                                ProductCode = reader.GetString(4),
-                                ProductionStatus = reader.GetBoolean(5),
-                                CycleTime = reader.GetInt32(6),
-                                Iteration = reader.GetInt32(7),
-                            };
-                        }
+                    command.Parameters.AddWithValue("@Date", productionData.Date.ToString("yyyy-MM-dd"));
+                    command.Parameters.AddWithValue("@Shift", productionData.Shift);
+                    command.Parameters.AddWithValue("@ProductionTime", productionData.ProductionTime.ToString("yyyy-MM-dd HH:mm:ss"));
+                    command.Parameters.AddWithValue("@ProductCode", productionData.ProductCode);
+                    command.Parameters.AddWithValue("@ProductionStatus", productionData.ProductionStatus ? 1 : 0);
+                    command.Parameters.AddWithValue("@CycleTime", productionData.CycleTime);
+                    command.Parameters.AddWithValue("@Iteration", productionData.Iteration);
+                    command.Parameters.AddWithValue("@Tossing", productionData.Tossing ? 1 : 0);
 
-                    }
+                    connection.Open();
+                    command.ExecuteNonQuery();
                 }
             }
-            catch { }
 
-            return productionData;
-        }
-
-        public void UpdateProductionData(String productCode, bool productionStatus, int iteration)
-        {
-            string query = @"UPDATE [TEAL_Master].[dbo].[ProductionData]
-                             SET [ProductionStatus] = @ProductionStatus,
-                                ,[Iteration] = @Iteration
-                             WHERE [ProductCode] = @ProductCode";
-
-            using (SqlConnection connection = new SqlConnection(_connectionString))
-            using (SqlCommand command = new SqlCommand(query, connection))
+            public ProductionData GetProductionData(string productCode)
             {
-                command.Parameters.AddWithValue("@ProductionStatus", productionStatus);
-                command.Parameters.AddWithValue("@Iteration", iteration);
-                command.Parameters.AddWithValue("@ProductCode", productCode);
+                ProductionData productionData = null;
 
-                connection.Open();
-                command.ExecuteNonQuery();
+                string query = @"SELECT [Date] ,[Shift] ,[ProductionTime] ,[ProductCode] ,[ProductionStatus] ,[CycleTime] ,[Iteration]
+                                 FROM [TEAL_Master].[dbo].[ProductionData] Where [ProductCode] = @ProductCode";
+
+                try
+                {
+                    using (SqlConnection conn = new SqlConnection(_connectionString))
+                    using (SqlCommand cmd = new SqlCommand(query, conn))
+                    {
+                        cmd.Parameters.AddWithValue("@ProductCode", productCode);
+                        conn.Open();
+                        using (SqlDataReader reader = cmd.ExecuteReader())
+                        {
+                            while (reader.Read())
+                            {
+                                productionData = new ProductionData
+                                {
+                                    Date = reader.GetDateTime(1),
+                                    Shift = reader.GetString(2),
+                                    ProductionTime = reader.GetDateTime(3),
+                                    ProductCode = reader.GetString(4),
+                                    ProductionStatus = reader.GetBoolean(5),
+                                    CycleTime = reader.GetInt32(6),
+                                    Iteration = reader.GetInt32(7),
+                                };
+                            }
+
+                        }
+                    }
+                }
+                catch { }
+
+                return productionData;
             }
-        }
+
+            public void UpdateProductionData(String productCode, bool productionStatus, int iteration)
+            {
+                string query = @"UPDATE [TEAL_Master].[dbo].[ProductionData]
+                                 SET [ProductionStatus] = @ProductionStatus,
+                                    ,[Iteration] = @Iteration
+                                 WHERE [ProductCode] = @ProductCode";
+
+                using (SqlConnection connection = new SqlConnection(_connectionString))
+                using (SqlCommand command = new SqlCommand(query, connection))
+                {
+                    command.Parameters.AddWithValue("@ProductionStatus", productionStatus);
+                    command.Parameters.AddWithValue("@Iteration", iteration);
+                    command.Parameters.AddWithValue("@ProductCode", productCode);
+
+                    connection.Open();
+                    command.ExecuteNonQuery();
+                }
+            }
 
         public void AddShiftData(ShiftData shiftData)
         {

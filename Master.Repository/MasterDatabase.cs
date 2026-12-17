@@ -29,6 +29,7 @@ namespace Master.Repository
             ProductionRecorder = new ProductionRecorder(dataAccess);
             Reports = new ReportRepository(dataAccess);
             AlarmHistory = new AlarmHistoryRepository(dataAccess);
+            GlueData = new GlueDataRepository(dataAccess);
             DataAccess = dataAccess;
         }
 
@@ -49,6 +50,9 @@ namespace Master.Repository
 
         /// <summary>Where Nova.Alarm saves the PLC alarms.</summary>
         public IAlarmHistoryRepository AlarmHistory { get; }
+
+        /// <summary>The Data page's Glue and Health figures: [GlueWeighingData], [GlueRegressionData], [GlueHealthData].</summary>
+        public IGlueDataRepository GlueData { get; }
 
         /// <summary>
         /// The Home page's State Changes chart from [HealthData]; null without a database.

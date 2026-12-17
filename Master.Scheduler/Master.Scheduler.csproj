@@ -54,6 +54,7 @@
     <Compile Include="DeleteAlarmDataJob.cs" />
     <Compile Include="DeleteProductionDataJob.cs" />
     <Compile Include="DeleteHealthDataJob.cs" />
+    <Compile Include="DeleteGlueDataJob.cs" />
     <Compile Include="ShiftStatusRefresher.cs" />
     <Compile Include="DeleteFilesJob.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
