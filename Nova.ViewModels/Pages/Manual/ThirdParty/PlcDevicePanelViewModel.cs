@@ -668,6 +668,35 @@ namespace Nova.ViewModels.Pages.Manual
             Commands.Add(command);
         }
 
+        /// <summary>
+        /// A button that opens a pop-up: first what is wrong now (the banner's text, with the error
+        /// number), then <paramref name="reference"/>, a fixed list the tab gives (every error number
+        /// and what it means). It sends nothing to the PLC, so it works while the PLC is not connected.
+        /// </summary>
+        protected void AddDetailsButton(string label, string icon, string title, string reference)
+        {
+            var command = new DeviceCommand(label, "details:" + label, icon);
+            command.Command = new RelayCommand(() => ShowDetails(title, reference));
+            Commands.Add(command);
+        }
+
+        private void ShowDetails(string title, string reference)
+        {
+            if (_dialog == null)
+                return;
+
+            string nl = Environment.NewLine;
+            string now = !IsAvailable || !_service.IsLive
+                ? "The PLC is not connected, so the current error is not known."
+                : HasAlarm ? AlarmText : "No error at the moment.";
+
+            string message = "Current error" + nl + now + nl + nl + reference;
+            if (HasAlarm)
+                _dialog.ShowError(message, title);
+            else
+                _dialog.ShowInfo(message, title);
+        }
+
         protected void AddSwitch(string label, string key, string description)
         {
             if (_service == null || !_service.Has(key))

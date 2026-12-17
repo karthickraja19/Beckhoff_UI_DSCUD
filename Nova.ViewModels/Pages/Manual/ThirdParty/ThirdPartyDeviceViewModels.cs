@@ -1,3 +1,4 @@
+using System;
 using Nova.Abstractions.Services;
 
 namespace Nova.ViewModels.Pages.Manual
@@ -98,6 +99,30 @@ namespace Nova.ViewModels.Pages.Manual
     {
         public override string SelectorCaption => "Select weighing scale";
 
+        /// <summary>
+        /// Every error number the PLC's weighing block can report (FB_WeighingSD, the "Alarm text"
+        /// region, in the PLC project DSCUD3_1) with the text it gives: 1, 3 and 4 come from the
+        /// RS-232 link (E_RS232_ERR), 30xx from the scale's reply or the block's own checks.
+        /// Keep it in step with that list.
+        /// </summary>
+        private static readonly string ErrorReference =
+            "All error numbers" + Environment.NewLine
+            + "1 - no reply from weighing module - check cable / 9600 8N1" + Environment.NewLine
+            + "3 - send error (TX buffer)" + Environment.NewLine
+            + "4 - receive error (RX buffer)" + Environment.NewLine
+            + "3001 - command cannot be executed (I)" + Environment.NewLine
+            + "3002 - overload (+) - empty the weighing pan" + Environment.NewLine
+            + "3003 - underload (-)" + Environment.NewLine
+            + "3004 - parameter incorrect (L)" + Environment.NewLine
+            + "3005 - unknown reply" + Environment.NewLine
+            + "3010 - weight not stable in time" + Environment.NewLine
+            + "3012 - no reply" + Environment.NewLine
+            + "3013 - Calibration not possible now (scale busy / not ready)" + Environment.NewLine
+            + "3014 - Calibration failed - empty the pan, no vibration" + Environment.NewLine
+            + "Any other number - unknown error" + Environment.NewLine
+            + Environment.NewLine
+            + "Press Reset error to clear an error once its cause is fixed.";
+
         public WeighingScaleControlViewModel(IPlcDeviceService service, IDialogService dialog = null)
             : base(service, dialog)
         {
@@ -124,6 +149,9 @@ namespace Nova.ViewModels.Pages.Manual
             AddCommand("Tare / zero", "Tare", "CircleDashed");
             AddCommand("Stop", "Stop", "Square");
             AddCommand("Reset error", "Reset", "RotateCcw");
+
+            // Error details: a pop-up with the current error (number and text) and what every number means.
+            AddDetailsButton("Error details", "Info", "Weighing error details", ErrorReference);
 
             // Internal calibration: hmicmd.bcalib; the PLC (manual mode only) sends 'C3' to the
             // scale. Every button here is locked for 20 s once it is sent.
