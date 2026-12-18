@@ -79,20 +79,42 @@ namespace Nova.Wpf.App.Services.Twincat
         public Task<bool> HomeAsync(double velocity)
             => MoveAndWait(() => _servo.Home(velocity > 0 ? velocity : _servo.Velocity));
 
+        /// <summary>
+        /// Counts jog requests (starts and stops). Each one runs on the thread pool and the
+        /// PLC lock does not hand out turns in order, so a quick click could let the release's
+        /// stop run before the press's start - the start then left the jog bit TRUE and the
+        /// axis kept moving. A start only runs while no later request has been made.
+        /// </summary>
+        private int _jogRequest;
+
         public Task JogStartAsync(bool forward, double speed)
         {
             double velocity = SpeedOrDefault(speed);
-            return forward
-                ? RunLocked(() => _servo.JogForward(velocity))
-                : RunLocked(() => _servo.JogBackward(velocity));
+            int request = Interlocked.Increment(ref _jogRequest);
+            return RunLocked(() =>
+            {
+                // Released (or pressed the other way) before this got the PLC: do not start.
+                if (Volatile.Read(ref _jogRequest) != request)
+                    return;
+
+                if (forward)
+                    _servo.JogForward(velocity);
+                else
+                    _servo.JogBackward(velocity);
+            });
         }
 
         /// <summary>The Axis tab does not say which way it jogged, so both jog bits are dropped.</summary>
-        public Task JogStopAsync() => RunLocked(() =>
+        public Task JogStopAsync()
         {
-            _servo.JogForwardStop();
-            _servo.JogBackwardStop();
-        });
+            // Counted before waiting for the lock, so a start that has not run yet is cancelled.
+            Interlocked.Increment(ref _jogRequest);
+            return RunLocked(() =>
+            {
+                _servo.JogForwardStop();
+                _servo.JogBackwardStop();
+            });
+        }
 
         /// <summary>
         /// The status the PLC last pushed - or, until it pushes one, what the library read

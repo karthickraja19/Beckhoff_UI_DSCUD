@@ -387,7 +387,8 @@
                             <Button Grid.Column="0" Style="{StaticResource OutlineButton}" MinWidth="0"
                                 PreviewMouseDown="JogReverse_PreviewMouseDown"
                                 PreviewMouseUp="Jog_PreviewMouseUp"
-                                MouseLeave="Jog_MouseLeave">
+                                MouseLeave="Jog_MouseLeave"
+                                LostMouseCapture="Jog_LostMouseCapture">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{loc:Tr Txt_Jog}" VerticalAlignment="Center"/>
                                     <iconPacks:PackIconLucide Kind="Minus" Width="13" Height="13" Margin="6,0,0,0" VerticalAlignment="Bottom"/>
@@ -397,7 +398,8 @@
                             <Button Grid.Column="2" Style="{StaticResource OutlineButton}" MinWidth="0"
                                 PreviewMouseDown="JogForward_PreviewMouseDown"
                                 PreviewMouseUp="Jog_PreviewMouseUp"
-                                MouseLeave="Jog_MouseLeave">
+                                MouseLeave="Jog_MouseLeave"
+                                LostMouseCapture="Jog_LostMouseCapture">
                                 <StackPanel Orientation="Horizontal">
                                     <TextBlock Text="{loc:Tr Txt_Jog}" VerticalAlignment="Center"/>
                                     <iconPacks:PackIconLucide Kind="Plus" Width="13" Height="13" Margin="6,0,0,0" VerticalAlignment="Bottom"/>
