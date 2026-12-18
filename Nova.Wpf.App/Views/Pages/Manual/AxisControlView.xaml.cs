@@ -29,11 +29,6 @@ namespace Nova.Wpf.App.Views.Pages.Manual
         private void Jog_MouseLeave(object sender, MouseEventArgs e)
             => Vm?.JogStopCommand.Execute(null);
 
-        // The button also loses the mouse when the window loses focus or a dialog opens
-        // while it is held; the jog must stop then too.
-        private void Jog_LostMouseCapture(object sender, MouseEventArgs e)
-            => Vm?.JogStopCommand.Execute(null);
-
         private void Button_Click(object sender, System.Windows.RoutedEventArgs e)
         {
 
