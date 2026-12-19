@@ -464,6 +464,9 @@
   // ---------------------------------------------------------------------------------
   // One entry per measured value of a unit. Nominal / Lsl / Usl are the HMI's limits.
   //   { "Point": "1", "Axis": "X", "Symbol": "GVL_HMI.stUnit.aPos[1].rX", "Nominal": 140.0, "Lsl": 139.95, "Usl": 140.05 }
+  // S2.4.4.6: Point is the position's name (e.g. "Gantry 3 dispense standby"), Symbol the axis's
+  // actual position there for this unit, Nominal the set value the Axis tab's chart and analysis
+  // table show (set value, mean, std dev, variance, CPK; NG = a value outside Lsl / Usl).
   // PLC TODO: the PLC publishes no measured coordinates yet.
   "Coordinates": {
     "Points": []

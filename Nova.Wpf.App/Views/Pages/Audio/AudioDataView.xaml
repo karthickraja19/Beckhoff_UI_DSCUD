@@ -294,87 +294,123 @@
 
             <!-- ========================================================== -->
             <!-- AXIS (S2.4.4.6 Coordinate Data Analysis)                   -->
-            <!--   Point Name / Axis, the statistics and CPK                -->
-            <!--   every measurement against LSL / nominal / USL            -->
-            <!--   the coordinates, newest first                            -->
+            <!--   Point Name / Axis                                        -->
+            <!--   coordinate data     | trend analysis (every point/axis)  -->
+            <!--   (newest first)      | trend chart against the set value  -->
             <!-- ========================================================== -->
             <Grid Grid.Column="0" Grid.ColumnSpan="2"
                   Visibility="{Binding IsAxisView, Converter={StaticResource BoolToVisibility}}">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
-                    <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
 
-                <Border Grid.Row="0" Style="{StaticResource Audio.Card}" Padding="16,10">
+                <Border Grid.Row="0" Grid.Column="0" Grid.ColumnSpan="2" Style="{StaticResource Audio.Card}" Padding="16,10">
                     <WrapPanel VerticalAlignment="Center">
-                        <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_PointName}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                        <ComboBox Style="{StaticResource Audio.ComboBox}" Width="120" Margin="0,0,20,0"
-                                  ItemsSource="{Binding AxisPoints}" SelectedItem="{Binding SelectedAxisPoint, Mode=TwoWay}"/>
+                        <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_Product}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <ComboBox Style="{StaticResource Audio.ComboBox}" MinWidth="100" Margin="0,0,20,0"
+                                  ItemsSource="{Binding AxisProducts}" SelectedItem="{Binding SelectedAxisProduct, Mode=TwoWay}"/>
+                        <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_StationID}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <ComboBox Style="{StaticResource Audio.ComboBox}" MinWidth="110" Margin="0,0,20,0"
+                                  ItemsSource="{Binding AxisStations}" SelectedItem="{Binding SelectedAxisStation, Mode=TwoWay}"/>
                         <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_Axis}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                        <ComboBox Style="{StaticResource Audio.ComboBox}" Width="90" Margin="0,0,28,0"
+                        <ComboBox Style="{StaticResource Audio.ComboBox}" Width="90" Margin="0,0,20,0"
                                   ItemsSource="{Binding AxisNames}" SelectedItem="{Binding SelectedAxisName, Mode=TwoWay}"/>
-
-                        <StackPanel Orientation="Horizontal" Margin="0,4,18,0">
-                            <TextBlock Style="{StaticResource Audio.Footnote}" Text="{loc:Tr Txt_Count_2}" VerticalAlignment="Center"/>
-                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{loc:TrBinding AxisCount}"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,18,0">
-                            <TextBlock Style="{StaticResource Audio.Footnote}" Text="{loc:Tr Txt_Mean}" VerticalAlignment="Center"/>
-                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{loc:TrBinding AxisMean}"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,18,0">
-                            <TextBlock Style="{StaticResource Audio.Footnote}" Text="&#x3C3; " VerticalAlignment="Center"/>
-                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{loc:TrBinding AxisSigma}"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,18,0">
-                            <TextBlock Style="{StaticResource Audio.Footnote}" Text="{loc:Tr Txt_MinToMax}" VerticalAlignment="Center"/>
-                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{loc:TrBinding AxisRange}"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,18,0">
-                            <TextBlock Style="{StaticResource Audio.Footnote}" Text="{loc:Tr Txt_LSLNominalUSL}" VerticalAlignment="Center"/>
-                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{loc:TrBinding AxisLimits}"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,18,0">
-                            <TextBlock Style="{StaticResource Audio.Footnote}" Text="CPK " VerticalAlignment="Center"/>
-                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{loc:TrBinding AxisCpk}"/>
-                        </StackPanel>
-                        <StackPanel Orientation="Horizontal" Margin="0,4,18,0">
-                            <TextBlock Style="{StaticResource Audio.Footnote}" Text="NG " VerticalAlignment="Center"/>
-                            <TextBlock Style="{StaticResource Audio.Headline}" Text="{loc:TrBinding AxisNg}"/>
-                        </StackPanel>
+                        <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_PointName}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                        <ComboBox Style="{StaticResource Audio.ComboBox}" MinWidth="160" Margin="0,0,20,0"
+                                  ItemsSource="{Binding AxisPoints}" SelectedItem="{Binding SelectedAxisPoint, Mode=TwoWay}"/>
                     </WrapPanel>
                 </Border>
 
-                <Border Grid.Row="1" Style="{StaticResource Audio.Card}">
-                    <Grid>
-                        <lvc:CartesianChart Margin="12,8,16,10"
-                                            Series="{loc:TrBinding AxisSeries, Chart=True}"
-                                            XAxes="{loc:TrBinding AxisXAxes, Chart=True}"
-                                            YAxes="{loc:TrBinding AxisYAxes, Chart=True}"
-                                            TooltipPosition="Top"
-                                            LegendPosition="Hidden"/>
-                        <TextBlock Style="{StaticResource Audio.EmptyState}" Margin="16" TextWrapping="Wrap"
-                                   HorizontalAlignment="Center" VerticalAlignment="Center"
-                                   Text="{loc:TrBinding AxisStatus}"
-                                   Visibility="{Binding HasAxisData, Converter={StaticResource BoolToVisibility}, ConverterParameter=invert}"/>
+                <!-- Left: the coordinates of the selected point and axis (slide: NG point information). -->
+                <Border Grid.Row="1" Grid.Column="0" Style="{StaticResource Audio.Card}">
+                    <Grid Margin="8">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="*"/>
+                        </Grid.RowDefinitions>
+                        <TextBlock Grid.Row="0" Style="{StaticResource Audio.Title3}" Text="{loc:Tr Txt_AxisCoordinateData}"
+                                   HorizontalAlignment="Center" Margin="0,4,0,6"/>
+                        <DataGrid Grid.Row="1" behaviors:DataGridStarColumns.RefreshOnShow="True"
+                                  Style="{StaticResource Audio.DataGrid}"
+                                  RowStyle="{StaticResource Data.FailAwareRow}"
+                                  ItemsSource="{Binding AxisRows}">
+                            <DataGrid.Columns>
+                                <DataGridTextColumn Header="{loc:Tr Txt_Time}" Binding="{Binding Time}" Width="160"/>
+                                <DataGridTextColumn Header="{loc:Tr Txt_UnitSN}" Binding="{Binding UnitSn}" Width="*"/>
+                                <DataGridTextColumn Header="{loc:Tr Txt_Point}" Binding="{Binding Point}" Width="*"/>
+                                <DataGridTextColumn Header="{loc:Tr Txt_Axis_2}" Binding="{Binding Axis}" Width="60"/>
+                                <DataGridTextColumn Header="{loc:Tr Txt_Value}" Binding="{Binding Value}" Width="100"/>
+                                <DataGridTextColumn Header="OK / NG" Binding="{Binding Result}" Width="80"/>
+                            </DataGrid.Columns>
+                        </DataGrid>
                     </Grid>
                 </Border>
 
-                <Border Grid.Row="2" Style="{StaticResource Audio.Card}">
-                    <DataGrid behaviors:DataGridStarColumns.RefreshOnShow="True"
-                              Style="{StaticResource Audio.DataGrid}"
-                              ItemsSource="{Binding AxisRows}" Margin="8">
-                        <DataGrid.Columns>
-                            <DataGridTextColumn Header="{loc:Tr Txt_Time}" Binding="{Binding Time}" Width="170"/>
-                            <DataGridTextColumn Header="{loc:Tr Txt_UnitSN}" Binding="{Binding UnitSn}" Width="*"/>
-                            <DataGridTextColumn Header="{loc:Tr Txt_Point}" Binding="{Binding Point}" Width="80"/>
-                            <DataGridTextColumn Header="{loc:Tr Txt_Axis_2}" Binding="{Binding Axis}" Width="70"/>
-                            <DataGridTextColumn Header="{loc:Tr Txt_Value}" Binding="{Binding Value}" Width="110"/>
-                            <DataGridTextColumn Header="OK / NG" Binding="{Binding Result}" Width="90"/>
-                        </DataGrid.Columns>
-                    </DataGrid>
-                </Border>
+                <Grid Grid.Row="1" Grid.Column="1">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+
+                    <!-- Right, top: every point and axis in the window; a row picks the point and axis. -->
+                    <Border Grid.Row="0" Style="{StaticResource Audio.Card}">
+                        <Grid Margin="8">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Style="{StaticResource Audio.Title3}" Text="{loc:Tr Txt_AxisTrendAnalysis}"
+                                       HorizontalAlignment="Center" Margin="0,4,0,6"/>
+                            <DataGrid Grid.Row="1" behaviors:DataGridStarColumns.RefreshOnShow="True"
+                                      Style="{StaticResource Audio.DataGrid}"
+                                      RowStyle="{StaticResource Data.FailAwareRow}"
+                                      MinHeight="80" MaxHeight="200"
+                                      SelectionMode="Single"
+                                      ItemsSource="{Binding AxisSummaries}"
+                                      SelectedItem="{Binding SelectedAxisSummary, Mode=TwoWay}">
+                                <DataGrid.Columns>
+                                    <DataGridTextColumn Header="{loc:Tr Txt_Point}" Binding="{Binding PointName}" Width="*"/>
+                                    <DataGridTextColumn Header="{loc:Tr Txt_Axis_2}" Binding="{Binding AxisName}" Width="50"/>
+                                    <DataGridTextColumn Header="{loc:Tr Txt_SetValue}" Binding="{Binding SetValue}" Width="80"/>
+                                    <DataGridTextColumn Header="{loc:Tr Txt_Count}" Binding="{Binding Count}" Width="55"/>
+                                    <DataGridTextColumn Header="{loc:Tr Txt_Mean_2}" Binding="{Binding Mean}" Width="85"/>
+                                    <DataGridTextColumn Header="{loc:Tr Txt_StdDev}" Binding="{Binding StdDev}" Width="85"/>
+                                    <DataGridTextColumn Header="{loc:Tr Txt_Variance}" Binding="{Binding Variance}" Width="95"/>
+                                    <DataGridTextColumn Header="CPK" Binding="{Binding Cpk}" Width="60"/>
+                                    <DataGridTextColumn Header="NG" Binding="{Binding Ng}" Width="65"/>
+                                    <DataGridTextColumn Header="{loc:Tr Txt_Result}" Binding="{Binding Result}" Width="60"/>
+                                </DataGrid.Columns>
+                            </DataGrid>
+                        </Grid>
+                    </Border>
+
+                    <!-- Right, bottom: the trend of the selected point and axis against its set value and limits. -->
+                    <Border Grid.Row="1" Style="{StaticResource Audio.Card}">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="*"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock Grid.Row="0" Style="{StaticResource Audio.Title3}" Text="{loc:Tr Txt_AxisTrendChart}"
+                                       HorizontalAlignment="Center" Margin="0,12,0,0"/>
+                            <lvc:CartesianChart Grid.Row="1" Margin="12,8,16,10"
+                                                Series="{loc:TrBinding AxisSeries, Chart=True}"
+                                                XAxes="{loc:TrBinding AxisXAxes, Chart=True}"
+                                                YAxes="{loc:TrBinding AxisYAxes, Chart=True}"
+                                                TooltipPosition="Top"
+                                                LegendPosition="Hidden"/>
+                            <TextBlock Grid.Row="1" Style="{StaticResource Audio.EmptyState}" Margin="16" TextWrapping="Wrap"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center"
+                                       Text="{loc:TrBinding AxisStatus}"
+                                       Visibility="{Binding HasAxisData, Converter={StaticResource BoolToVisibility}, ConverterParameter=invert}"/>
+                        </Grid>
+                    </Border>
+                </Grid>
             </Grid>
 
             <!-- ========================================================== -->

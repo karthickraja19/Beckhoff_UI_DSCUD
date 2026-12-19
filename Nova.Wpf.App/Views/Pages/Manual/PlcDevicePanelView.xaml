@@ -130,6 +130,30 @@
                                     </StackPanel>
                                 </Border>
         </DataTemplate>
+
+        <!-- A reading card: a title and its label / value rows. Used for the left and the right column. -->
+        <DataTemplate x:Key="ReadingGroupCard">
+                            <Border Style="{StaticResource Card}">
+                                <StackPanel>
+                                    <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}"/>
+                                    <ItemsControl ItemsSource="{Binding Items}">
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*"/>
+                                                        <ColumnDefinition Width="Auto"/>
+                                                    </Grid.ColumnDefinitions>
+                                                    <TextBlock Grid.Column="0" Text="{Binding Label}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
+                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" Style="{StaticResource ValueText}"
+                                                               Margin="12,0,0,0" MaxWidth="320" TextAlignment="Right"/>
+                                                </Grid>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </Border>
+        </DataTemplate>
     </UserControl.Resources>
 
     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
@@ -363,35 +387,13 @@
 
                     <!-- Settings -->
                     <ItemsControl ItemsSource="{Binding PlainSettingGroups}" ItemTemplate="{StaticResource SettingGroupCard}"/>
+
+                    <!-- Reading cards the tab puts in the left column. -->
+                    <ItemsControl ItemsSource="{Binding LeftReadingGroups}" ItemTemplate="{StaticResource ReadingGroupCard}"/>
                 </StackPanel>
 
                 <!-- Values -->
-                <ItemsControl Grid.Column="2" ItemsSource="{Binding ReadingGroups}">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Border Style="{StaticResource Card}">
-                                <StackPanel>
-                                    <TextBlock Text="{Binding Title}" Style="{StaticResource CardTitle}"/>
-                                    <ItemsControl ItemsSource="{Binding Items}">
-                                        <ItemsControl.ItemTemplate>
-                                            <DataTemplate>
-                                                <Grid Margin="0,0,0,6">
-                                                    <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="*"/>
-                                                        <ColumnDefinition Width="Auto"/>
-                                                    </Grid.ColumnDefinitions>
-                                                    <TextBlock Grid.Column="0" Text="{Binding Label}" Style="{StaticResource Caption}" TextWrapping="Wrap"/>
-                                                    <TextBlock Grid.Column="1" Text="{Binding Value}" Style="{StaticResource ValueText}"
-                                                               Margin="12,0,0,0" MaxWidth="320" TextAlignment="Right"/>
-                                                </Grid>
-                                            </DataTemplate>
-                                        </ItemsControl.ItemTemplate>
-                                    </ItemsControl>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
+                <ItemsControl Grid.Column="2" ItemsSource="{Binding RightReadingGroups}" ItemTemplate="{StaticResource ReadingGroupCard}"/>
             </Grid>
             <!-- A settings card with notes: the card, and its notes in a card to its right. -->
             <ItemsControl ItemsSource="{Binding NotedSettingGroups}"

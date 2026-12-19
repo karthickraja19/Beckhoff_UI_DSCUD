@@ -92,11 +92,15 @@ namespace Nova.ViewModels.Pages.Manual
 
     public sealed class DeviceReadingGroup
     {
-        public DeviceReadingGroup(string title, IEnumerable<DeviceReading> items)
+        public DeviceReadingGroup(string title, IEnumerable<DeviceReading> items, bool isLeft = false)
         {
             Title = title;
             Items = items.ToList();
+            IsLeft = isLeft;
         }
+
+        /// <summary>True for a card in the left column (under the buttons), false for the right column.</summary>
+        public bool IsLeft { get; }
 
         public string Title { get; }
 
@@ -472,6 +476,11 @@ namespace Nova.ViewModels.Pages.Manual
 
         public ObservableCollection<DeviceReadingGroup> ReadingGroups { get; } = new ObservableCollection<DeviceReadingGroup>();
 
+        /// <summary>The reading cards of the left column and of the right column (all of them are in <see cref="ReadingGroups"/>).</summary>
+        public ObservableCollection<DeviceReadingGroup> LeftReadingGroups { get; } = new ObservableCollection<DeviceReadingGroup>();
+
+        public ObservableCollection<DeviceReadingGroup> RightReadingGroups { get; } = new ObservableCollection<DeviceReadingGroup>();
+
         public ObservableCollection<DeviceSettingGroup> SettingGroups { get; } = new ObservableCollection<DeviceSettingGroup>();
 
         /// <summary>The settings cards without notes: in the left column, under the buttons.</summary>
@@ -589,9 +598,19 @@ namespace Nova.ViewModels.Pages.Manual
 
         protected void AddReadings(string title, params DeviceReading[] readings)
         {
+            AddReadings(title, false, readings);
+        }
+
+        /// <param name="left">Puts the card in the left column, under the buttons, instead of the right column (shorter page, less scrolling).</param>
+        protected void AddReadings(string title, bool left, params DeviceReading[] readings)
+        {
             List<DeviceReading> mapped = readings.Where(r => _service != null && _service.Has(r.Key)).ToList();
-            if (mapped.Count > 0)
-                ReadingGroups.Add(new DeviceReadingGroup(title, mapped));
+            if (mapped.Count == 0)
+                return;
+
+            var group = new DeviceReadingGroup(title, mapped, left);
+            ReadingGroups.Add(group);
+            (left ? LeftReadingGroups : RightReadingGroups).Add(group);
         }
 
         protected static DeviceReading Number(string label, string key, string unit = "", int decimals = 2)

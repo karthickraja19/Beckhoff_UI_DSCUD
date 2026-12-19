@@ -21,6 +21,19 @@ namespace Nova.ViewModels.Pages.Audio
     /// to MES - belong to the service that watches these values while the machine
     /// runs, not to a page that is only open when someone looks at it.
     /// </remarks>
+    //
+    // PLC TODO (Health tab) - the HMI side is complete; the tab shows no cartridge or nozzle
+    // figures until the PLC provides these live counters per gantry (Front and Rear) and
+    // they are named in Data\PlcSymbols.json, "Glue" > "Gantries" (read with ADS
+    // notifications by TwincatDispenserDataService; no C# change, only the map).
+    // Docs\TwinCAT_Integration.md, PLC TODO row 17.
+    //  - ProducedQty (DINT): units dispensed on the current glue cartridge.
+    //  - LongPurgeCycles, ShortPurgeCycles, WeighingCycles (DINT): glue used outside units,
+    //    for the consumption table.
+    //  - RemainingPotLifeHours (REAL h): pot life left on the mixed glue.
+    //  - NozzleHoursLeft (REAL h): nozzle life left (full life = NozzleLifeHours in the map, 168).
+    // The thresholds, dosages and colour levels are the HMI's (Data\Settings\GlueSettings.json);
+    // the glue SN, valve SN and change time are the HMI's consumables (PD-04 / PD-12).
     public partial class AudioDataViewModel
     {
         private IReadOnlyList<GlueCartridgeStatus> _cartridges = Empty<GlueCartridgeStatus>();

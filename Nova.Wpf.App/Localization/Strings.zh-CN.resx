@@ -3460,4 +3460,28 @@
   <data name="Txt_HealthStatus" xml:space="preserve">
     <value>Health Status</value>
   </data>
+  <data name="Txt_SetValue" xml:space="preserve">
+    <value>设定值</value>
+  </data>
+  <data name="Txt_StdDev" xml:space="preserve">
+    <value>标准差</value>
+  </data>
+  <data name="Txt_Variance" xml:space="preserve">
+    <value>方差</value>
+  </data>
+  <data name="Txt_AxisCoordinateData" xml:space="preserve">
+    <value>轴点位信息</value>
+  </data>
+  <data name="Txt_AxisTrendAnalysis" xml:space="preserve">
+    <value>轴点位整体趋势分析</value>
+  </data>
+  <data name="Txt_AxisTrendChart" xml:space="preserve">
+    <value>轴点位整体趋势图</value>
+  </data>
+  <data name="Txt_Product" xml:space="preserve">
+    <value>产品</value>
+  </data>
+  <data name="Txt_StationID" xml:space="preserve">
+    <value>工站ID</value>
+  </data>
 </root>

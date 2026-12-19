@@ -32,6 +32,24 @@ namespace Nova.ViewModels.Pages.Audio
     /// the mean of the weighings in it.
     /// </para>
     /// </remarks>
+    //
+    // PLC TODO (Glue tab) - the HMI side is complete; the tab says "not connected" until the
+    // PLC provides the variables below and they are named in Data\PlcSymbols.json, section
+    // "Glue" (read by Nova.Wpf.App\Services\Twincat\Data\TwincatDispenserDataService; no C#
+    // change is needed, only the map). Docs\TwinCAT_Integration.md, PLC TODO row 17.
+    //  - Glue.Weighing: one glue weighing, from a weighing-module sequence the PLC does not
+    //    have yet. Count (UDINT) = +1 for every finished weighing; the PLC holds the last
+    //    weighing's values until the next one: Station (INT 1/2), Path (INT glue path),
+    //    Speed (REAL mm/s), WeightMg, NominalMg, LowerLimitMg, UpperLimitMg (REAL; weight,
+    //    nominal and both limits are required), IsManual (BOOL, TRUE = done by hand).
+    //    Each weighing is saved by the HMI (MachineRecordStore "GlueWeighing") and feeds the
+    //    SPC trend chart and the raw data table.
+    //  - Glue.Regressions: per gantry and glue path, the weight-vs-speed line from the
+    //    PLC's last calibration: W, B, R2 (LREAL). Feeds the regression diagram/function.
+    //  - Glue.WeighingSettings: BOOL / INT variables the weighing sequence must use (by
+    //    time, by unit count, at shift start / end, shots per weighing, calibration
+    //    interval). The HMI writes them on Save and each time the PLC comes back.
+    //  Open question: which station is Front / Rear (DFM slide 16, Q2).
     public partial class AudioDataViewModel
     {
         private const string FrontGantry = "Front";

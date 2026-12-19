@@ -1090,7 +1090,8 @@ namespace Nova.Wpf.App
                     sp.GetRequiredService<HiveUnitDataBuilder>(),
                     sp.GetRequiredService<NgStatistics>(),
                     images.Attach,
-                    (serial, pass) => earlyWarning.UnitPassed(serial));
+                    (serial, pass) => earlyWarning.UnitPassed(serial),
+                    () => sp.GetRequiredService<IStationProfileService>().Current);
             });
             // PD-13 capture deltas and PD-14 calibration results, uploaded while their audit is on.
             services.AddSingleton(sp =>

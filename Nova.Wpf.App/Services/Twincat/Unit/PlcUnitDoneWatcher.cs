@@ -35,7 +35,7 @@ namespace Nova.Wpf.App.Services.Twincat
     {
         public const string CoordinateKind = "Coordinates";
 
-        public static readonly string[] CoordinateColumns = { "UnitSn", "Point", "Axis", "Value", "Nominal", "Lsl", "Usl" };
+        public static readonly string[] CoordinateColumns = { "UnitSn", "Point", "Axis", "Value", "Nominal", "Lsl", "Usl", "Product", "Station" };
 
         private readonly TwincatPlcConnection _plc;
         private readonly HiveService _hive;
@@ -49,16 +49,20 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly NgStatistics _ngStatistics;
         private readonly Action<HiveUnitData> _beforeSend;
         private readonly Action<string, bool> _unitPassed;
+        private readonly Func<StationProfile> _stationProfile;
 
         /// <param name="unitData">Builds the unit's machine_data payload; null sends none.</param>
         /// <param name="ngStatistics">Counts the unit for the 3 consecutive / 5 total NG rule (T6); null counts nothing.</param>
         /// <param name="beforeSend">Runs on the unit's payload before it goes to HIVE, e.g. to add its picture zip (T5).</param>
         /// <param name="unitPassed">Told each unit that left the station with its serial number and result, e.g. for the early warning (S17).</param>
+        /// <param name="stationProfile">The station profile: its product type and station ID are saved with each coordinate (Data > Axis filters, S2.4.4.6).</param>
         public PlcUnitDoneWatcher(
             TwincatPlcConnection plc, PlcSubscriptions subscriptions, HiveService hive, PlcSymbolMap map,
             IProductionRecorder production, MachineRecordStore coordinates, HiveUnitDataBuilder unitData = null,
-            NgStatistics ngStatistics = null, Action<HiveUnitData> beforeSend = null, Action<string, bool> unitPassed = null)
+            NgStatistics ngStatistics = null, Action<HiveUnitData> beforeSend = null, Action<string, bool> unitPassed = null,
+            Func<StationProfile> stationProfile = null)
         {
+            _stationProfile = stationProfile;
             _ngStatistics = ngStatistics;
             _beforeSend = beforeSend;
             _unitPassed = unitPassed;
@@ -222,10 +226,30 @@ namespace Nova.Wpf.App.Services.Twincat
             }
         }
 
+        // PLC TODO (Data > Axis): Coordinates.Points, Status.UnitDoneCount and Status.UnitDoneSerial
+        // are blank in Data\PlcSymbols.json, so nothing is recorded here yet. The PLC must hold, per
+        // point and axis, the axis's actual position at that point for the finished unit until the
+        // next unit; see the top of Nova.ViewModels\Pages\Data\AudioDataViewModel.Axis.cs.
         private void RecordCoordinates(string serial, DateTime now)
         {
             if (_coordinates == null)
                 return;
+
+            string product = string.Empty, station = string.Empty;
+            try
+            {
+                StationProfile profile = _stationProfile?.Invoke();
+                if (profile != null)
+                {
+                    product = profile.ProductType.ToString();
+                    station = profile.Station ?? string.Empty;
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLog(LogType.Error, "PLC", "UnitDone",
+                    "The station profile could not be read for the coordinates of unit " + serial + ": " + ex.Message, ex.ToString());
+            }
 
             foreach (CoordinatePointSymbol point in _points)
             {
@@ -244,6 +268,8 @@ namespace Nova.Wpf.App.Services.Twincat
                         MachineRecordStore.Number(point.Nominal),
                         MachineRecordStore.Number(point.Lsl),
                         MachineRecordStore.Number(point.Usl),
+                        product,
+                        station,
                     });
                 }
                 catch (Exception ex)
@@ -281,6 +307,8 @@ namespace Nova.Wpf.App.Services.Twincat
                     Nominal = MachineRecordStore.ParseNumber(row.Value, "Nominal"),
                     Lsl = MachineRecordStore.ParseNumber(row.Value, "Lsl"),
                     Usl = MachineRecordStore.ParseNumber(row.Value, "Usl"),
+                    Product = MachineRecordStore.Field(row.Value, "Product"),
+                    Station = MachineRecordStore.Field(row.Value, "Station"),
                 })
                 .ToList());
         }
