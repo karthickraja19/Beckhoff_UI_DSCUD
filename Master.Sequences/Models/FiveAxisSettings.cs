@@ -22,6 +22,9 @@ namespace Master.Sequences.Models
         /// <summary>A capture whose result is 0 (positioning NG) or that times out is asked for again this many more times.</summary>
         public int VisionRetries { get; set; } = 2;
 
+        /// <summary>"Luster" = C5A protocol (CaptureAt + LusterTryParse); anything else = the old OPT protocol.</summary>
+        public string VisionType { get; set; } = "Luster";
+
         // ---- The plate and the camera (SOP step 1.1 and 1.4)
         /// <summary>The spacing d between neighbouring dots of the 7 x 7 plate, mm. Required.</summary>
         public double PlateSpacingMm { get; set; }

@@ -187,8 +187,8 @@ namespace Master.Sequences
                 xTrue[m] = gantry25[m][0] + offset[0];
                 yTrue[m] = gantry25[m][1] + offset[1];
                 zTrue[m] = gantry25[m][2] + offset[2];
-                dA[m] = (aList[m] - a0) * Math.PI / 180;
-                dC[m] = (cList[m] - c0) * Math.PI / 180;
+                dA[m] = -(commandedA[m] - a0) * Math.PI / 180;
+                dC[m] = -(commandedC[m] - c0) * Math.PI / 180;
             }
 
             // 1. C axis centre Y_C0 and the target's eccentricity (rx, ry):  Y = Y_C0 + rx sin(dC) + ry cos(dC)   (cv2.solve, DECOMP_SVD)
@@ -238,8 +238,8 @@ namespace Master.Sequences
         /// <summary>Step 4.2: the gantry X, Y, Z that keeps the target in view at this A and C.</summary>
         public static double[] PredictGantry(KinematicParameters k, double aDegrees, double cDegrees)
         {
-            double dA = (aDegrees - k.A0) * Math.PI / 180;
-            double dC = (cDegrees - k.C0) * Math.PI / 180;
+            double dA = -(aDegrees - k.A0) * Math.PI / 180;
+            double dC = -(cDegrees - k.C0) * Math.PI / 180;
 
             double xcm = k.Rx * Math.Cos(dC) - k.Ry * Math.Sin(dC);
             double ycm = k.Rx * Math.Sin(dC) + k.Ry * Math.Cos(dC);
