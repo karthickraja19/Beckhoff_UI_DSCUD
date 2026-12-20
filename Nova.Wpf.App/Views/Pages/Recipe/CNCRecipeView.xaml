@@ -354,7 +354,8 @@
                                 <ColumnDefinition Width="*"/>
                             </Grid.ColumnDefinitions>
 
-                            <Grid Grid.Column="0" Width="{Binding NameColumnWidth}">
+                            <!-- As wide as the position column under it (RecipeGrid_LayoutUpdated). -->
+                            <Grid x:Name="NameHeader" Grid.Column="0">
                                 <Border Style="{StaticResource AxisGroupHeader}"/>
                             </Grid>
 
@@ -389,7 +390,9 @@
                              table scrolls sideways with the position name held in place. Columns
                              cannot be resized, or the axis names above would no longer sit on them.
                              Teach fills the selected row's positions from the live ones. -->
-                        <DataGrid Style="{StaticResource Nova.DataGrid}"
+                        <DataGrid x:Name="RecipeGrid"
+                                  Style="{StaticResource Nova.DataGrid}"
+                                  LayoutUpdated="RecipeGrid_LayoutUpdated"
                                   HorizontalAlignment="Left"
                                   CanUserSortColumns="False"
                                   CanUserResizeColumns="False"

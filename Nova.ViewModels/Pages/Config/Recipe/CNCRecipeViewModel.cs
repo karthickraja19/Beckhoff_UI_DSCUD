@@ -116,12 +116,12 @@ namespace Nova.ViewModels.Pages.Recipe
 
         private const string PositionColumn = "Position";
 
-        // Fixed widths: 28 value columns do not fit the card, so the table scrolls sideways.
+        // Fixed value widths: 28 value columns do not fit the card, so the table scrolls sideways.
+        // The position column's is its least: the view widens it to its longest name.
         private const double PositionColumnWidth = 110;
         private const double ValueColumnWidth = 80;
 
-        // The view's row of axis names over the table is sized from these, to sit on the columns.
-        public double NameColumnWidth => PositionColumnWidth;
+        // The view's row of axis names over the table is sized from this, to sit on the columns.
         public double AxisGroupWidth => 4 * ValueColumnWidth;
 
         public CNCRecipeViewModel(
