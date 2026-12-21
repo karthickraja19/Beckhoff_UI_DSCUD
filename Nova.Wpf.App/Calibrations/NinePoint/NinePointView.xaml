@@ -113,84 +113,11 @@
                            Text="{Binding AutoHint}"
                            Visibility="{Binding NeedsAuto, Converter={StaticResource BoolToVisibility}}"/>
 
-                <!-- The nine points as dots, in point order. Grey = not done, outlined = the point being
-                     worked on, green = vision OK (points 1 .. stStatus.nPointsOk). -->
+                <!-- What the PLC reports (stStatus): its state text and, in red, its fail reason -->
                 <Border Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="8" Padding="14,12"
                         BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                     <StackPanel HorizontalAlignment="Center">
-                        <ItemsControl ItemsSource="{Binding Dots}" HorizontalAlignment="Center">
-                            <ItemsControl.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <Grid>
-                                        <Grid.RowDefinitions>
-                                            <RowDefinition Height="90"/>
-                                            <RowDefinition Height="90"/>
-                                            <RowDefinition Height="90"/>
-                                        </Grid.RowDefinitions>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="110"/>
-                                            <ColumnDefinition Width="110"/>
-                                            <ColumnDefinition Width="110"/>
-                                        </Grid.ColumnDefinitions>
-                                    </Grid>
-                                </ItemsPanelTemplate>
-                            </ItemsControl.ItemsPanel>
-                            <ItemsControl.ItemContainerStyle>
-                                <Style TargetType="ContentPresenter">
-                                    <Setter Property="Grid.Row" Value="{Binding GridRow}"/>
-                                    <Setter Property="Grid.Column" Value="{Binding GridColumn}"/>
-                                </Style>
-                            </ItemsControl.ItemContainerStyle>
-                            <ItemsControl.ItemTemplate>
-                                <DataTemplate>
-                                    <Grid Width="52" Height="52" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          ToolTip="{Binding Details}" Background="Transparent">
-                                        <Ellipse StrokeThickness="2">
-                                            <Ellipse.Style>
-                                                <Style TargetType="Ellipse">
-                                                    <Setter Property="Fill" Value="{DynamicResource RegionBrush}"/>
-                                                    <Setter Property="Stroke" Value="{DynamicResource BorderBrush}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding State}" Value="Current">
-                                                            <Setter Property="Stroke" Value="{DynamicResource PrimaryBrush}"/>
-                                                            <Setter Property="StrokeThickness" Value="3"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding State}" Value="OK">
-                                                            <Setter Property="Fill" Value="{DynamicResource SuccessBrush}"/>
-                                                            <Setter Property="Stroke" Value="{DynamicResource SuccessBrush}"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding State}" Value="NG">
-                                                            <Setter Property="Fill" Value="{DynamicResource DangerBrush}"/>
-                                                            <Setter Property="Stroke" Value="{DynamicResource DangerBrush}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Ellipse.Style>
-                                        </Ellipse>
-                                        <TextBlock Text="{Binding Label}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                   FontWeight="SemiBold" FontSize="{DynamicResource Nova.FontSize.Body}">
-                                            <TextBlock.Style>
-                                                <Style TargetType="TextBlock">
-                                                    <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding State}" Value="OK">
-                                                            <Setter Property="Foreground" Value="{DynamicResource ReverseTextBrush}"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding State}" Value="NG">
-                                                            <Setter Property="Foreground" Value="{DynamicResource ReverseTextBrush}"/>
-                                                        </DataTrigger>
-                                                        <DataTrigger Binding="{Binding State}" Value="Current">
-                                                            <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </TextBlock.Style>
-                                        </TextBlock>
-                                    </Grid>
-                                </DataTemplate>
-                            </ItemsControl.ItemTemplate>
-                        </ItemsControl>
-                        <TextBlock Margin="0,8,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" Text="{Binding StatusText}"
+                        <TextBlock HorizontalAlignment="Center" TextWrapping="Wrap" Text="{Binding StatusText}"
                                    FontSize="{DynamicResource Nova.FontSize.Caption}"
                                    Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <!-- The PLC's stStatus.sFailReason: a refused Start, an alarm of the run, or Stop -->
@@ -198,10 +125,6 @@
                                    FontSize="{DynamicResource Nova.FontSize.Caption}"
                                    Foreground="{DynamicResource DangerBrush}"
                                    Visibility="{Binding HasFailText, Converter={StaticResource BoolToVisibility}}"/>
-                        <!-- Only when the PLC's grid path (xMove / yMove) could not be used -->
-                        <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" Text="{Binding LayoutNote}"
-                                   FontSize="{DynamicResource Nova.FontSize.Caption}"
-                                   Foreground="{DynamicResource WarningBrush}"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

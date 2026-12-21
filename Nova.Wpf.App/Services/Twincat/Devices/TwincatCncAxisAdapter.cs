@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -13,14 +13,15 @@ namespace Nova.Wpf.App.Services.Twincat
 {
     /// <summary>
     /// One axis of a CNC channel, behind <see cref="IAxis"/> so the Setting page's CNC tab can
-    /// jog it and teach from its position. Everything goes through the PLC's CNC channel
-    /// interface (ST_ChannelData); every variable name comes from the symbol map, section Cnc.
+    /// jog it and teach from its position. Its status is read from the PLC's CNC channel
+    /// interface (ST_ChannelData), its commands go to the axis's own block (FB_CncSD) through
+    /// <see cref="ICncChannelService"/>; every variable name comes from the symbol map, section Cnc.
     /// </summary>
     /// <remarks>
     /// <para>
-    /// Jog goes through <see cref="ICncChannelService"/>: the axis index, jog type "user speed"
-    /// and the speed, then the plus or minus key, TRUE until let go. The channel service selects
-    /// jog mode first. A lost HMI cannot write FALSE: only the E-stop or the soft limit stops it.
+    /// Jog: the speed, then the forward or backward bit, TRUE until let go; the PLC selects the
+    /// channel's manual mode itself. A lost HMI cannot write FALSE: only the E-stop or the soft
+    /// limit stops it.
     /// </para>
     /// <para>
     /// Positioning and homing are not offered here (<see cref="SupportsPositioning"/> is false):
@@ -109,27 +110,32 @@ namespace Nova.Wpf.App.Services.Twincat
             };
         }
 
-        /// <summary>The CNC axes are enabled together: one BOOL for every channel.</summary>
+        /// <summary>This axis only; true once the PLC reports its drive enabled.</summary>
         public Task<bool> EnableAsync()
         {
-            return Run("Enable", () => _channels.SetAxesEnabledAsync(true).GetAwaiter().GetResult());
+            return Run("Enable", () => _channels.SetAxisEnabledAsync(_hmiChannel, _axisIndex, true).GetAwaiter().GetResult());
         }
 
         public Task<bool> DisableAsync()
         {
-            return Run("Disable", () => _channels.SetAxesEnabledAsync(false).GetAwaiter().GetResult());
+            return Run("Disable", () => _channels.SetAxisEnabledAsync(_hmiChannel, _axisIndex, false).GetAwaiter().GetResult());
         }
 
-        /// <summary>The channel's reset, pulsed: the PLC acts on the rising edge.</summary>
+        /// <summary>The channel's reset, then the axis's own.</summary>
         public Task ResetAsync()
         {
-            return Run("Reset", () => _channels.ResetAsync(_hmiChannel).GetAwaiter().GetResult());
+            return Run("Reset", () =>
+            {
+                _channels.ResetAsync(_hmiChannel).GetAwaiter().GetResult();
+                _channels.ClearAxisErrorAsync(_hmiChannel, _axisIndex).GetAwaiter().GetResult();
+            });
         }
 
-        /// <summary>A full stop: the jog keys off, then Cycle Stop and Reset.</summary>
+        /// <summary>A full stop: the jog bits off, the axis blocks' moves ended, then Cycle Stop and Reset.</summary>
         public async Task StopAsync()
         {
             await JogStopAsync().ConfigureAwait(false);
+            await _channels.StopAxesAsync(_hmiChannel).ConfigureAwait(false);
             await _channels.CycleStopAsync(_hmiChannel).ConfigureAwait(false);
             await _channels.ResetAsync(_hmiChannel).ConfigureAwait(false);
         }
@@ -171,7 +177,7 @@ namespace Nova.Wpf.App.Services.Twincat
             });
         }
 
-        /// <summary>Keys off: the PLC releases the jog on their falling edge.</summary>
+        /// <summary>Jog bits off: the PLC stops the axis.</summary>
         public Task JogStopAsync()
         {
             // Not swallowed: a jog that could not be released must be said on screen.

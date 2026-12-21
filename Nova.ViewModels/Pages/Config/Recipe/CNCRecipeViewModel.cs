@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -592,7 +592,7 @@ namespace Nova.ViewModels.Pages.Recipe
 
             try
             {
-                // A CNC axis: keys off, then Cycle Stop and Reset (the PLC latches its jog key).
+                // Jog bits off: the PLC stops the axis.
                 await axis.JogStopAsync();
             }
             catch (Exception ex)
@@ -623,8 +623,8 @@ namespace Nova.ViewModels.Pages.Recipe
             AxisStatusSnapshot status = axis.ReadStatus();
             if (status == null || !status.IsEnabled)
             {
-                // The CNC axes are enabled together by one PLC BOOL and this tab is the only
-                // place that needs them, so it asks for them; a servo is enabled on its own tab.
+                // A CNC axis is switched on here by jogging it - this axis only, the others stay
+                // as they are; a servo is enabled on its own tab.
                 if (!_cncAxisIds.Contains(axis.ComponentId) || !await axis.EnableAsync())
                 {
                     _dialogService.ShowError("Servo is disabled for axis " + item.Servo + ".", "CNC");

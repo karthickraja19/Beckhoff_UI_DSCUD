@@ -18,7 +18,7 @@ namespace Nova.Abstractions.Services
         Reference = 4,
     }
 
-    /// <summary>The PLC's nJogMode: 1 rapid, 2 user defined speed, 3 inching.</summary>
+    /// <summary>The PLC's nJOG_MODE: 1 rapid, 2 user defined speed, 3 inching.</summary>
     public enum CncJogType
     {
         Rapid = 1,
@@ -39,39 +39,25 @@ namespace Nova.Abstractions.Services
         /// <summary>mm/min (deg/min for a rotary axis); used by <see cref="CncJogType.UserSpeed"/> and <see cref="CncJogType.Inching"/>.</summary>
         public double SpeedMmPerMin { get; set; }
 
-        /// <summary>Inching step in the PLC's unit: 1 = 0.001 mm, 10 = 0.01 mm, 100 = 0.1 mm.</summary>
+        /// <summary>Inching step in 0.001 mm: 1 = 0.001 mm, 10 = 0.01 mm, 100 = 0.1 mm.</summary>
         public uint InchingValue { get; set; }
     }
 
-    /// <summary>A single-axis PLCopen move (MC_MoveAbsolute / MC_MoveRelative of the channel's axis).</summary>
+    /// <summary>A single-axis move (the PLC runs it as MC_MoveAbsolute).</summary>
     public sealed class CncAxisMove
     {
         /// <summary>Absolute target, or distance for a relative move (mm / deg).</summary>
         public double Position { get; set; }
 
+        /// <summary>mm/s (deg/s).</summary>
         public double Velocity { get; set; }
 
         public double Acceleration { get; set; }
 
         public double Deceleration { get; set; }
 
+        /// <summary>Only <see cref="ICncChannelService.MoveAxisAsync"/> has one; the axis's own block takes none.</summary>
         public double Jerk { get; set; }
-    }
-
-    /// <summary>
-    /// A move run by the CNC in Auto mode: one G90 G01 block to these targets at this feed,
-    /// written to a program file the channel runs.
-    /// </summary>
-    public sealed class CncAutoMove
-    {
-        /// <summary>Axis number in the channel to its target (mm / deg, program coordinates).</summary>
-        public IDictionary<int, double> Targets { get; set; } = new Dictionary<int, double>();
-
-        /// <summary>mm/min, above 0.</summary>
-        public double FeedMmPerMin { get; set; }
-
-        /// <summary>How near its target every axis must end, mm / deg (program coordinates).</summary>
-        public double Tolerance { get; set; } = 0.05;
     }
 
     /// <summary>The PLC's answer to one PLCopen command (ST_PLCOpenAxisCmdStatus).</summary>
@@ -83,7 +69,7 @@ namespace Nova.Abstractions.Services
         public int ErrorId { get; set; }
     }
 
-    /// <summary>One axis of a channel as the PLC reports it (ST_AxisStatusData).</summary>
+    /// <summary>One axis of a channel as the PLC reports it (ST_AxisStatusData, and its own block's CNC_SD_HMI_DISPLAY).</summary>
     public sealed class CncAxisStatus
     {
         public int Index { get; set; }
@@ -104,8 +90,24 @@ namespace Nova.Abstractions.Services
         public bool InPositionWindow { get; set; }
         public bool InPosition { get; set; }
         public bool Moving { get; set; }
+        /// <summary>The drive's control loop is on: the axis can jog and move.</summary>
         public bool Enabled { get; set; }
         public bool Error { get; set; }
+
+        /// <summary>The axis's own block (FB_CncSD) reports; while false the five values below mean nothing.</summary>
+        public bool HasBlock { get; set; }
+
+        /// <summary>The PLC switches this axis on; <see cref="Enabled"/> follows a moment later.</summary>
+        public bool SwitchedOn { get; set; }
+
+        /// <summary>The axis has its reference, which a move needs (a jog does not).</summary>
+        public bool Referenced { get; set; }
+
+        /// <summary>The axis's block has an alarm: it takes no jog or move until the machine is RESET.</summary>
+        public bool AlarmActive { get; set; }
+
+        /// <summary>The channel's manual mode is jogging this axis.</summary>
+        public bool JogActive { get; set; }
         public CncCommandStatus Absolute { get; set; } = new CncCommandStatus();
         public CncCommandStatus Relative { get; set; } = new CncCommandStatus();
         public bool ReferenceDone { get; set; }
@@ -195,10 +197,32 @@ namespace Nova.Abstractions.Services
         /// <summary>The channel's status changed; raised on the ADS thread with the channel number.</summary>
         event EventHandler<int> StatusChanged;
 
-        /// <summary>The CNC axes' enable (one BOOL for every channel), read once.</summary>
-        Task<bool> ReadAxesEnabledAsync();
+        /// <summary>
+        /// Empty when the PLC's block for one axis (FB_CncSD) is mapped, otherwise why not: enable,
+        /// jog, the moves by <see cref="MoveAxisToAsync"/> and the stop of an axis go through it.
+        /// </summary>
+        string AxisControlUnavailableReason { get; }
 
-        Task SetAxesEnabledAsync(bool enabled);
+        /// <summary>
+        /// Switches one axis on or off - the others are left as they are - and waits until the PLC
+        /// reports it. The PLC takes it only in MANUAL. An axis that does not come on is switched
+        /// off again, so it cannot come on later by itself.
+        /// </summary>
+        Task SetAxisEnabledAsync(int channel, int axisIndex, bool enabled, CancellationToken token = default(CancellationToken));
+
+        /// <summary>
+        /// Moves one axis through its own block and waits until it stands at its target (axis
+        /// coordinates). A relative move's target is fixed once, from where the axis stands. Refused
+        /// when the axis is off, has no reference, has an alarm, or a program runs. The timeout or
+        /// <paramref name="token"/> stops the axis. Returns the target.
+        /// </summary>
+        Task<double> MoveAxisToAsync(int channel, int axisIndex, bool relative, CncAxisMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken));
+
+        /// <summary>Ends the block-driven move of every axis of the channel; the PLC takes it in every mode.</summary>
+        Task StopAxesAsync(int channel);
+
+        /// <summary>The axis's own error reset. An alarm of its block needs the machine's RESET.</summary>
+        Task ClearAxisErrorAsync(int channel, int axisIndex);
 
         /// <summary>Pulses the mode request and waits up to <paramref name="timeout"/> for the PLC to report it active.</summary>
         Task SelectModeAsync(int channel, CncMode mode, TimeSpan timeout, CancellationToken token = default(CancellationToken));
@@ -219,10 +243,13 @@ namespace Nova.Abstractions.Services
 
         Task WriteMdiProgramAsync(int channel, string block);
 
-        /// <summary>Jog mode is selected if needed, the jog settings written and the key set TRUE.</summary>
+        /// <summary>
+        /// The jog settings written, the axis's jog bit set TRUE, and the PLC seen to jog it. The
+        /// PLC selects the channel's manual mode itself. The axis must be on.
+        /// </summary>
         Task JogStartAsync(int channel, CncJogRequest request);
 
-        /// <summary>Both jog keys FALSE; the PLC releases the jog on their falling edge.</summary>
+        /// <summary>The jog bits of the channel's jogging axis FALSE: the PLC stops it.</summary>
         Task JogStopAsync(int channel);
 
         /// <summary>Pulses the M-code's acknowledge.</summary>
@@ -231,27 +258,13 @@ namespace Nova.Abstractions.Services
         Task WriteVeVariableAsync(int channel, int index, double value);
 
         /// <summary>
-        /// A single-axis PLCopen move: the parameters, then bExecute TRUE until the PLC reports done,
-        /// aborted or error (or the timeout), then bExecute FALSE. The result is the PLC's status.
+        /// The 5 axis calibration's single-axis absolute move, through the channel interface (stAbsCmd),
+        /// not the axis's block: the parameters, then bExecute TRUE until the PLC reports done, aborted
+        /// or error (or the timeout), then bExecute FALSE. The result is the PLC's status.
         /// </summary>
-        Task<CncCommandStatus> MoveAxisAsync(int channel, int axisIndex, bool relative, CncAxisMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken));
+        Task<CncCommandStatus> MoveAxisAsync(int channel, int axisIndex, CncAxisMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken));
 
         /// <summary>Pulses bSetReference (or bClearReference); the PLC acts on it only in MDI mode.</summary>
         Task SetReferenceAsync(int channel, int axisIndex, bool set);
-
-        /// <summary>Empty when <see cref="MoveInAutoAsync"/> can be used, otherwise why not (the map lacks what it needs).</summary>
-        string MoveUnavailableReason { get; }
-
-        /// <summary>True when the axis has a G-code name, so <see cref="MoveInAutoAsync"/> can move it.</summary>
-        bool CanMoveInAuto(int axisIndex);
-
-        /// <summary>
-        /// Moves in Auto mode: writes the block (and M30) to the move program file, gives the PLC
-        /// its path (sProgramPath), selects Auto mode (bAutoMode) and waits for it and Ready, pulses
-        /// Cycle Start and waits until the program has run and the axes are at their targets.
-        /// Refused while a program runs or the channel is in error. An error, the timeout or
-        /// <paramref name="token"/> pulses Cycle Stop. Returns the block that was run.
-        /// </summary>
-        Task<string> MoveInAutoAsync(int channel, CncAutoMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken));
     }
 }

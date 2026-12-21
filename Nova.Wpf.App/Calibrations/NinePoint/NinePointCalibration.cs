@@ -39,11 +39,10 @@ namespace Nova.Wpf.App.Calibrations
     //  taught X / Y / Z (GVL_CalTeach.aNinePoint[station]), makes the nine points with its
     //  own grid step, moves X, Y, then Z to each point and triggers the vision. It takes
     //  bStart / bStop / bReset and reports the run in GVL_NinePoint.stStatus. This screen
-    //  only sends the buttons and shows the 9 points as dots, in point order: green =
-    //  done (points 1 .. stStatus.nPointsOk), outlined = the point being worked on.
+    //  only sends the buttons and shows the PLC's own state text (stStatus.sState, the
+    //  point and "n / 9 points Vision OK") and, in red, its fail reason (stStatus.sFailReason:
+    //  a refused Start, or Stop).
     //  A run needs the run mode CALIBRATION and the station's module in AUTO_RUNNING.
-    //  Under the dots: the PLC's own state text (stStatus.sState) and, in red, its fail
-    //  reason (stStatus.sFailReason: a refused Start, or Stop).
     //
     //  The station data comes from Data\Calibration\NinePoint.csv only (Station,X,Y,Z).
     //
@@ -81,62 +80,6 @@ namespace Nova.Wpf.App.Calibrations
 
         /// <summary>The camera Z (focus) height for all nine points, mm.</summary>
         public double Z { get; set; }
-    }
-
-    /// <summary>One dot of the 3 x 3 picture: one point of the PLC's run.</summary>
-    public sealed class NinePointDot : ObservableObject
-    {
-        public NinePointDot(int number, int gridRow, int gridColumn)
-        {
-            Number = number;
-            _gridRow = gridRow;
-            _gridColumn = gridColumn;
-            _label = number.ToString(CultureInfo.InvariantCulture);
-        }
-
-        /// <summary>The PLC's point number, 1..9 (the order the sequence runs them).</summary>
-        public int Number { get; }
-
-        private int _gridRow;
-        private int _gridColumn;
-
-        /// <summary>0-based row / column of the dot in the picture (from the PLC's xMove / yMove).</summary>
-        public int GridRow
-        {
-            get { return _gridRow; }
-            set { SetProperty(ref _gridRow, value); }
-        }
-
-        public int GridColumn
-        {
-            get { return _gridColumn; }
-            set { SetProperty(ref _gridColumn, value); }
-        }
-
-        private string _label;
-        private string _state = "Idle";
-        private string _details = string.Empty;
-
-        /// <summary>The PLC's point number, shown in the dot.</summary>
-        public string Label
-        {
-            get { return _label; }
-            set { SetProperty(ref _label, value); }
-        }
-
-        /// <summary>"Idle", "Current", "OK" or "NG": the screen colours the dot with it.</summary>
-        public string State
-        {
-            get { return _state; }
-            set { SetProperty(ref _state, value); }
-        }
-
-        /// <summary>Grid place, actual position, offset from point 1 and vision reply, shown when the mouse is over the dot.</summary>
-        public string Details
-        {
-            get { return _details; }
-            set { SetProperty(ref _details, value); }
-        }
     }
 
     /// <summary>The 9-Point tab of Config &gt; Calibration: its buttons and its PLC talk.</summary>
@@ -187,8 +130,6 @@ namespace Nova.Wpf.App.Calibrations
         private volatile IDisposable _followingPlcStatus;        // not null while the tab is on screen
         private readonly object _readStatusLock = new object();
 
-        // Where each point sits in the 3 x 3 picture, from the PLC's xMove / yMove (read once).
-        private volatile GridLayout _layout;                     // null until it has been read
 
         public NinePointCalibration(
             TwincatPlcConnection plc,
@@ -206,9 +147,6 @@ namespace Nova.Wpf.App.Calibrations
             _machine = machine;
             _filePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", FileName);
 
-            // The nine dots, point 1 .. 9. Until the PLC's grid path is read they stand in point order.
-            for (int number = 1; number <= PointCount; number++)
-                Dots.Add(new NinePointDot(number, (number - 1) / 3, (number - 1) % 3));
 
             // The buttons. Each one calls the method of the same name further down.
             EditButton = new RelayCommand(EditButtonPressed);
@@ -253,8 +191,6 @@ namespace Nova.Wpf.App.Calibrations
             }
         }
 
-        /// <summary>The nine dots, one per place of the 3 x 3 grid.</summary>
-        public ObservableCollection<NinePointDot> Dots { get; } = new ObservableCollection<NinePointDot>();
 
         private bool _isEditing;
 
@@ -295,7 +231,7 @@ namespace Nova.Wpf.App.Calibrations
 
         private string _statusText = string.Empty;
 
-        /// <summary>Under the dots: the PLC's state text and "n / 9 points Vision OK", or why there is nothing to show.</summary>
+        /// <summary>The PLC's state text and "n / 9 points Vision OK", or why there is nothing to show.</summary>
         public string StatusText
         {
             get { return _statusText; }
@@ -317,14 +253,6 @@ namespace Nova.Wpf.App.Calibrations
 
         public bool HasFailText => FailText.Length > 0;
 
-        private string _layoutNote = string.Empty;
-
-        /// <summary>Why the dots stand in point order instead of their grid places; empty when the PLC's grid path was read.</summary>
-        public string LayoutNote
-        {
-            get { return _layoutNote; }
-            private set { SetProperty(ref _layoutNote, value); }
-        }
 
         /// <summary>The machine is not in AUTO, which a run needs (the PLC refuses Start otherwise).</summary>
         public bool NeedsAuto => _machine != null && !_machine.IsAutoRunning && !_isBusy;
@@ -613,18 +541,13 @@ namespace Nova.Wpf.App.Calibrations
         //  (called by the Calibration page)
         // ==================================================================
 
-        /// <summary>The tab is now on screen: ask the PLC to send stStatus and aPoints[1..9] to us.</summary>
+        /// <summary>The tab is now on screen: ask the PLC to send stStatus to us.</summary>
         public void Activate()
         {
             if (_followingPlcStatus == null && _ninePoint.CanRun)
             {
                 var symbols = new List<KeyValuePair<string, Type>>();
                 symbols.Add(new KeyValuePair<string, Type>(_ninePoint.Status.Trim(), typeof(ST_NinePointStatus)));
-                if (PlcSymbolMap.Has(_ninePoint.Points))
-                {
-                    for (int point = 1; point <= PointCount; point++)
-                        symbols.Add(new KeyValuePair<string, Type>(PointSymbol(point), typeof(ST_NinePointPoint)));
-                }
 
                 _followingPlcStatus = _plcValues.Follow(symbols);
             }
@@ -649,7 +572,7 @@ namespace Nova.Wpf.App.Calibrations
 
 
         // ==================================================================
-        //  What the PLC reports: GVL_NinePoint.stStatus and aPoints[1..9]
+        //  What the PLC reports: GVL_NinePoint.stStatus
         // ==================================================================
 
         /// <summary>The run status, read from the PLC.</summary>
@@ -664,48 +587,6 @@ namespace Nova.Wpf.App.Calibrations
             public int PointsOk;
             public string State = string.Empty;
             public string FailReason = string.Empty;
-            public List<PointStatus> Points = new List<PointStatus>();
-        }
-
-        /// <summary>
-        /// One point as the PLC reports it (ST_NinePointPoint). NinePoint_Calibration fills only the
-        /// actual X / Y, the trigger, the vision answer and Vision OK; nRow / nColumn / rCommandedX / Y stay 0.
-        /// </summary>
-        private sealed class PointStatus
-        {
-            public int Number;          // 1..9, the order the sequence runs them
-            public double ActualX;
-            public double ActualY;
-            public bool TriggerSent;
-            public bool VisionOk;
-            public string VisionReply = string.Empty;
-
-            /// <summary>The PLC has taken the actual X / Y at this point (it does so just before the trigger).</summary>
-            public bool IsMeasured => TriggerSent || ActualX != 0 || ActualY != 0;
-        }
-
-        /// <summary>Where each point sits in the 3 x 3 picture (index 0 = point 1).</summary>
-        private sealed class GridLayout
-        {
-            public int[] Rows = new int[PointCount];
-            public int[] Columns = new int[PointCount];
-
-            /// <summary>Empty when the places come from the PLC's grid path; otherwise why the dots stand in point order.</summary>
-            public string Note = string.Empty;
-
-            /// <summary>The PLC could not be read just now: read it again on the next status.</summary>
-            public bool TryAgain;
-
-            public static GridLayout InPointOrder(string why)
-            {
-                var layout = new GridLayout { Note = why };
-                for (int i = 0; i < PointCount; i++)
-                {
-                    layout.Rows[i] = i / 3;
-                    layout.Columns[i] = i % 3;
-                }
-                return layout;
-            }
         }
 
         /// <summary>Called by the PLC connection on its own thread: only start a read, never wait here.</summary>
@@ -715,17 +596,12 @@ namespace Nova.Wpf.App.Calibrations
                 return;
 
             bool isStatus = PlcSymbolMap.Has(_ninePoint.Status) && string.Equals(symbol, _ninePoint.Status.Trim(), StringComparison.OrdinalIgnoreCase);
-            bool isPoint = PlcSymbolMap.Has(_ninePoint.Points) && symbol.StartsWith(_ninePoint.Points.Trim() + "[", StringComparison.OrdinalIgnoreCase);
-            if (isStatus || isPoint)
+            if (isStatus)
                 ReadStatusInBackground();
         }
 
         private void WhenPlcConnectionChanges(object sender, EventArgs e)
         {
-            // The PLC may come back with another program: read its grid path again.
-            if (!_plcValues.IsLive)
-                _layout = null;
-
             ReadStatusInBackground();
         }
 
@@ -741,28 +617,12 @@ namespace Nova.Wpf.App.Calibrations
                 try
                 {
                     RunStatus status;
-                    GridLayout layout;
                     lock (_readStatusLock)
                     {
-                        // The grid path is read once, the first time the PLC is there with the tab on screen
-                        // (again after the PLC was away: it may have been downloaded). A failed read is tried again.
-                        layout = _layout;
-                        if (layout == null && _followingPlcStatus != null && _plc.IsConnected)
-                        {
-                            layout = ReadGridLayoutFromPlc();
-                            if (!layout.TryAgain)
-                                _layout = layout;
-                        }
-
                         status = ReadStatusFromPlc();
                     }
 
-                    RunOnScreenThread(() =>
-                    {
-                        if (layout != null)
-                            ShowLayout(layout);
-                        ShowStatus(status);
-                    });
+                    RunOnScreenThread(() => ShowStatus(status));
                 }
                 catch (Exception ex)
                 {
@@ -793,27 +653,6 @@ namespace Nova.Wpf.App.Calibrations
                 State = (plcStatus.sState ?? string.Empty).Trim(),
                 FailReason = (plcStatus.sFailReason ?? string.Empty).Trim()
             };
-
-            for (int number = 1; number <= PointCount; number++)
-            {
-                ST_NinePointPoint p;
-                if (PlcSymbolMap.Has(_ninePoint.Points) && _plcValues.TryGet(PointSymbol(number), out p))
-                {
-                    status.Points.Add(new PointStatus
-                    {
-                        Number = number,
-                        ActualX = p.rActualX,
-                        ActualY = p.rActualY,
-                        TriggerSent = p.bTriggerSent,
-                        VisionOk = p.bVisionOk,
-                        VisionReply = (p.sVisionReply ?? string.Empty).Trim()
-                    });
-                }
-                else
-                {
-                    status.Points.Add(new PointStatus { Number = number });
-                }
-            }
 
             return status;
         }
@@ -855,148 +694,8 @@ namespace Nova.Wpf.App.Calibrations
                     FailText = string.Empty;
             }
 
-            ShowDots(status);
             RefreshButtons();
         }
-
-        /// <summary>
-        /// Colours each point's dot from what the PLC reports for it. Green = Vision OK, red = triggered but
-        /// not OK, outlined = the point being worked on, grey = not reached.
-        /// </summary>
-        private void ShowDots(RunStatus status)
-        {
-            int current = status.IsBusy ? status.CurrentPoint : 0;
-            PointStatus first = status.Points.FirstOrDefault(p => p.Number == 1 && p.IsMeasured);
-
-            // Calibration.NinePoint.Points blank (the PLC has no per-point table): NinePoint runs the points
-            // in order and goes on only after the vision answered OK, so points 1 .. nPointsOk are OK.
-            bool hasPointTable = PlcSymbolMap.Has(_ninePoint.Points);
-            int pointsOk = status.IsLive ? status.PointsOk : 0;
-
-            foreach (NinePointDot dot in Dots)
-            {
-                PointStatus p = status.Points.FirstOrDefault(x => x.Number == dot.Number) ?? new PointStatus { Number = dot.Number };
-
-                if (!hasPointTable)
-                {
-                    if (dot.Number <= pointsOk) dot.State = "OK";
-                    else if (dot.Number == current) dot.State = "Current";
-                    else dot.State = "Idle";
-
-                    dot.Details = "Point " + dot.Number + ": "
-                        + (dot.Number <= pointsOk ? "vision OK" : dot.Number == current ? "being worked on" : "not reached yet");
-                    continue;
-                }
-
-                if (p.VisionOk) dot.State = "OK";
-                else if (p.TriggerSent) dot.State = "NG";
-                else if (p.Number == current) dot.State = "Current";
-                else dot.State = "Idle";
-
-                string details = "Point " + p.Number + " (row " + (dot.GridRow + 1) + ", column " + (dot.GridColumn + 1) + ")";
-                if (!p.IsMeasured && p.Number != current)
-                {
-                    dot.Details = details + "\nNot reached yet.";
-                    continue;
-                }
-
-                if (p.IsMeasured)
-                {
-                    details += "\nActual X " + Short(p.ActualX) + ", Y " + Short(p.ActualY);
-                    if (first != null && p.Number != 1)
-                        details += "\nFrom point 1: X " + Short(p.ActualX - first.ActualX) + ", Y " + Short(p.ActualY - first.ActualY);
-                }
-
-                details += "\nVision: " + (p.VisionOk ? "OK" : p.TriggerSent ? "NG" : "-")
-                    + (p.VisionReply.Length > 0 ? " (" + p.VisionReply + ")" : string.Empty);
-                dot.Details = details;
-            }
-        }
-
-        /// <summary>Puts every dot on its place of the 3 x 3 picture. Runs on the screen thread.</summary>
-        private void ShowLayout(GridLayout layout)
-        {
-            foreach (NinePointDot dot in Dots)
-            {
-                dot.GridRow = layout.Rows[dot.Number - 1];
-                dot.GridColumn = layout.Columns[dot.Number - 1];
-            }
-
-            LayoutNote = layout.Note;
-        }
-
-        /// <summary>
-        /// GVL_NinePoint.xMove / yMove: the grid steps from point n-1 to point n. The running sums are the
-        /// points' columns (X) and rows (Y). A table that cannot be read, or a path that does not make a 3 x 3
-        /// grid with every place used once, leaves the dots in point order and says why. Runs on a worker thread.
-        /// </summary>
-        private GridLayout ReadGridLayoutFromPlc()
-        {
-            if (!PlcSymbolMap.Has(_ninePoint.XMove) || !PlcSymbolMap.Has(_ninePoint.YMove))
-            {
-                return GridLayout.InPointOrder(string.Empty);    // the PLC gives no grid path: dots in point order
-            }
-
-            short[] xMove, yMove;
-            try
-            {
-                xMove = ReadIntArray(_ninePoint.XMove.Trim(), PointCount);
-                yMove = ReadIntArray(_ninePoint.YMove.Trim(), PointCount);
-            }
-            catch (Exception ex)
-            {
-                Logger.WriteLog(LogType.Error, "PLC", "NinePoint", "The nine point grid path could not be read: " + ex.Message, ex.ToString());
-                GridLayout notRead = GridLayout.InPointOrder("Dots in point order: the grid path could not be read (" + ex.Message + ").");
-
-                // Only a lost connection is tried again. A table the PLC lacks, or of another size, stays so
-                // until the PLC goes away and comes back (it may have been downloaded), so it is not read again
-                // (and logged again) on every status change.
-                notRead.TryAgain = !_plc.IsConnected;
-                return notRead;
-            }
-
-            var layout = new GridLayout();
-            int x = 0, y = 0;
-            for (int i = 0; i < PointCount; i++)
-            {
-                // Point 1 is the start position whatever xMove[1] / yMove[1] say (the PLC adds them to the start too).
-                x += xMove[i];
-                y += yMove[i];
-                layout.Columns[i] = x;
-                layout.Rows[i] = y;
-            }
-
-            int minColumn = layout.Columns.Min(), minRow = layout.Rows.Min();
-            var used = new HashSet<int>();
-            for (int i = 0; i < PointCount; i++)
-            {
-                layout.Columns[i] -= minColumn;
-                layout.Rows[i] -= minRow;
-                if (layout.Columns[i] > 2 || layout.Rows[i] > 2 || !used.Add(layout.Rows[i] * 3 + layout.Columns[i]))
-                {
-                    return GridLayout.InPointOrder("Dots in point order: the PLC's grid path (xMove / yMove) is not a 3 x 3 grid with each place once.");
-                }
-            }
-
-            return layout;
-        }
-
-        /// <summary>Reads an ARRAY OF INT of the PLC (2 bytes each), checking its size first.</summary>
-        private short[] ReadIntArray(string symbol, int count)
-        {
-            int? size = _plc.SymbolSize(symbol);
-            if (size == null)
-                throw new InvalidOperationException(symbol + " is not in the PLC");
-            if (size.Value != count * 2)
-                throw new InvalidOperationException(symbol + " is " + size.Value + " bytes in the PLC, not " + (count * 2) + " (ARRAY[1.." + count + "] OF INT)");
-
-            byte[] bytes = _plc.ReadBytes(symbol, count * 2);
-            var values = new short[count];
-            for (int i = 0; i < count; i++)
-                values[i] = BitConverter.ToInt16(bytes, i * 2);
-            return values;
-        }
-
 
         // ==================================================================
         //  The file: Data\Calibration\NinePoint.csv
@@ -1292,10 +991,6 @@ namespace Nova.Wpf.App.Calibrations
             return Math.Max(1, _ninePoint.Stations);
         }
 
-        private string PointSymbol(int point)
-        {
-            return _ninePoint.Points.Trim() + "[" + point + "]";
-        }
 
         private void CheckPlcIsConnected()
         {
@@ -1376,29 +1071,5 @@ namespace Nova.Wpf.App.Calibrations
         [MarshalAs(UnmanagedType.I1)] public bool bFailed;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 41)] public string sState;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 51)] public string sFailReason;
-    }
-
-    /// <summary>
-    /// One GVL_NinePoint.aPoints[n], laid out byte for byte as TwinCAT does (not pack_mode 1). NinePoint_Calibration
-    /// fills only rActualX / Y, bTriggerSent, bVisionOk and sVisionReply; nRow, nColumn and rCommandedX / Y stay 0. 168 bytes:
-    /// <code>
-    /// nRow, nColumn : INT;                                    0, 2
-    /// rCommandedX, rCommandedY, rActualX, rActualY : LREAL;   8, 16, 24, 32
-    /// bTriggerSent, bVisionOk : BOOL;                         40, 41
-    /// sVisionReply : STRING(120);                             42 (121 bytes) - padded to 168 bytes
-    /// </code>
-    /// </summary>
-    [StructLayout(LayoutKind.Sequential, Pack = 8, CharSet = CharSet.Ansi)]
-    public struct ST_NinePointPoint
-    {
-        public short nRow;
-        public short nColumn;
-        public double rCommandedX;
-        public double rCommandedY;
-        public double rActualX;
-        public double rActualY;
-        [MarshalAs(UnmanagedType.I1)] public bool bTriggerSent;
-        [MarshalAs(UnmanagedType.I1)] public bool bVisionOk;
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 121)] public string sVisionReply;
     }
 }

@@ -18,20 +18,26 @@ namespace Nova.Wpf.App.Services.Twincat
     /// (GVL_Channel_Interface.CNCData.CNC_Ch[n], ST_ChannelData): every member of ST_UI_To_PLC is
     /// written one by one (never the whole struct - the PLC's dispensing sequence writes some of
     /// them itself), and ST_PLC_To_UI is followed whole as one ADS notification
-    /// (<see cref="ST_PLC_To_UI"/>) while a screen or a move needs it. Every variable name comes
-    /// from the symbol map, section Cnc.
+    /// (<see cref="ST_PLC_To_UI"/>) while a screen or a move needs it. One axis - enable, jog,
+    /// move, stop - goes through its own block, FB_CncSD (MAIN.cnccall, Cnc.AxisBlock), whose
+    /// status (<see cref="CNC_SD_HMI_DISPLAY"/>) is followed with the channel's. Every variable
+    /// name comes from the symbol map, section Cnc.
     /// </summary>
     /// <remarks>
     /// The PLC takes the mode requests, reset, cycle start / stop, the M-code acknowledges and the
     /// reference commands on a rising edge (FB_WriteCNCData's R_TRIGs), so each is held TRUE for
     /// 200 ms. The one exception is bAutoMode: it stays TRUE until the PLC reports Auto, and the
-    /// HMI writes it FALSE whenever both are TRUE, whoever set it (by decision, 2026-12-13). The jog keys
-    /// are TRUE while held and FALSE when let go, and FB_WriteCNCData acts on both edges; a
-    /// press selects jog mode and waits for Ready first.
+    /// HMI writes it FALSE whenever both are TRUE, whoever set it (by decision, 2026-12-13).
+    /// FB_CncSD's command bits are written TRUE once: the PLC clears them itself, taken or not, so
+    /// each command is confirmed from the status. Its two jog bits are levels it never clears:
+    /// TRUE while the key is held, FALSE when let go, and FALSE again whenever the PLC connects.
     /// </remarks>
     public sealed class TwincatCncChannelService : ICncChannelService
     {
         private const int PulseMs = 200;
+
+        /// <summary>How long an axis may take to come on or go off (it stops first when it moves).</summary>
+        private static readonly TimeSpan EnableTimeout = TimeSpan.FromSeconds(5);
 
         private readonly TwincatPlcConnection _plc;
         private readonly PlcSubscriptions _subscriptions;
@@ -51,6 +57,7 @@ namespace Nova.Wpf.App.Services.Twincat
             _cnc = cnc ?? new CncSymbols();
             _cnc.Members = _cnc.Members ?? new CncMemberSymbols();
             _cnc.AxisCommand = _cnc.AxisCommand ?? new CncAxisCommandSymbols();
+            _cnc.AxisBlock = _cnc.AxisBlock ?? new CncAxisBlockSymbols();
 
             foreach (var channel in _cnc.Channels ?? new Dictionary<string, CncChannelSymbols>())
             {
@@ -61,6 +68,8 @@ namespace Nova.Wpf.App.Services.Twincat
                     string status = _cnc.PathOf(channel.Value.PlcChannel, _cnc.Members.Status);
                     if (status.Length > 0)
                         _channelOfStatus[status] = number;
+                    foreach (KeyValuePair<string, Type> axisStatus in AxisStatusSymbols(channel.Value.PlcChannel))
+                        _channelOfStatus[axisStatus.Key] = number;
 
                     // Watched for the life of the HMI: the Auto request is cleared whoever set it.
                     string request = _cnc.PathOf(channel.Value.PlcChannel, _cnc.Members.AutoModeRequest);
@@ -82,6 +91,23 @@ namespace Nova.Wpf.App.Services.Twincat
                 .ToList();
 
             _subscriptions.ValueChanged += OnValueChanged;
+            _subscriptions.LiveChanged += OnLiveChanged;
+            OnLiveChanged(this, EventArgs.Empty);
+        }
+
+        /// <summary>The status of each of the channel's axis blocks and its alarm flag; none when they are not mapped.</summary>
+        private IEnumerable<KeyValuePair<string, Type>> AxisStatusSymbols(int plcChannel)
+        {
+            for (int axis = 1; axis <= ST_PLC_To_UI.AxisCount; axis++)
+            {
+                string status = _cnc.AxisBlockPath(_cnc.AxisBlock.Status, plcChannel, axis);
+                if (status.Length > 0)
+                    yield return new KeyValuePair<string, Type>(status, typeof(CNC_SD_HMI_DISPLAY));
+
+                string alarm = _cnc.AxisBlockPath(_cnc.AxisBlock.AlarmActive, plcChannel, axis);
+                if (alarm.Length > 0)
+                    yield return new KeyValuePair<string, Type>(alarm, typeof(bool));
+            }
         }
 
         public bool IsAvailable => UnavailableReason.Length == 0;
@@ -118,7 +144,9 @@ namespace Nova.Wpf.App.Services.Twincat
         public IDisposable FollowStatus(int channel)
         {
             string symbol = StatusSymbol(channel);
-            return _subscriptions.Follow(new[] { new KeyValuePair<string, Type>(symbol, typeof(ST_PLC_To_UI)) });
+            var symbols = new List<KeyValuePair<string, Type>> { new KeyValuePair<string, Type>(symbol, typeof(ST_PLC_To_UI)) };
+            symbols.AddRange(AxisStatusSymbols(PlcChannel(channel)));
+            return _subscriptions.Follow(symbols);
         }
 
         public CncChannelStatus ReadStatus(int channel)
@@ -164,13 +192,21 @@ namespace Nova.Wpf.App.Services.Twincat
                 ve[ST_PLC_To_UI.VeFirst + i] = raw.stVEVar != null && i < raw.stVEVar.Length ? raw.stVEVar[i] : 0d;
 
             var names = AxisNames.ToDictionary(a => a.Key, a => a.Value);
+            int plcChannel = PlcChannel(channel);
             var axes = new List<CncAxisStatus>(ST_PLC_To_UI.AxisCount);
             for (int i = 0; i < ST_PLC_To_UI.AxisCount; i++)
             {
                 ST_AxisStatusData a = raw.stAxisCmdStatus != null && i < raw.stAxisCmdStatus.Length ? raw.stAxisCmdStatus[i] : default(ST_AxisStatusData);
                 string name;
+                CNC_SD_HMI_DISPLAY block;
+                bool hasBlock = _subscriptions.TryGet(_cnc.AxisBlockPath(_cnc.AxisBlock.Status, plcChannel, i + 1), out block) && block.bAXIS_EXISTS;
                 axes.Add(new CncAxisStatus
                 {
+                    HasBlock = hasBlock,
+                    SwitchedOn = hasBlock && block.bAXIS_ENABLE,
+                    Referenced = hasBlock && block.bAXIS_REFERENCED,
+                    JogActive = hasBlock && block.bJOG_ACTIVE,
+                    AlarmActive = hasBlock && _subscriptions.Get(_cnc.AxisBlockPath(_cnc.AxisBlock.AlarmActive, plcChannel, i + 1), false),
                     Index = i + 1,
                     Name = names.TryGetValue(i + 1, out name) ? name : "Axis " + (i + 1),
                     CommandVelocity = a.rCmdVelo,
@@ -259,28 +295,168 @@ namespace Nova.Wpf.App.Services.Twincat
         }
 
         // ==================================================================
-        // Axis enable
+        // One axis through its own block (FB_CncSD): status, enable, stop, error reset
         // ==================================================================
 
-        public Task<bool> ReadAxesEnabledAsync()
+        public string AxisControlUnavailableReason
+        {
+            get
+            {
+                string reason = UnavailableReason;
+                if (reason.Length > 0)
+                    return reason;
+                return _cnc.AxisBlock.IsMapped
+                    ? string.Empty
+                    : "Cnc.AxisBlock is blank in Data\\" + PlcSymbolMap.FileName + ": the PLC's axis blocks (FB_CncSD) are not mapped, so no CNC axis can be enabled, jogged or moved.";
+            }
+        }
+
+        /// <summary>The path of one command member of the axis's block; says which map entry is blank.</summary>
+        private string AxisCommand(int channel, int axisIndex, string member, string mapEntry)
+        {
+            string reason = AxisControlUnavailableReason;
+            if (reason.Length > 0)
+                throw new InvalidOperationException(reason);
+            if (axisIndex < 1 || axisIndex > ST_PLC_To_UI.AxisCount)
+                throw new ArgumentOutOfRangeException(nameof(axisIndex), "Axis number " + axisIndex + " is not 1 to " + ST_PLC_To_UI.AxisCount + ".");
+
+            string symbol = _cnc.AxisCommandPath(member, PlcChannel(channel), axisIndex);
+            Require(symbol, "Cnc.AxisBlock." + mapEntry);
+            return symbol;
+        }
+
+        private string AxisName(int axisIndex)
+        {
+            return AxisNames.Where(a => a.Key == axisIndex).Select(a => a.Value).FirstOrDefault() ?? "Axis " + axisIndex;
+        }
+
+        /// <summary>The axis as last pushed, or null while there is none from the channel or from its block.</summary>
+        private CncAxisStatus ReadAxis(int channel, int axisIndex)
+        {
+            CncChannelStatus status = ReadStatus(channel);
+            CncAxisStatus axis = status != null && axisIndex <= status.Axes.Count ? status.Axes[axisIndex - 1] : null;
+            return axis != null && axis.HasBlock ? axis : null;
+        }
+
+        /// <summary>The axis's first status after the caller has followed the channel.</summary>
+        private CncAxisStatus WaitForAxis(int channel, int axisIndex, TimeSpan timeout, CancellationToken token)
+        {
+            WaitForStatus(channel, timeout, token);
+            DateTime deadline = DateTime.UtcNow + timeout;
+            while (true)
+            {
+                CncAxisStatus axis = ReadAxis(channel, axisIndex);
+                if (axis != null)
+                    return axis;
+
+                token.ThrowIfCancellationRequested();
+                if (DateTime.UtcNow > deadline)
+                {
+                    string symbol = _cnc.AxisBlockPath(_cnc.AxisBlock.Status, PlcChannel(channel), axisIndex);
+                    throw new TimeoutException(_subscriptions.IsMissing(symbol)
+                        ? symbol + " could not be subscribed (see the error log: missing in the PLC or a different size than CNC_SD_HMI_DISPLAY)"
+                        : "the PLC's block of axis " + AxisName(axisIndex) + " (" + symbol + ") reports no axis: the CNC is not running or has no such axis");
+                }
+
+                Thread.Sleep(20);
+            }
+        }
+
+        public Task SetAxisEnabledAsync(int channel, int axisIndex, bool enabled, CancellationToken token = default(CancellationToken))
         {
             return Task.Run(() =>
             {
-                string symbol = PlcSymbolMap.Of(_cnc.AxisEnable);
-                Require(symbol, "Cnc.AxisEnable");
-                RequireLive();
-                return System.Convert.ToBoolean(_plc.ReadSymbol(symbol));
+                string name = "Channel" + channel;
+                try
+                {
+                    RequireLive();
+                    string on = AxisCommand(channel, axisIndex, _cnc.AxisBlock.Enable, "Enable");
+                    string off = AxisCommand(channel, axisIndex, _cnc.AxisBlock.Disable, "Disable");
+                    using (FollowStatus(channel))
+                    {
+                        CncAxisStatus axis = WaitForAxis(channel, axisIndex, TimeSpan.FromSeconds(3), token);
+                        if (enabled && axis.SwitchedOn && axis.Enabled)
+                            return;
+
+                        // Written once: the PLC clears the bit itself, whether or not it took it, so
+                        // only its status says that it did.
+                        _plc.WriteSymbol(enabled ? on : off, true);
+
+                        DateTime deadline = DateTime.UtcNow + EnableTimeout;
+                        while (true)
+                        {
+                            axis = ReadAxis(channel, axisIndex);
+                            if (axis != null && (enabled ? axis.SwitchedOn && axis.Enabled : !axis.SwitchedOn))
+                                break;
+
+                            if (token.IsCancellationRequested || DateTime.UtcNow > deadline)
+                            {
+                                // The PLC keeps an enable it could not carry out (STO open) and would
+                                // switch the axis on by itself later: take it back.
+                                if (enabled)
+                                    _plc.WriteSymbol(off, true);
+                                token.ThrowIfCancellationRequested();
+                                throw new TimeoutException(!enabled
+                                    ? "the PLC did not switch it off (it takes this only with the axis's module in MANUAL)"
+                                    : axis != null && axis.SwitchedOn
+                                        ? "the PLC switched it on but its drive did not become enabled; it was switched off again"
+                                        : "the PLC did not switch it on: the axis's module must be in MANUAL and its STO closed");
+                            }
+
+                            Thread.Sleep(20);
+                        }
+                    }
+
+                    Logger.WriteLog(LogType.RunningLog, "CNC", name, AxisName(axisIndex) + (enabled ? " enabled." : " disabled."), string.Empty);
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    Logger.WriteLog(LogType.Error, "CNC", name, AxisName(axisIndex) + " could not be " + (enabled ? "enabled" : "disabled") + ": " + ex.Message, ex.ToString());
+                    throw;
+                }
+            }, token);
+        }
+
+        public Task StopAxesAsync(int channel)
+        {
+            return Write("Axis stop", () =>
+            {
+                // Every axis, each on its own: a failed write must not skip the others.
+                var errors = new List<string>();
+                for (int axis = 1; axis <= ST_PLC_To_UI.AxisCount; axis++)
+                {
+                    int index = axis;
+                    Try(errors, () => _plc.WriteSymbol(AxisCommand(channel, index, _cnc.AxisBlock.Stop, "Stop"), true));
+                }
+
+                if (errors.Count > 0)
+                    throw new InvalidOperationException(string.Join("; ", errors.Distinct()));
             });
         }
 
-        public Task SetAxesEnabledAsync(bool enabled)
+        public Task ClearAxisErrorAsync(int channel, int axisIndex)
         {
-            return Write("Axis enable", () =>
-            {
-                string symbol = PlcSymbolMap.Of(_cnc.AxisEnable);
-                Require(symbol, "Cnc.AxisEnable");
-                _plc.WriteSymbol(symbol, enabled);
-            });
+            return Write("Clear error of " + AxisName(axisIndex), () =>
+                _plc.WriteSymbol(AxisCommand(channel, axisIndex, _cnc.AxisBlock.ClearError, "ClearError"), true));
+        }
+
+        /// <summary>
+        /// Why the axis cannot jog (or move) now, or null. The PLC answers such a command with an
+        /// alarm that blocks the axis until the machine is RESET, so it is not sent.
+        /// </summary>
+        private static string AxisRefusal(int channel, CncChannelStatus status, CncAxisStatus axis)
+        {
+            if (status.ErrorState)
+                return "CNC channel " + channel + " is in error: Clear Error first";
+            if (axis.AlarmActive)
+                return axis.Name + " has an alarm in the PLC: press the machine's RESET first (Setting > Log)";
+            if (!axis.SwitchedOn || !axis.Enabled)
+                return axis.Name + " is not enabled: switch it on first";
+            return null;
         }
 
         // ==================================================================
@@ -429,6 +605,9 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly Dictionary<int, object> _jogLocks = new Dictionary<int, object>();
         private readonly Dictionary<int, int> _jogStops = new Dictionary<int, int>();
 
+        /// <summary>The axis whose jog bit this HMI set and has not cleared yet, by channel.</summary>
+        private readonly ConcurrentDictionary<int, int> _jogAxes = new ConcurrentDictionary<int, int>();
+
         private object JogLock(int channel)
         {
             lock (_jogLocks)
@@ -463,59 +642,99 @@ namespace Nova.Wpf.App.Services.Twincat
 
             return Task.Run(() =>
             {
-                RequireLive();
-                CncMemberSymbols m = _cnc.Members;
-                string plus = Path(channel, m.JogPlus, "Cnc.Members.JogPlus");
-                string minus = Path(channel, m.JogMinus, "Cnc.Members.JogMinus");
-                string axis = Path(channel, m.JogAxisIndex, "Cnc.Members.JogAxisIndex");
-                string type = Path(channel, m.JogType, "Cnc.Members.JogType");
-                string speed = Path(channel, m.JogSpeed, "Cnc.Members.JogSpeed");
-                string inching = Path(channel, m.JogInchingValue, "Cnc.Members.JogInchingValue");
-
-                if (request.AxisIndex < 1 || request.AxisIndex > ST_PLC_To_UI.AxisCount)
-                    throw new ArgumentOutOfRangeException(nameof(request), "Axis number " + request.AxisIndex + " is not 1 to " + ST_PLC_To_UI.AxisCount + ".");
-
                 try
                 {
-                    // The whole start under the channel's jog lock: a stop never lands between the
-                    // mode, the settings and the key. A stop asked for meanwhile waits, and the key
-                    // is not set (the count has moved), so the wait is harmless.
+                    RequireLive();
+                    CncAxisBlockSymbols b = _cnc.AxisBlock;
+                    int index = request.AxisIndex;
+                    string forward = AxisCommand(channel, index, b.JogForward, "JogForward");
+                    string backward = AxisCommand(channel, index, b.JogBackward, "JogBackward");
+                    string velocity = AxisCommand(channel, index, b.JogVelocity, "JogVelocity");
+                    string mode = AxisCommand(channel, index, b.JogMode, "JogMode");
+                    string increment = AxisCommand(channel, index, b.JogIncrement, "JogIncrement");
+
+                    // The PLC raises an alarm for a speed or step of 0.
+                    if (request.Type != CncJogType.Rapid && !(request.SpeedMmPerMin > 0d))
+                        throw new InvalidOperationException("the jog speed must be above 0");
+                    if (request.Type == CncJogType.Inching && request.InchingValue == 0)
+                        throw new InvalidOperationException("the inching step must be above 0");
+
                     using (FollowStatus(channel))
-                    lock (JogLock(channel))
                     {
-                        if (Released(channel, stopsAtStart))
-                            return;
+                        // The start under the channel's jog lock: a stop never lands between the
+                        // settings and the key. A stop asked for meanwhile waits, and the key is
+                        // not set (the count has moved), so the wait is harmless.
+                        lock (JogLock(channel))
+                        {
+                            if (Released(channel, stopsAtStart))
+                                return;
 
-                        CncChannelStatus status = WaitForStatus(channel, TimeSpan.FromSeconds(3), CancellationToken.None);
-                        if (status.CycleRunning && !status.JogModeActive)
-                            throw new InvalidOperationException("a CNC program is running in channel " + channel);
-                        if (status.ErrorState)
-                            throw new InvalidOperationException("CNC channel " + channel + " is in error: reset it first");
+                            CncAxisStatus axis = WaitForAxis(channel, index, TimeSpan.FromSeconds(3), CancellationToken.None);
+                            CncChannelStatus status = WaitForStatus(channel, TimeSpan.FromSeconds(3), CancellationToken.None);
+                            if (status.CycleRunning && !status.JogModeActive)
+                                throw new InvalidOperationException("a CNC program is running in channel " + channel);
+                            string refusal = AxisRefusal(channel, status, axis);
+                            if (refusal != null)
+                                throw new InvalidOperationException(refusal);
 
-                        // Jog mode first: the PLC takes the keys only in jog mode and Ready.
-                        SelectMode(channel, CncMode.Jog, TimeSpan.FromSeconds(3), CancellationToken.None);
+                            // Only one axis of a channel can jog: the one before must be let go.
+                            StopJog(channel);
 
-                        _plc.WriteSymbol(plus, false);
-                        _plc.WriteSymbol(minus, false);
-                        _plc.WriteSymbol(axis, (ushort)request.AxisIndex);
-                        _plc.WriteSymbol(type, (ushort)request.Type);
-                        _plc.WriteSymbol(speed, (ushort)Math.Max(0, Math.Min(ushort.MaxValue, Math.Round(request.SpeedMmPerMin))));
-                        _plc.WriteSymbol(inching, request.InchingValue);
+                            _plc.WriteSymbol(velocity, request.SpeedMmPerMin / 60d);
+                            _plc.WriteSymbol(mode, (ushort)request.Type);
+                            _plc.WriteSymbol(increment, request.InchingValue / 1000d);
+                            if (Released(channel, stopsAtStart))
+                                return;
 
-                        // FB_WriteCNCData acts on the key's rising edge in a scan where the channel is in jog mode and Ready.
-                        WaitReady(channel, CncMode.Jog, TimeSpan.FromSeconds(2), CancellationToken.None);
-                        if (Released(channel, stopsAtStart))
-                            return;
+                            // Known before the bit is set, so a stop always finds the axis.
+                            _jogAxes[channel] = index;
+                            _plc.WriteSymbol(request.Forward ? forward : backward, true);
+                        }
 
-                        _plc.WriteSymbol(request.Forward ? plus : minus, true);
+                        WaitJogActive(channel, index, stopsAtStart);
                     }
                 }
                 catch (Exception ex)
                 {
+                    // The bit is a level the PLC never clears: left TRUE, the axis would jog as soon
+                    // as whatever held it back goes away.
+                    try
+                    {
+                        lock (JogLock(channel))
+                        {
+                            StopJog(channel);
+                        }
+                    }
+                    catch (Exception)
+                    {
+                        // Logged by StopJog; the caller's own stop tries again.
+                    }
+
                     Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel, "Jog could not be started: " + ex.Message, ex.ToString());
                     throw;
                 }
             });
+        }
+
+        /// <summary>
+        /// Waits until the PLC jogs the axis (FB_CncMapping selects the channel's manual mode first)
+        /// or the key is let go.
+        /// </summary>
+        private void WaitJogActive(int channel, int axisIndex, int stopsAtStart)
+        {
+            DateTime deadline = DateTime.UtcNow + TimeSpan.FromSeconds(3);
+            while (JogStops(channel) == stopsAtStart)
+            {
+                CncAxisStatus axis = ReadAxis(channel, axisIndex);
+                if (axis != null && axis.JogActive)
+                    return;
+                if (axis != null && axis.AlarmActive)
+                    throw new InvalidOperationException("the PLC refused the jog of " + axis.Name + " with an alarm (see Setting > Log); it needs the machine's RESET");
+                if (DateTime.UtcNow > deadline)
+                    throw new TimeoutException("the PLC did not start the jog of " + AxisName(axisIndex)
+                        + ": the axis's module must be in MANUAL, the channel ready, and no other axis of the channel moving");
+                Thread.Sleep(20);
+            }
         }
 
         /// <summary>True (and logged) when a stop was asked for since the start began: the key is not set.</summary>
@@ -528,32 +747,9 @@ namespace Nova.Wpf.App.Services.Twincat
             return true;
         }
 
-        /// <summary>Waits for bReadyState with <paramref name="mode"/> active.</summary>
-        private void WaitReady(int channel, CncMode mode, TimeSpan timeout, CancellationToken token)
-        {
-            DateTime deadline = DateTime.UtcNow + timeout;
-            while (true)
-            {
-                token.ThrowIfCancellationRequested();
-                CncChannelStatus status = ReadStatus(channel);
-                if (status != null && status.Ready && IsActive(status, mode))
-                    return;
-                if (DateTime.UtcNow > deadline)
-                    throw new TimeoutException("CNC channel " + channel + " is not ready in " + ModeText(mode) + " mode");
-                Thread.Sleep(20);
-            }
-        }
-
         public Task JogStopAsync(int channel)
         {
-            // Counted at once, before the stop runs: a start still on its way will not set its key.
-            lock (_jogLocks)
-            {
-                int count;
-                _jogStops.TryGetValue(channel, out count);
-                _jogStops[channel] = count + 1;
-            }
-
+            CountJogStop(channel);
             return Task.Run(() =>
             {
                 lock (JogLock(channel))
@@ -563,23 +759,80 @@ namespace Nova.Wpf.App.Services.Twincat
             });
         }
 
-        /// <summary>Both keys FALSE: the PLC releases the jog on their falling edge.</summary>
+        /// <summary>Counted at once, before the stop runs: a start still on its way will not set its key.</summary>
+        private void CountJogStop(int channel)
+        {
+            lock (_jogLocks)
+            {
+                int count;
+                _jogStops.TryGetValue(channel, out count);
+                _jogStops[channel] = count + 1;
+            }
+        }
+
+        /// <summary>
+        /// Both jog bits of the channel's jogging axis FALSE: the PLC stops it. Nothing to do when no
+        /// jog was started. Under the channel's jog lock. The axis is forgotten only once both are written.
+        /// </summary>
         private void StopJog(int channel)
         {
-            RequireLive();
-            CncMemberSymbols m = _cnc.Members;
+            int axis;
+            if (!_jogAxes.TryGetValue(channel, out axis))
+                return;
+
             var errors = new List<string>();
-
-            // Each key on its own: a failed write must not skip the other.
-            Try(errors, () => _plc.WriteSymbol(Path(channel, m.JogPlus, "Cnc.Members.JogPlus"), false));
-            Try(errors, () => _plc.WriteSymbol(Path(channel, m.JogMinus, "Cnc.Members.JogMinus"), false));
-
+            ReleaseJogBits(channel, axis, errors);
             if (errors.Count > 0)
             {
                 string message = "The jog of CNC channel " + channel + " could not be released: " + string.Join("; ", errors);
                 Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel, message, string.Empty);
                 throw new InvalidOperationException(message);
             }
+
+            int removed;
+            _jogAxes.TryRemove(channel, out removed);
+        }
+
+        /// <summary>Each bit on its own: a failed write must not skip the other.</summary>
+        private void ReleaseJogBits(int channel, int axis, List<string> errors)
+        {
+            Try(errors, () => _plc.WriteSymbol(AxisCommand(channel, axis, _cnc.AxisBlock.JogForward, "JogForward"), false));
+            Try(errors, () => _plc.WriteSymbol(AxisCommand(channel, axis, _cnc.AxisBlock.JogBackward, "JogBackward"), false));
+        }
+
+        /// <summary>
+        /// The PLC is there (again): every axis's jog bits FALSE. A HMI that was lost during a jog
+        /// left one TRUE, and that axis would move by itself at the next MANUAL.
+        /// </summary>
+        private void OnLiveChanged(object sender, EventArgs e)
+        {
+            if (!_subscriptions.IsLive || AxisControlUnavailableReason.Length > 0)
+                return;
+
+            // This may be the ADS thread: the writes go to a worker.
+            Task.Run(() =>
+            {
+                foreach (int channel in Channels)
+                {
+                    CountJogStop(channel);
+                    var errors = new List<string>();
+                    lock (JogLock(channel))
+                    {
+                        for (int axis = 1; axis <= ST_PLC_To_UI.AxisCount; axis++)
+                            ReleaseJogBits(channel, axis, errors);
+
+                        int removed;
+                        if (errors.Count == 0)
+                            _jogAxes.TryRemove(channel, out removed);
+                    }
+
+                    if (errors.Count > 0)
+                    {
+                        Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel,
+                            "The jog bits of the CNC axes could not be cleared after connecting: " + errors[0], string.Join(Environment.NewLine, errors));
+                    }
+                }
+            });
         }
 
         private static void Try(List<string> errors, Action write)
@@ -617,10 +870,10 @@ namespace Nova.Wpf.App.Services.Twincat
         }
 
         // ==================================================================
-        // Single-axis moves and reference
+        // The 5 axis calibration's single-axis move (stAbsCmd), and the reference
         // ==================================================================
 
-        public Task<CncCommandStatus> MoveAxisAsync(int channel, int axisIndex, bool relative, CncAxisMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken))
+        public Task<CncCommandStatus> MoveAxisAsync(int channel, int axisIndex, CncAxisMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken))
         {
             if (move == null)
                 throw new ArgumentNullException(nameof(move));
@@ -632,8 +885,7 @@ namespace Nova.Wpf.App.Services.Twincat
                     throw new ArgumentOutOfRangeException(nameof(axisIndex), "Axis number " + axisIndex + " is not 1 to " + ST_PLC_To_UI.AxisCount + ".");
 
                 CncAxisCommandSymbols c = _cnc.AxisCommand;
-                string block = Path(channel, relative ? _cnc.Members.AxisRelCommand : _cnc.Members.AxisAbsCommand,
-                    relative ? "Cnc.Members.AxisRelCommand" : "Cnc.Members.AxisAbsCommand", axisIndex);
+                string block = Path(channel, _cnc.Members.AxisAbsCommand, "Cnc.Members.AxisAbsCommand", axisIndex);
                 string execute = Member(block, c.Execute, "Cnc.AxisCommand.Execute");
 
                 using (FollowStatus(channel))
@@ -642,7 +894,7 @@ namespace Nova.Wpf.App.Services.Twincat
 
                     // Execute low first, and the answer of the last command gone, so its Done is not taken for this one.
                     _plc.WriteSymbol(execute, false);
-                    WaitCommand(channel, axisIndex, relative, s => !s.Done && !s.Aborted && !s.Error, TimeSpan.FromSeconds(1), token);
+                    WaitCommand(channel, axisIndex, s => !s.Done && !s.Aborted && !s.Error, TimeSpan.FromSeconds(1), token);
 
                     _plc.WriteSymbol(Member(block, c.Position, "Cnc.AxisCommand.Position"), move.Position);
                     _plc.WriteSymbol(Member(block, c.Velocity, "Cnc.AxisCommand.Velocity"), move.Velocity);
@@ -653,7 +905,7 @@ namespace Nova.Wpf.App.Services.Twincat
 
                     try
                     {
-                        CncCommandStatus result = WaitCommand(channel, axisIndex, relative, s => s.Done || s.Aborted || s.Error, timeout, token);
+                        CncCommandStatus result = WaitCommand(channel, axisIndex, s => s.Done || s.Aborted || s.Error, timeout, token);
                         if (result == null)
                             throw new TimeoutException("axis " + axisIndex + " of CNC channel " + channel + " did not finish the move in " + timeout.TotalSeconds + " s");
                         return result;
@@ -674,7 +926,7 @@ namespace Nova.Wpf.App.Services.Twincat
         }
 
         /// <summary>Waits until the axis's command status passes <paramref name="until"/>; null on timeout.</summary>
-        private CncCommandStatus WaitCommand(int channel, int axisIndex, bool relative, Func<CncCommandStatus, bool> until, TimeSpan timeout, CancellationToken token)
+        private CncCommandStatus WaitCommand(int channel, int axisIndex, Func<CncCommandStatus, bool> until, TimeSpan timeout, CancellationToken token)
         {
             DateTime deadline = DateTime.UtcNow + timeout;
             while (true)
@@ -683,8 +935,7 @@ namespace Nova.Wpf.App.Services.Twincat
                 CncChannelStatus status = ReadStatus(channel);
                 if (status != null && axisIndex <= status.Axes.Count)
                 {
-                    CncAxisStatus axis = status.Axes[axisIndex - 1];
-                    CncCommandStatus command = relative ? axis.Relative : axis.Absolute;
+                    CncCommandStatus command = status.Axes[axisIndex - 1].Absolute;
                     if (until(command))
                         return command;
                 }
@@ -705,255 +956,166 @@ namespace Nova.Wpf.App.Services.Twincat
         }
 
         // ==================================================================
-        // Move in Auto mode (the CNC tab's Move)
+        // Single-axis move through the axis's own block (the CNC tab's moves)
         // ==================================================================
 
-        public string MoveUnavailableReason
+        /// <summary>FB_CncSD's own window around the target, mm / deg.</summary>
+        private const double MoveTolerance = 0.05;
+
+        public Task<double> MoveAxisToAsync(int channel, int axisIndex, bool relative, CncAxisMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken))
         {
-            get
+            if (move == null)
+                throw new ArgumentNullException(nameof(move));
+            foreach (double value in new[] { move.Position, move.Velocity, move.Acceleration, move.Deceleration })
             {
-                string reason = UnavailableReason;
-                if (reason.Length > 0)
-                    return reason;
-                if (!PlcSymbolMap.Has(_cnc.MoveProgramFile))
-                    return "Cnc.MoveProgramFile is blank in Data\\" + PlcSymbolMap.FileName + ": there is no program file to run a Move from.";
-                if (!PlcSymbolMap.Has(_cnc.Members.ProgramPath))
-                    return "Cnc.Members.ProgramPath is blank in Data\\" + PlcSymbolMap.FileName + ".";
-                if (!PlcSymbolMap.Has(_cnc.Members.AutoModeRequest))
-                    return "Cnc.Members.AutoModeRequest is blank in Data\\" + PlcSymbolMap.FileName + ".";
-                if (!PlcSymbolMap.Has(_cnc.Members.CycleStart) || !PlcSymbolMap.Has(_cnc.Members.CycleStop))
-                    return "Cnc.Members.CycleStart / CycleStop is blank in Data\\" + PlcSymbolMap.FileName + ".";
-                if (_cnc.GCodeAxis == null || _cnc.GCodeAxis.Count == 0)
-                    return "Cnc.GCodeAxis is empty in Data\\" + PlcSymbolMap.FileName + ": no axis has a G-code name.";
-                return string.Empty;
+                if (double.IsNaN(value) || double.IsInfinity(value))
+                    throw new ArgumentOutOfRangeException(nameof(move), "A value of the move is not a number.");
             }
-        }
-
-        public bool CanMoveInAuto(int axisIndex)
-        {
-            return GCodeName(axisIndex).Length > 0;
-        }
-
-        /// <summary>The axis's name in a G-code block, or empty when it has none.</summary>
-        private string GCodeName(int axisIndex)
-        {
-            string hmiName = AxisNames.Where(a => a.Key == axisIndex).Select(a => a.Value).FirstOrDefault();
-            string name;
-            return hmiName != null && _cnc.GCodeAxis != null && _cnc.GCodeAxis.TryGetValue(hmiName, out name) && PlcSymbolMap.Has(name)
-                ? name.Trim()
-                : string.Empty;
-        }
-
-        private string MoveBlock(CncAutoMove move)
-        {
-            var words = new List<string> { "G90", "G01" };
-            foreach (KeyValuePair<int, double> target in move.Targets.OrderBy(t => t.Key))
-            {
-                string name = GCodeName(target.Key);
-                if (name.Length == 0)
-                {
-                    string hmiName = AxisNames.Where(a => a.Key == target.Key).Select(a => a.Value).FirstOrDefault() ?? ("axis " + target.Key);
-                    throw new InvalidOperationException(hmiName + " has no G-code name (Cnc.GCodeAxis in Data\\" + PlcSymbolMap.FileName + ").");
-                }
-
-                words.Add(_cnc.MoveAxisWord
-                    .Replace("{axis}", name)
-                    .Replace("{value}", target.Value.ToString("0.#####", CultureInfo.InvariantCulture)));
-            }
-
-            words.Add("F" + move.FeedMmPerMin.ToString("0.###", CultureInfo.InvariantCulture));
-            return string.Join(" ", words);
-        }
-
-        private string MoveFile(int channel)
-        {
-            string file = Environment.ExpandEnvironmentVariables(_cnc.MoveProgramFile.Trim().Replace("{channel}", PlcChannel(channel).ToString()));
-            if (!System.IO.Path.IsPathRooted(file))
-                throw new InvalidOperationException("Cnc.MoveProgramFile must be a full path: " + file);
-            return file;
-        }
-
-        public Task<string> MoveInAutoAsync(int channel, CncAutoMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken))
-        {
-            if (move == null || move.Targets == null || move.Targets.Count == 0)
-                throw new ArgumentException("A move needs at least one axis target.", nameof(move));
-            if (!(move.FeedMmPerMin > 0) || double.IsInfinity(move.FeedMmPerMin))
-                throw new ArgumentOutOfRangeException(nameof(move), "The feed must be above 0 mm/min.");
-            if (move.Targets.Values.Any(v => double.IsNaN(v) || double.IsInfinity(v)))
-                throw new ArgumentOutOfRangeException(nameof(move), "A target is not a number.");
+            if (!(move.Velocity > 0d))
+                throw new ArgumentOutOfRangeException(nameof(move), "The velocity must be above 0.");
 
             return Task.Run(() =>
             {
-                string block = null;
+                string what = AxisName(axisIndex) + (relative ? " by " : " to ") + Text(move.Position);
                 try
                 {
                     RequireLive();
-                    string reason = MoveUnavailableReason;
-                    if (reason.Length > 0)
-                        throw new InvalidOperationException(reason);
-
-                    block = MoveBlock(move);
-                    string file = MoveFile(channel);
-                    string programPath = Path(channel, _cnc.Members.ProgramPath, "Cnc.Members.ProgramPath");
-                    string cycleStart = Path(channel, _cnc.Members.CycleStart, "Cnc.Members.CycleStart");
-                    string feedOverride = PlcSymbolMap.Has(_cnc.Members.FeedOverride)
-                        ? Path(channel, _cnc.Members.FeedOverride, "Cnc.Members.FeedOverride")
-                        : string.Empty;
+                    CncAxisBlockSymbols b = _cnc.AxisBlock;
+                    string execute = AxisCommand(channel, axisIndex, b.MoveExecute, "MoveExecute");
+                    string position = AxisCommand(channel, axisIndex, b.MovePosition, "MovePosition");
+                    string velocity = AxisCommand(channel, axisIndex, b.MoveVelocity, "MoveVelocity");
+                    string acceleration = AxisCommand(channel, axisIndex, b.MoveAcceleration, "MoveAcceleration");
+                    string deceleration = AxisCommand(channel, axisIndex, b.MoveDeceleration, "MoveDeceleration");
+                    string stop = AxisCommand(channel, axisIndex, b.Stop, "Stop");
 
                     using (FollowStatus(channel))
                     {
+                        CncAxisStatus axis = WaitForAxis(channel, axisIndex, TimeSpan.FromSeconds(3), token);
                         CncChannelStatus status = WaitForStatus(channel, TimeSpan.FromSeconds(3), token);
-                        if (status.CycleRunning)
-                            throw new InvalidOperationException("a CNC program is running in channel " + channel);
-                        if (status.ErrorState)
-                            throw new InvalidOperationException("CNC channel " + channel + " is in error: Clear Error first");
+                        string refusal = MoveRefusal(channel, status, axis);
+                        if (refusal != null)
+                            throw new InvalidOperationException(refusal);
 
-                        // At 0 % the CNC starts the program and nothing moves; the PLC never sets it.
-                        if (feedOverride.Length > 0 && System.Convert.ToInt32(_plc.ReadSymbol(feedOverride), CultureInfo.InvariantCulture) <= 0)
-                            throw new InvalidOperationException("the feed override of CNC channel " + channel + " is 0 %: set it above 0 first");
-
-                        // The jog keys must be off: the PLC acts on a latched key again when jog mode comes back.
-                        _plc.WriteSymbol(Path(channel, _cnc.Members.JogPlus, "Cnc.Members.JogPlus"), false);
-                        _plc.WriteSymbol(Path(channel, _cnc.Members.JogMinus, "Cnc.Members.JogMinus"), false);
-
-                        System.IO.Directory.CreateDirectory(System.IO.Path.GetDirectoryName(file));
-                        System.IO.File.WriteAllText(file, block + "\r\nM30\r\n", System.Text.Encoding.ASCII);
-
-                        // FB_WriteCNCData copies sProgramPath into the channel every scan; cleared
-                        // first so the same name as the last Move is still taken.
-                        _plc.WriteSymbol(programPath, string.Empty);
-                        Thread.Sleep(100);
-                        _plc.WriteSymbol(programPath, file);
-
+                        // The channel in Auto, as the PLC's own homing does before it moves an axis:
+                        // after a jog it is still in manual mode.
                         SelectMode(channel, CncMode.Auto, TimeSpan.FromSeconds(5), token);
-                        WaitReady(channel, CncMode.Auto, TimeSpan.FromSeconds(3), token);
 
-                        Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move: " + block + " (" + file + ")", string.Empty);
-                        Pulse(cycleStart);
-                        WaitMoveDone(channel, move, file, timeout, token);
+                        // Fixed once, from where the axis stands now.
+                        axis = WaitForAxis(channel, axisIndex, TimeSpan.FromSeconds(3), token);
+                        double target = relative ? axis.ActualPositionAcs + move.Position : move.Position;
+
+                        _plc.WriteSymbol(position, target);
+                        _plc.WriteSymbol(velocity, move.Velocity);
+                        _plc.WriteSymbol(acceleration, move.Acceleration);
+                        _plc.WriteSymbol(deceleration, move.Deceleration);
+                        token.ThrowIfCancellationRequested();
+
+                        Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move " + what + " at " + Text(move.Velocity) + " mm/s.", string.Empty);
+                        try
+                        {
+                            _plc.WriteSymbol(execute, true);
+                            WaitAtTarget(channel, axisIndex, target, timeout, token);
+                        }
+                        catch (Exception)
+                        {
+                            // Whatever ended the wait, the axis must not go on without anyone watching.
+                            try
+                            {
+                                _plc.WriteSymbol(stop, true);
+                            }
+                            catch (Exception ex)
+                            {
+                                Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel, "The stop of " + AxisName(axisIndex) + " could not be sent: " + ex.Message, ex.ToString());
+                            }
+
+                            throw;
+                        }
+
+                        Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move done: " + AxisName(axisIndex) + " at " + Text(target) + ".", string.Empty);
+                        return target;
                     }
-
-                    Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move done: " + block, string.Empty);
-                    return block;
                 }
                 catch (OperationCanceledException)
                 {
-                    Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move stopped: " + (block ?? "not started"), string.Empty);
+                    Logger.WriteLog(LogType.RunningLog, "CNC", "Channel" + channel, "Move stopped: " + what + ".", string.Empty);
                     throw;
                 }
                 catch (Exception ex)
                 {
-                    Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel, "Move failed: " + ex.Message + (block == null ? string.Empty : " (" + block + ")"), ex.ToString());
+                    Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel, "Move " + what + " failed: " + ex.Message, ex.ToString());
                     throw;
                 }
             }, token);
         }
 
+        /// <summary>Why the axis cannot be moved now, or null: what the PLC would answer with an alarm, and a busy channel.</summary>
+        private string MoveRefusal(int channel, CncChannelStatus status, CncAxisStatus axis)
+        {
+            string refusal = AxisRefusal(channel, status, axis);
+            if (refusal != null)
+                return refusal;
+            if (status.CycleRunning)
+                return "CNC channel " + channel + " is running";
+            if (status.Resetting)
+                return "CNC channel " + channel + " is resetting";
+            if (!axis.Referenced)
+                return axis.Name + " has no reference: home it first";
+            if (axis.Moving)
+                return axis.Name + " is moving";
+
+            string feedOverride = Path(channel, _cnc.Members.FeedOverride, "Cnc.Members.FeedOverride");
+            return System.Convert.ToInt32(_plc.ReadSymbol(feedOverride), CultureInfo.InvariantCulture) <= 0
+                ? "the feed override of CNC channel " + channel + " is 0 %: set it above 0 first"
+                : null;
+        }
+
         /// <summary>
-        /// The program has run: bCycleRunning went TRUE and back FALSE (or, for a move too short
-        /// to be seen running, the axes are at their targets), then every axis is within
-        /// <see cref="CncAutoMove.Tolerance"/> of its target. Error, timeout or cancel pulse Cycle Stop.
+        /// Waits until the axis stands at its target. The block has no "done" for the HMI: the
+        /// axis's position, whether it moves, and the block's alarm say how the move went.
         /// </summary>
-        private void WaitMoveDone(int channel, CncAutoMove move, string file, TimeSpan timeout, CancellationToken token)
+        private void WaitAtTarget(int channel, int axisIndex, double target, TimeSpan timeout, CancellationToken token)
         {
             DateTime started = DateTime.UtcNow;
-            DateTime deadline = started + timeout;
-            bool seenRunning = false;
+            DateTime lastMoving = started;
+            bool moved = false;
             while (true)
             {
-                if (token.IsCancellationRequested)
-                {
-                    StopMove(channel);
-                    token.ThrowIfCancellationRequested();
-                }
-
-                CncChannelStatus status = ReadStatus(channel);
-                if (status != null)
-                {
-                    if (status.ErrorState)
-                    {
-                        StopMove(channel);
-                        throw new InvalidOperationException("CNC channel " + channel + " went to error during the Move");
-                    }
-
-                    if (status.CycleRunning)
-                    {
-                        seenRunning = true;
-                    }
-                    else if (seenRunning)
-                    {
-                        break;
-                    }
-                    else if (DateTime.UtcNow - started > TimeSpan.FromSeconds(2))
-                    {
-                        if (AtTargets(status, move))
-                            break;
-                        StopMove(channel);
-                        throw new InvalidOperationException("the CNC did not start " + file
-                            + " (can the CNC read that path? running program: '" + status.RunningProgram + "')");
-                    }
-                }
-
-                if (DateTime.UtcNow > deadline)
-                {
-                    StopMove(channel);
-                    throw new TimeoutException("the Move did not finish in " + Math.Round(timeout.TotalSeconds) + " s; Cycle Stop sent");
-                }
-
-                Thread.Sleep(20);
-            }
-
-            // The last position notification can come a moment after the cycle ends.
-            DateTime settle = DateTime.UtcNow + TimeSpan.FromSeconds(2);
-            while (true)
-            {
-                CncChannelStatus status = ReadStatus(channel);
-                if (status != null && AtTargets(status, move))
-                    return;
-                if (DateTime.UtcNow > settle)
-                {
-                    throw new InvalidOperationException("the program ended but " + string.Join(", ", Missed(status, move))
-                        + " is not at its target");
-                }
-
                 token.ThrowIfCancellationRequested();
+                if (!_subscriptions.IsLive)
+                    throw new InvalidOperationException("the PLC is not reachable any more (" + _subscriptions.NotLiveReason + ")");
+
+                DateTime now = DateTime.UtcNow;
+                CncAxisStatus axis = ReadAxis(channel, axisIndex);
+                if (axis != null)
+                {
+                    if (axis.AlarmActive)
+                        throw new InvalidOperationException("the PLC ended the move of " + axis.Name + " with an alarm (see Setting > Log); it needs the machine's RESET");
+
+                    if (axis.Moving)
+                    {
+                        moved = true;
+                        lastMoving = now;
+                    }
+
+                    // Half a second at rest: longer than the PLC takes to start, and to push a last position.
+                    TimeSpan atRest = now - lastMoving;
+                    if (atRest > TimeSpan.FromSeconds(0.5) && Math.Abs(axis.ActualPositionAcs - target) <= MoveTolerance)
+                        return;
+                    if (atRest > TimeSpan.FromSeconds(5))
+                        throw new InvalidOperationException(moved
+                            ? axis.Name + " stopped at " + Text(axis.ActualPositionAcs) + " instead of " + Text(target)
+                            : "the PLC did not start the move of " + axis.Name + ": the axis's module must be in MANUAL");
+                }
+
+                if (now - started > timeout)
+                    throw new TimeoutException("the move did not finish in " + Math.Round(timeout.TotalSeconds) + " s; the axis was stopped");
                 Thread.Sleep(20);
             }
         }
 
-        private static bool AtTargets(CncChannelStatus status, CncAutoMove move)
+        private static string Text(double value)
         {
-            return !Missed(status, move).Any();
-        }
-
-        private static IEnumerable<string> Missed(CncChannelStatus status, CncAutoMove move)
-        {
-            foreach (KeyValuePair<int, double> target in move.Targets)
-            {
-                CncAxisStatus axis = status != null && target.Key >= 1 && target.Key <= status.Axes.Count ? status.Axes[target.Key - 1] : null;
-                if (axis == null)
-                    yield return "axis " + target.Key + " (no status)";
-                else if (Math.Abs(axis.ActualPositionPcs - target.Value) > Tolerance(move))
-                    yield return axis.Name + " (" + axis.ActualPositionPcs.ToString("0.###", CultureInfo.InvariantCulture) + ")";
-            }
-        }
-
-        private static double Tolerance(CncAutoMove move)
-        {
-            return move.Tolerance > 0 ? move.Tolerance : 0.05;
-        }
-
-        /// <summary>Cycle Stop pulsed; a failure is logged, not thrown, so the reason the move stopped is what the caller sees.</summary>
-        private void StopMove(int channel)
-        {
-            try
-            {
-                Pulse(Path(channel, _cnc.Members.CycleStop, "Cnc.Members.CycleStop"));
-            }
-            catch (Exception ex)
-            {
-                Logger.WriteLog(LogType.Error, "CNC", "Channel" + channel, "Cycle Stop could not be sent: " + ex.Message, ex.ToString());
-            }
+            return value.ToString("0.###", CultureInfo.InvariantCulture);
         }
 
         // ==================================================================

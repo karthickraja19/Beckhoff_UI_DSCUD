@@ -204,9 +204,9 @@
 
         <!-- ============================================================== -->
         <!-- CONTROL: laid out like Manual > Axis. The selected axis's status -->
-        <!-- and live values, Device Control (axes enable, mode, Clear Error), -->
-        <!-- Motion Control (Move in Auto mode, Stop), feed override and      -->
-        <!-- program path, and Jog.                                           -->
+        <!-- and live values, Device Control (the axis's enable, mode, Clear  -->
+        <!-- Error), Motion Control (Move, Stop), feed override and program   -->
+        <!-- path, and Jog.                                                   -->
         <!-- ============================================================== -->
         <Border Grid.Row="1" Padding="4" CornerRadius="{DynamicResource Audio.Radius.Card}"
                 Background="{DynamicResource Audio.Surface.GroupedBrush}"
@@ -226,7 +226,7 @@
                                   SelectedItem="{Binding Channel.SelectedAxis, Mode=TwoWay}"
                                   DisplayMemberPath="Title"
                                   IsEnabled="{Binding Channel.CanChangeAxis}"
-                                  ToolTip="The axis Move, Jog and the cards below act on. Locked while a Move runs."
+                                  ToolTip="The axis that Enable, Move, Jog and the cards below act on. Locked while a move runs."
                                   ToolTipService.ShowOnDisabled="True"
                                   AutomationProperties.Name="CNC axis"/>
 
@@ -249,7 +249,7 @@
                             <ColumnDefinition Width="1*"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- Channel (machine manual, Ready, Auto, running, axes enable, error) and the selected axis. -->
+                        <!-- Channel (machine manual, Ready, Auto, running, error) and the selected axis. -->
                         <Border Grid.Column="0" Style="{StaticResource CncCard}">
                             <DockPanel>
                                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
@@ -268,7 +268,7 @@
                             </DockPanel>
                         </Border>
 
-                        <!-- The selected axis: program-coordinate position (what Move targets) and velocity. -->
+                        <!-- The selected axis: position in axis coordinates (what Move targets) and velocity. -->
                         <Border Grid.Column="1" Style="{StaticResource CncCard}">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
@@ -286,10 +286,10 @@
 
                                     <StackPanel Grid.Column="0">
                                         <TextBlock Text="{loc:Tr Txt_ACTUALPOSITION}" Style="{StaticResource MetricLabel}"/>
-                                        <Grid ToolTip="Actual position in program coordinates (PCS): the coordinate Move goes to.">
+                                        <Grid ToolTip="Actual position in axis coordinates (ACS): the coordinate Move goes to.">
                                             <Border Background="{DynamicResource PrimaryBrush}" Opacity="0.08" CornerRadius="8"/>
                                             <TextBlock Margin="12,6" Style="{StaticResource Readout}"
-                                                       Text="{Binding Channel.SelectedAxis.ActualPositionPcs, StringFormat={}{0:0.000}}"/>
+                                                       Text="{Binding Channel.SelectedAxis.ActualPositionAcs, StringFormat={}{0:0.000}}"/>
                                         </Grid>
                                     </StackPanel>
 
@@ -315,18 +315,20 @@
                             <ColumnDefinition Width="1*"/>
                         </Grid.ColumnDefinitions>
 
-                        <!-- Device control: the CNC axes enable, the channel's mode, Clear Error. -->
+                        <!-- Device control: the selected axis's enable, the channel's mode, Clear Error. -->
                         <Border Grid.Column="0" Style="{StaticResource CncCard}">
                             <StackPanel>
                                 <TextBlock Text="{loc:Tr Txt_DEVICECONTROL}" Style="{StaticResource SectionHeader}"/>
 
-                                <!-- GVL_Channel_Interface.CNCData.bEnable: one switch for every CNC axis of both channels. -->
+                                <!-- FB_CncSD's enable of the selected axis only. The switch shows what the PLC reports. -->
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,10,0,0">
-                                    <TextBlock Text="Axes enable" FontSize="{DynamicResource Nova.FontSize.Body}" VerticalAlignment="Center"
-                                               Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextBrush}"/>
+                                    <TextBlock Text="{Binding Channel.SelectedAxis.Name, StringFormat='Enable {0}'}" FontSize="{DynamicResource Nova.FontSize.Body}"
+                                               VerticalAlignment="Center" Margin="0,0,12,0" Foreground="{DynamicResource PrimaryTextBrush}"/>
                                     <ToggleButton Style="{StaticResource ToggleButtonSwitch}"
-                                                  IsChecked="{Binding Channel.AxesEnabled, Mode=TwoWay}"
-                                                  ToolTip="Enables or disables every CNC axis of both channels (CNCData.bEnable)."/>
+                                                  IsChecked="{Binding Channel.SelectedAxis.SwitchedOn, Mode=OneWay}"
+                                                  Command="{Binding Channel.ToggleAxisEnableCommand}" CommandParameter="{Binding Channel.SelectedAxis}"
+                                                  AutomationProperties.Name="Enable the selected axis"
+                                                  ToolTip="Switches the selected axis on or off; the other axes stay as they are. Machine in Manual. Every axis has its own switch on the Axes view."/>
                                 </StackPanel>
 
                                 <!-- Shows the mode the PLC reports; choosing another asks the PLC for it. -->
@@ -339,7 +341,7 @@
 
                                 <Button Style="{StaticResource DangerOutlineButton}" Command="{Binding Channel.ClearErrorCommand}"
                                         HorizontalAlignment="Center" Margin="0,16,0,0"
-                                        ToolTip="Pulses the channel's Reset (bReset)">
+                                        ToolTip="Resets the channel and the selected axis. An axis alarm (the red chip) needs the machine's RESET on the Log tab.">
                                     <StackPanel Orientation="Horizontal">
                                         <iconPacks:PackIconLucide Kind="RotateCcw" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                         <TextBlock Text="{loc:Tr Txt_ClearError}" VerticalAlignment="Center"/>
@@ -348,7 +350,7 @@
                             </StackPanel>
                         </Border>
 
-                        <!-- Motion control: the selected axis to a typed target, run by the CNC in Auto mode. -->
+                        <!-- Motion control: the selected axis to a typed target, through its own block (FB_CncSD). -->
                         <Border Grid.Column="1" Style="{StaticResource CncCard}">
                             <StackPanel>
                                 <TextBlock Text="{loc:Tr Txt_MOTIONCONTROL}" Style="{StaticResource SectionHeader}"/>
@@ -357,17 +359,28 @@
                                          Text="{Binding Channel.MovePosition, UpdateSourceTrigger=PropertyChanged}"/>
                                 <TextBox Style="{StaticResource PlaceholderField}" hc:InfoElement.Placeholder="Feed (mm/min)"
                                          Text="{Binding Channel.MoveFeed, UpdateSourceTrigger=PropertyChanged}"/>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="10"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBox Style="{StaticResource PlaceholderField}" hc:InfoElement.Placeholder="Acceleration" ToolTip="Acceleration"
+                                             Text="{Binding Channel.MoveAcceleration, UpdateSourceTrigger=PropertyChanged}"/>
+                                    <TextBox Grid.Column="2" Style="{StaticResource PlaceholderField}" hc:InfoElement.Placeholder="Deceleration" ToolTip="Deceleration"
+                                             Text="{Binding Channel.MoveDeceleration, UpdateSourceTrigger=PropertyChanged}"/>
+                                </Grid>
 
                                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,8,0,0">
                                     <Button Style="{StaticResource ActionButton}" Command="{Binding Channel.MoveCommand}"
-                                            ToolTip="Machine in Manual: the CNC is put in Auto mode and runs G90 G01 to the target.">
+                                            ToolTip="Machine in Manual, axis enabled and referenced: moves the selected axis to the target.">
                                         <StackPanel Orientation="Horizontal">
                                             <iconPacks:PackIconLucide Kind="Play" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="Move" VerticalAlignment="Center"/>
                                         </StackPanel>
                                     </Button>
                                     <Button Style="{StaticResource StopButton}" Command="{Binding Channel.StopCommand}" Margin="10,0,0,0"
-                                            ToolTip="Pulses Cycle Stop (bCycleStop)">
+                                            ToolTip="Stops the axes of this channel and a running program (Cycle Stop)">
                                         <StackPanel Orientation="Horizontal">
                                             <iconPacks:PackIconLucide Kind="Square" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                             <TextBlock Text="{loc:Tr Txt_Stop}" VerticalAlignment="Center"/>
@@ -377,7 +390,7 @@
 
                                 <TextBlock Text="{Binding Channel.MoveResult}" Margin="0,10,0,0" TextWrapping="Wrap" TextAlignment="Center"
                                            FontSize="{DynamicResource Nova.FontSize.Caption}" Foreground="{DynamicResource SecondaryTextBrush}"/>
-                                <TextBlock Text="{Binding Channel.MoveUnavailableReason}" Margin="0,4,0,0" TextWrapping="Wrap" TextAlignment="Center"
+                                <TextBlock Text="{Binding Channel.AxisControlUnavailableReason}" Margin="0,4,0,0" TextWrapping="Wrap" TextAlignment="Center"
                                            FontSize="{DynamicResource Nova.FontSize.Caption}" Foreground="{DynamicResource DangerBrush}"/>
                             </StackPanel>
                         </Border>
@@ -409,7 +422,7 @@
                                          Text="{Binding Channel.ProgramPath, UpdateSourceTrigger=PropertyChanged}"/>
                                 <Button Style="{StaticResource GhostButton}" HorizontalAlignment="Center" Content="Write"
                                         Command="{Binding Channel.WriteProgramPathCommand}"
-                                        ToolTip="Writes sProgramPath. Move writes its own program file here."/>
+                                        ToolTip="Writes sProgramPath."/>
                             </StackPanel>
                         </Border>
 
@@ -422,7 +435,7 @@
                                           ItemsSource="{Binding Channel.JogTypes}"
                                           SelectedItem="{Binding Channel.SelectedJogType, Mode=TwoWay}"
                                           DisplayMemberPath="Name"
-                                          ToolTip="Rapid, user speed or inching (nJogMode)"/>
+                                          ToolTip="Rapid, user speed or inching"/>
                                 <TextBox Style="{StaticResource PlaceholderField}" hc:InfoElement.Placeholder="Jog speed (mm/min)"
                                          Visibility="{Binding Channel.UsesSpeed, Converter={StaticResource BoolToVisibility}}"
                                          Text="{Binding Channel.JogSpeed, UpdateSourceTrigger=PropertyChanged}"/>
@@ -490,6 +503,17 @@
                           SelectionMode="Single">
                     <DataGrid.Columns>
                         <DataGridTextColumn Header="Axis" Binding="{Binding Title, Mode=OneWay}" Width="80"/>
+                        <DataGridTemplateColumn Header="Enable" Width="70">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <ToggleButton Style="{StaticResource ToggleButtonSwitch}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  IsChecked="{Binding SwitchedOn, Mode=OneWay}"
+                                                  Command="{Binding DataContext.Channel.ToggleAxisEnableCommand, ElementName=Root}" CommandParameter="{Binding}"
+                                                  AutomationProperties.Name="{Binding Name, StringFormat='Enable {0}'}"
+                                                  ToolTip="Switches this axis on or off; the others stay as they are. Machine in Manual."/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
                         <DataGridTextColumn Header="State" Binding="{Binding StateText, Mode=OneWay}" Width="70"/>
                         <DataGridCheckBoxColumn Header="Enabled" Binding="{Binding Enabled, Mode=OneWay}" Width="64"/>
                         <DataGridCheckBoxColumn Header="Homed" Binding="{Binding HomingDone, Mode=OneWay}" Width="64"/>
@@ -498,6 +522,7 @@
                         <DataGridCheckBoxColumn Header="Window" Binding="{Binding InPositionWindow, Mode=OneWay}" Width="60"/>
                         <DataGridCheckBoxColumn Header="Moving" Binding="{Binding Moving, Mode=OneWay}" Width="60"/>
                         <DataGridCheckBoxColumn Header="Error" Binding="{Binding Error, Mode=OneWay}" Width="52"/>
+                        <DataGridCheckBoxColumn Header="Alarm" Binding="{Binding AlarmActive, Mode=OneWay}" Width="56"/>
                         <DataGridTextColumn Header="Actual ACS" Binding="{Binding ActualPositionAcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
                         <DataGridTextColumn Header="Command ACS" Binding="{Binding CommandPositionAcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
                         <DataGridTextColumn Header="Target ACS" Binding="{Binding TargetPositionAcs, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
@@ -509,12 +534,10 @@
                         <DataGridTextColumn Header="Cmd vel." Binding="{Binding CommandVelocity, Mode=OneWay, StringFormat={}{0:0.###}}" Width="*"/>
                         <DataGridTextColumn Header="Foll. error" Binding="{Binding FollowingError, Mode=OneWay, StringFormat={}{0:0.0000}}" Width="*"/>
                         <DataGridTextColumn Header="Offset" Binding="{Binding PositionOffset, Mode=OneWay, StringFormat={}{0:0.000}}" Width="*"/>
-                        <DataGridTextColumn Header="Abs. move" Binding="{Binding AbsoluteStatus, Mode=OneWay}" Width="80"/>
-                        <DataGridTextColumn Header="Rel. move" Binding="{Binding RelativeStatus, Mode=OneWay}" Width="80"/>
                     </DataGrid.Columns>
                 </DataGrid>
 
-                <!-- The selected axis's move: ST_PLCOpenAxisCmd (stAbsCmd / stRelCmd), and its reference. -->
+                <!-- The selected axis's move, through its own block (FB_CncSD), and its reference. -->
                 <Border Grid.Row="1" Margin="0,12,0,0" Padding="12" CornerRadius="{DynamicResource Audio.Radius.Card}"
                         Background="{DynamicResource Audio.Surface.GroupedBrush}"
                         DataContext="{Binding SelectedItem, ElementName=AxesGrid}">
@@ -544,12 +567,12 @@
                             <TextBlock Style="{StaticResource Audio.Headline}" Text="{Binding Title, StringFormat='Move {0}'}" Margin="0,0,0,8"/>
                             <WrapPanel>
                                 <StackPanel Margin="0,0,12,0">
-                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Position / distance"/>
+                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Position / distance (mm)"/>
                                     <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="120" behaviors:NumericInput.Mode="SignedDecimal"
                                              Text="{Binding MovePosition, UpdateSourceTrigger=PropertyChanged}"/>
                                 </StackPanel>
                                 <StackPanel Margin="0,0,12,0">
-                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Velocity"/>
+                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Velocity (mm/s)"/>
                                     <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="100" behaviors:NumericInput.Mode="Decimal"
                                              Text="{Binding MoveVelocity, UpdateSourceTrigger=PropertyChanged}"/>
                                 </StackPanel>
@@ -558,21 +581,19 @@
                                     <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="100" behaviors:NumericInput.Mode="Decimal"
                                              Text="{Binding MoveAcceleration, UpdateSourceTrigger=PropertyChanged}"/>
                                 </StackPanel>
-                                <StackPanel Margin="0,0,12,0">
+                                <StackPanel Margin="0,0,24,0">
                                     <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Deceleration"/>
                                     <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="100" behaviors:NumericInput.Mode="Decimal"
                                              Text="{Binding MoveDeceleration, UpdateSourceTrigger=PropertyChanged}"/>
                                 </StackPanel>
-                                <StackPanel Margin="0,0,24,0">
-                                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Jerk"/>
-                                    <TextBox Style="{StaticResource Audio.TextBoxMono}" Width="100" behaviors:NumericInput.Mode="Decimal"
-                                             Text="{Binding MoveJerk, UpdateSourceTrigger=PropertyChanged}"/>
-                                </StackPanel>
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Bottom">
                                     <Button Style="{StaticResource Audio.FilledButton}" Content="Move absolute" Margin="0,0,8,0"
                                             Command="{Binding DataContext.Channel.MoveAbsoluteCommand, ElementName=Root}" CommandParameter="{Binding}"/>
-                                    <Button Style="{StaticResource Audio.Button}" Content="Move relative" Margin="0,0,24,0"
+                                    <Button Style="{StaticResource Audio.Button}" Content="Move relative" Margin="0,0,8,0"
                                             Command="{Binding DataContext.Channel.MoveRelativeCommand, ElementName=Root}" CommandParameter="{Binding}"/>
+                                    <Button Style="{StaticResource Audio.Button}" Content="Stop" Margin="0,0,24,0"
+                                            Command="{Binding DataContext.Channel.StopCommand, ElementName=Root}"
+                                            ToolTip="Stops the axes of this channel and a running program (Cycle Stop)"/>
                                     <Button Style="{StaticResource Audio.Button}" Content="Set reference" Margin="0,0,8,0"
                                             Command="{Binding DataContext.Channel.SetReferenceCommand, ElementName=Root}" CommandParameter="{Binding}"
                                             ToolTip="bSetReference: the channel must be in MDI mode."/>

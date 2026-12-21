@@ -155,8 +155,7 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             Cnc.AxisIndex = ByCurrentAxisName(Cnc.AxisIndex);
             Cnc.RecipeColumn = ByCurrentAxisName(Cnc.RecipeColumn);
             Cnc.GCodeAxis = ByCurrentAxisName(Cnc.GCodeAxis);
-            if (string.IsNullOrWhiteSpace(Cnc.MoveAxisWord))
-                Cnc.MoveAxisWord = "{axis}={value}";
+            Cnc.AxisBlock = Cnc.AxisBlock ?? new CncAxisBlockSymbols();
             Process = Process ?? new ProcessSymbols();
             Devices = Devices ?? new DeviceSymbols();
             Devices.IoStepper = Devices.IoStepper ?? new IoStepperSymbols();
@@ -252,9 +251,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             add("Calibration.NinePoint.Stop", np.Stop);
             add("Calibration.NinePoint.Reset", np.Reset);
             add("Calibration.NinePoint.Status", np.Status);
-            add("Calibration.NinePoint.Points", np.Points);
-            add("Calibration.NinePoint.XMove", np.XMove);
-            add("Calibration.NinePoint.YMove", np.YMove);
 
             if (Calibration.Repeatability != null)
             {
@@ -271,8 +267,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
                 foreach (var result in Calibration.Pose.Results ?? new Dictionary<string, ParameterSymbol>())
                     add("Calibration.Pose.Results." + result.Key, result.Value == null ? null : result.Value.Symbol);
             }
-
-            add("Cnc.AxisEnable", Cnc.AxisEnable);
 
             // The channel members the CNC tab and the 5 axis calibration use, for each mapped channel
             // (the per-axis ones for axis 1, the M-code and VE ones for their first number).
@@ -294,12 +288,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
                     new KeyValuePair<string, string>("ProgramPath", m.ProgramPath),
                     new KeyValuePair<string, string>("MdiProgram", m.MdiProgram),
                     new KeyValuePair<string, string>("FeedOverride", m.FeedOverride),
-                    new KeyValuePair<string, string>("JogType", m.JogType),
-                    new KeyValuePair<string, string>("JogAxisIndex", m.JogAxisIndex),
-                    new KeyValuePair<string, string>("JogPlus", m.JogPlus),
-                    new KeyValuePair<string, string>("JogMinus", m.JogMinus),
-                    new KeyValuePair<string, string>("JogSpeed", m.JogSpeed),
-                    new KeyValuePair<string, string>("JogInchingValue", m.JogInchingValue),
                     new KeyValuePair<string, string>("Status", m.Status),
                     new KeyValuePair<string, string>("MdiModeActive", m.MdiModeActive),
                     new KeyValuePair<string, string>("CycleRunning", m.CycleRunning),
@@ -316,9 +304,13 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
                 string abs = Cnc.PathOf(channel.Value.PlcChannel, m.AxisAbsCommand, first);
                 if (abs.Length > 0 && Has(Cnc.AxisCommand.Execute))
                     add("Cnc.Members.AxisAbsCommand (channel " + channel.Key + ")", abs + "." + Cnc.AxisCommand.Execute.Trim());
-                string rel = Cnc.PathOf(channel.Value.PlcChannel, m.AxisRelCommand, first);
-                if (rel.Length > 0 && Has(Cnc.AxisCommand.Execute))
-                    add("Cnc.Members.AxisRelCommand (channel " + channel.Key + ")", rel + "." + Cnc.AxisCommand.Execute.Trim());
+
+                // The axis block (FB_CncSD) of the channel's first axis.
+                CncAxisBlockSymbols b = Cnc.AxisBlock;
+                add("Cnc.AxisBlock.Status (channel " + channel.Key + ")", Cnc.AxisBlockPath(b.Status, channel.Value.PlcChannel, first));
+                add("Cnc.AxisBlock.AlarmActive (channel " + channel.Key + ")", Cnc.AxisBlockPath(b.AlarmActive, channel.Value.PlcChannel, first));
+                foreach (KeyValuePair<string, string> member in b.CommandMembers())
+                    add("Cnc.AxisBlock." + member.Key + " (channel " + channel.Key + ")", Cnc.AxisCommandPath(member.Value, channel.Value.PlcChannel, first));
             }
 
             add("Process.GlueAlertLevel", Process.GlueAlertLevel);
@@ -529,17 +521,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         // PLC to HMI
         public string Status { get; set; } = string.Empty;      // ST_NinePointStatus, followed whole
-        public string Points { get; set; } = string.Empty;      // ARRAY[1..9] OF ST_NinePointPoint, each followed
-
-        /// <summary>
-        /// ARRAY[1..9] OF INT: the step in X (columns) and in Y (rows) from point n-1 to point n
-        /// (point 1 is 0, 0). The PLC moves point n to the start + the running sum of these times its
-        /// grid step, so the running sums are each point's place in the 3 x 3 grid. Read once when the
-        /// tab is shown; blank = the dots are laid out in point order.
-        /// </summary>
-        public string XMove { get; set; } = string.Empty;
-
-        public string YMove { get; set; } = string.Empty;
 
         /// <summary>What a run needs: the station, Start, Stop and the status.</summary>
         public bool CanRun => PlcSymbolMap.Has(Station) && PlcSymbolMap.Has(Start) && PlcSymbolMap.Has(Stop) && PlcSymbolMap.Has(Status);
@@ -653,9 +634,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         /// <summary>For example GVL_Channel_Interface.CNCData.Ch[{channel}].</summary>
         public string Channel { get; set; } = string.Empty;
 
-        /// <summary>BOOL the HMI holds TRUE to enable the CNC axes.</summary>
-        public string AxisEnable { get; set; } = string.Empty;
-
         /// <summary>How many axes a channel has (the PLC's AXIS_COUNT).</summary>
         public int AxesPerChannel { get; set; } = 7;
 
@@ -681,7 +659,8 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         /// <summary>
         /// The number of each HMI axis (X1, Y1, Z1, A, R, X2, Z2) inside its channel, 1 to
         /// <see cref="AxesPerChannel"/>: the channel's axis order (the CNC's gruppe[0].achse[n-1]),
-        /// which is the PLC's place for it in stAxisCmdStatus[] / stAxisCmd[] and nJogAxisIndex.
+        /// which is the PLC's place for it in stAxisCmdStatus[] / stAxisCmd[] and, counted over
+        /// both channels, in its list of axis blocks (<see cref="AxisBlockPath"/>).
         /// An axis left out is not offered.
         /// </summary>
         public Dictionary<string, int> AxisIndex { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -694,23 +673,10 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         public Dictionary<string, int> RecipeColumn { get; set; } = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>
-        /// The name of each HMI axis in a G-code block (the channel's gruppe[0].achse[n].bezeichnung),
-        /// for the CNC tab's Move. An axis left out cannot be moved there.
+        /// The name of each HMI axis in a G-code block (the channel's gruppe[0].achse[n].bezeichnung):
+        /// the 5 axis settings may name an axis either way.
         /// </summary>
         public Dictionary<string, string> GCodeAxis { get; set; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-
-        /// <summary>
-        /// One axis word of the Move block: {axis} = the G-code name, {value} = the target.
-        /// "=" because a name that ends in a digit (X2) needs it; NOT CONFIRMED on the machine that
-        /// the CNC also takes it after a single letter (Y=10) - change this if it refuses the block.
-        /// </summary>
-        public string MoveAxisWord { get; set; } = "{axis}={value}";
-
-        /// <summary>
-        /// The program file the CNC tab's Move writes and runs in Auto mode ({channel} = the PLC channel),
-        /// handed to the PLC as sProgramPath. The CNC must be able to read it. Blank = Move not available.
-        /// </summary>
-        public string MoveProgramFile { get; set; } = string.Empty;
 
         /// <summary>The recipe column of an axis, or 0 when it has none.</summary>
         public int RecipeColumnOf(string axis)
@@ -726,8 +692,11 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         /// </summary>
         public double TaughtVelocity { get; set; } = 1.0;
 
-        /// <summary>The members of one ST_PLCOpenAxisCmd (Members.AxisAbsCommand / AxisRelCommand).</summary>
+        /// <summary>The members of one ST_PLCOpenAxisCmd (Members.AxisAbsCommand).</summary>
         public CncAxisCommandSymbols AxisCommand { get; set; } = new CncAxisCommandSymbols();
+
+        /// <summary>The PLC's block for one CNC axis (FB_CncSD): enable, jog, move, stop and status of each axis on its own.</summary>
+        public CncAxisBlockSymbols AxisBlock { get; set; } = new CncAxisBlockSymbols();
 
         public bool IsMapped => PlcSymbolMap.Has(Channel);
 
@@ -744,6 +713,25 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
                 .Replace("{channel}", channel.ToString())
                 .Replace("{axis}", axis.ToString())
                 .Replace("{index}", index.ToString());
+        }
+
+        /// <summary>
+        /// A path of <see cref="AxisBlock"/> for one axis, or empty when it is not mapped. {n} is the
+        /// axis's place in the PLC's one list of every channel's axes: (channel - 1) * AxesPerChannel + axis.
+        /// </summary>
+        public string AxisBlockPath(string template, int channel, int axis)
+        {
+            if (!PlcSymbolMap.Has(template) || channel < 1 || axis < 1 || axis > AxesPerChannel)
+                return string.Empty;
+
+            return template.Trim().Replace("{n}", ((channel - 1) * AxesPerChannel + axis).ToString());
+        }
+
+        /// <summary>The path of one member of an axis's command struct (<see cref="CncAxisBlockSymbols.Command"/>), or empty.</summary>
+        public string AxisCommandPath(string member, int channel, int axis)
+        {
+            string command = AxisBlockPath(AxisBlock.Command, channel, axis);
+            return command.Length > 0 && PlcSymbolMap.Has(member) ? command + "." + member.Trim() : string.Empty;
         }
 
         public CncChannelSymbols ChannelMap(int channel)
@@ -764,6 +752,57 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         public string Jerk { get; set; } = string.Empty;           // LREAL
     }
 
+    /// <summary>
+    /// One CNC axis's own block in the PLC (FB_CncSD in MAIN.cnccall, FB_CncMapping). {n} is the
+    /// axis's place in the PLC's list of all CNC axes (<see cref="CncSymbols.AxisBlockPath"/>); the
+    /// members are relative to <see cref="Command"/> (CNC_HMI). The PLC takes them, stop apart,
+    /// only while the axis's module is in MANUAL, and clears every bit but the two jog bits itself.
+    /// </summary>
+    public sealed class CncAxisBlockSymbols
+    {
+        public string Command { get; set; } = string.Empty;            // CNC_HMI, with {n}
+        public string Status { get; set; } = string.Empty;             // CNC_SD_HMI_DISPLAY, with {n} (HmiDisplay\CNC_SD_HMI_DISPLAY)
+        public string AlarmActive { get; set; } = string.Empty;        // BOOL, with {n}: the block has an alarm, until the machine's RESET
+
+        public string Enable { get; set; } = string.Empty;             // BOOL: this axis on
+        public string Disable { get; set; } = string.Empty;            // BOOL: this axis off
+        public string ClearError { get; set; } = string.Empty;         // BOOL
+        public string Stop { get; set; } = string.Empty;               // BOOL: ends the block's own move, taken in every mode
+
+        public string JogForward { get; set; } = string.Empty;         // BOOL, held; the PLC never clears it
+        public string JogBackward { get; set; } = string.Empty;        // BOOL, held; the PLC never clears it
+        public string JogVelocity { get; set; } = string.Empty;        // LREAL, mm/s
+        public string JogMode { get; set; } = string.Empty;            // UINT: 1 rapid, 2 velocity, 3 inching
+        public string JogIncrement { get; set; } = string.Empty;       // LREAL, mm
+
+        public string MoveExecute { get; set; } = string.Empty;        // BOOL: absolute move
+        public string MovePosition { get; set; } = string.Empty;       // LREAL, mm (axis coordinates)
+        public string MoveVelocity { get; set; } = string.Empty;       // LREAL, mm/s
+        public string MoveAcceleration { get; set; } = string.Empty;   // LREAL
+        public string MoveDeceleration { get; set; } = string.Empty;   // LREAL
+
+        public bool IsMapped => PlcSymbolMap.Has(Command) && PlcSymbolMap.Has(Status);
+
+        /// <summary>Every command member by its name in the map.</summary>
+        public IEnumerable<KeyValuePair<string, string>> CommandMembers()
+        {
+            yield return new KeyValuePair<string, string>("Enable", Enable);
+            yield return new KeyValuePair<string, string>("Disable", Disable);
+            yield return new KeyValuePair<string, string>("ClearError", ClearError);
+            yield return new KeyValuePair<string, string>("Stop", Stop);
+            yield return new KeyValuePair<string, string>("JogForward", JogForward);
+            yield return new KeyValuePair<string, string>("JogBackward", JogBackward);
+            yield return new KeyValuePair<string, string>("JogVelocity", JogVelocity);
+            yield return new KeyValuePair<string, string>("JogMode", JogMode);
+            yield return new KeyValuePair<string, string>("JogIncrement", JogIncrement);
+            yield return new KeyValuePair<string, string>("MoveExecute", MoveExecute);
+            yield return new KeyValuePair<string, string>("MovePosition", MovePosition);
+            yield return new KeyValuePair<string, string>("MoveVelocity", MoveVelocity);
+            yield return new KeyValuePair<string, string>("MoveAcceleration", MoveAcceleration);
+            yield return new KeyValuePair<string, string>("MoveDeceleration", MoveDeceleration);
+        }
+    }
+
     public sealed class CncChannelSymbols
     {
         /// <summary>The channel's number in the PLC interface.</summary>
@@ -778,12 +817,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
     {
         // HMI to PLC
         public string JogModeRequest { get; set; } = string.Empty;      // BOOL, rising edge selects jog (manual) mode
-        public string JogType { get; set; } = string.Empty;             // UINT: 1 rapid, 2 user speed, 3 inching
-        public string JogAxisIndex { get; set; } = string.Empty;        // UINT: axis to jog, 0 = none
-        public string JogPlus { get; set; } = string.Empty;             // BOOL, held
-        public string JogMinus { get; set; } = string.Empty;            // BOOL, held
-        public string JogSpeed { get; set; } = string.Empty;            // UINT, mm/min
-        public string JogInchingValue { get; set; } = string.Empty;     // UDINT, 1 = 0.001 mm
         public string Reset { get; set; } = string.Empty;               // BOOL, rising edge
 
         // HMI to PLC: MDI mode and its block (the CNC tab's mode drop-down), cycle start / stop
@@ -792,7 +825,7 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         public string CycleStart { get; set; } = string.Empty;          // BOOL, rising edge starts the block
         public string CycleStop { get; set; } = string.Empty;           // BOOL, rising edge
 
-        // HMI to PLC: Auto mode: the channel runs the .nc program in ProgramPath (the CNC tab's Move and the 5 axis calibration)
+        // HMI to PLC: Auto mode: the channel runs the .nc program in ProgramPath; the single-axis moves need the mode too
         public string AutoModeRequest { get; set; } = string.Empty;     // BOOL, rising edge selects Auto mode
         public string ProgramPath { get; set; } = string.Empty;         // STRING(299): the program to run
 
@@ -802,7 +835,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         public string MCodeAck { get; set; } = string.Empty;            // BOOL, with {index} = the M-code
         public string VeVariable { get; set; } = string.Empty;          // LREAL, with {index} = the VE variable
         public string AxisAbsCommand { get; set; } = string.Empty;      // ST_PLCOpenAxisCmd, with {axis}
-        public string AxisRelCommand { get; set; } = string.Empty;      // ST_PLCOpenAxisCmd, with {axis}
         public string AxisSetReference { get; set; } = string.Empty;    // BOOL, with {axis}; MDI mode only
         public string AxisClearReference { get; set; } = string.Empty;  // BOOL, with {axis}; MDI mode only
 
