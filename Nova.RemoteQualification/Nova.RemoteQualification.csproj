@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- FAT remote qualification: the 24-hour dry run and the log that is sent to ICT.
+       Start reading at DryRun.cs. -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <AssemblyName>Nova.RemoteQualification</AssemblyName>
+    <RootNamespace>Nova.RemoteQualification</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Teal.Library.Contracts\Teal.Library.Contracts.csproj" />
+    <ProjectReference Include="..\Teal.Library.Logger\Teal.Library.Log.csproj" />
+  </ItemGroup>
+</Project>
