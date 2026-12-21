@@ -29,12 +29,9 @@ namespace Nova.Wpf.App.Calibrations
     //    Cancel button -> throws away what was typed and shows the file again.
     //    Save button   -> writes the table to Data\Calibration\NeedleModule.csv,
     //                     then into the PLC's teach table (GVL_CalTeach.aNeedleModule).
-    //    Start button  -> tells the PLC's calibration manager "run calibration 3 on station n".
-    //    Abort button  -> tells the PLC's calibration manager to stop.
-    //    Reset button  -> tells the PLC's calibration manager to clear Done / Error.
     //
-    //  The PLC does the real work (moves, checks, result). This screen only sends the
-    //  buttons and shows what the PLC answers.
+    //  There is no Start here: the PLC has no calibration manager, so the needle module
+    //  calibration is not started from the HMI.
     //
     //  Every PLC variable name comes from Data\PlcSymbols.json (section Calibration).
     //  A blank name there means the PLC does not have that variable yet: the button
@@ -81,7 +78,7 @@ namespace Nova.Wpf.App.Calibrations
     }
 
     /// <summary>The Needle Module tab of Config &gt; Calibration: its buttons and its PLC talk.</summary>
-    public sealed class NeedleModuleCalibration : ObservableObject, IEditableTab, IActivatableTab
+    public sealed class NeedleModuleCalibration : ObservableObject, IEditableTab
     {
         // ------------------------------------------------------------------
         //  Fixed facts about this calibration
@@ -89,9 +86,6 @@ namespace Nova.Wpf.App.Calibrations
 
         public const string Title = "Needle Module Calibration";
         public const string Icon = "Crosshair";
-
-        /// <summary>The PLC's number for this calibration (E_Calibration.NeedleModule).</summary>
-        private const short CalibrationNumber = 3;
 
         private const string FileName = "NeedleModule.csv";
 
@@ -107,9 +101,6 @@ namespace Nova.Wpf.App.Calibrations
         /// </summary>
         private const int PlcRecordSize = 25;
 
-        /// <summary>How long a button bit is held TRUE in the PLC.</summary>
-        private const int ButtonPulseMilliseconds = 200;
-
         /// <summary>How long to wait for the PLC to confirm it stored the teach table.</summary>
         private const int PlcStoreTimeoutSeconds = 15;
 
@@ -119,26 +110,18 @@ namespace Nova.Wpf.App.Calibrations
         // ------------------------------------------------------------------
 
         private readonly TwincatPlcConnection _plc;              // reads / writes PLC variables
-        private readonly PlcSubscriptions _plcValues;            // values the PLC pushes to us
-        private readonly CalibrationManagerSymbols _manager;     // PLC names: GVL_Calibration
         private readonly CalibrationTeachSymbols _teach;         // PLC names: GVL_CalTeach
         private readonly IDialogService _dialog;                 // message boxes
         private readonly string _filePath;                       // ...\Data\Calibration\NeedleModule.csv
         private readonly string _legacyFilePath;                 // ...\Data\Calibration\NeedleModule.json (older installs)
 
-        private volatile IDisposable _followingPlcStatus;        // not null while the tab is on screen
-        private readonly object _readStatusLock = new object();
-
         public NeedleModuleCalibration(
             TwincatPlcConnection plc,
-            PlcSubscriptions plcValues,
             CalibrationSymbols plcNames,
             string dataDirectory,
             IDialogService dialog)
         {
             _plc = plc;
-            _plcValues = plcValues;
-            _manager = plcNames != null && plcNames.Manager != null ? plcNames.Manager : new CalibrationManagerSymbols();
             _teach = plcNames != null && plcNames.Teach != null ? plcNames.Teach : new CalibrationTeachSymbols();
             _dialog = dialog;
             _filePath = Path.Combine(dataDirectory ?? string.Empty, "Calibration", FileName);
@@ -148,17 +131,8 @@ namespace Nova.Wpf.App.Calibrations
             EditButton = new RelayCommand(EditButtonPressed);
             CancelButton = new RelayCommand(CancelButtonPressed);
             SaveButton = new AsyncRelayCommand(SaveButtonPressed);
-            StartButton = new AsyncRelayCommand(StartButtonPressed);
-            AbortButton = new AsyncRelayCommand(AbortButtonPressed);
-            ResetButton = new AsyncRelayCommand(ResetButtonPressed);
-
-            // When the PLC sends a new value, or the PLC connection comes or goes,
-            // read the calibration manager's status again.
-            _plcValues.ValueChanged += WhenPlcValueChanges;
-            _plcValues.LiveChanged += WhenPlcConnectionChanges;
 
             LoadTableFromFile();
-            ShowStatus(ReadStatusWhenNotFollowing());
         }
 
 
@@ -221,28 +195,6 @@ namespace Nova.Wpf.App.Calibrations
 
         public bool HasFileError => FileError.Length > 0;
 
-        private string _statusText = string.Empty;
-
-        /// <summary>The line at the bottom: what the PLC's calibration manager says.</summary>
-        public string StatusText
-        {
-            get { return _statusText; }
-            private set { SetProperty(ref _statusText, value); }
-        }
-
-        private string _statusColour = "Offline";
-
-        /// <summary>"Offline", "Idle", "Running", "Done" or "Error": the screen picks the text colour from it.</summary>
-        public string StatusColour
-        {
-            get { return _statusColour; }
-            private set { SetProperty(ref _statusColour, value); }
-        }
-
-        // What the PLC last reported (set by ShowStatus).
-        private bool _plcIsLive;
-        private bool _managerIsBusy;
-
 
         // ==================================================================
         //  The buttons, and when each one can be pressed
@@ -251,9 +203,6 @@ namespace Nova.Wpf.App.Calibrations
         public IRelayCommand EditButton { get; }
         public IRelayCommand CancelButton { get; }
         public IAsyncRelayCommand SaveButton { get; }
-        public IAsyncRelayCommand StartButton { get; }
-        public IAsyncRelayCommand AbortButton { get; }
-        public IAsyncRelayCommand ResetButton { get; }
 
         /// <summary>Edit: the file was read and we are not already editing.</summary>
         public bool CanPressEdit => !IsEditing && !HasFileError;
@@ -261,32 +210,11 @@ namespace Nova.Wpf.App.Calibrations
         /// <summary>Cancel and Save: only while editing.</summary>
         public bool CanPressSave => IsEditing;
 
-        /// <summary>
-        /// Start: the PLC has a calibration manager and is connected, no calibration is
-        /// running in the PLC's manager (this one or Camera Needle), the table is saved, and a
-        /// station is picked.
-        /// </summary>
-        public bool CanPressStart =>
-            ManagerIsInSymbolMap()
-            && _plcIsLive
-            && !_managerIsBusy
-            && !IsEditing
-            && SelectedStation != null;
-
-        /// <summary>Abort: only while the PLC's calibration manager is running something.</summary>
-        public bool CanPressAbort => _managerIsBusy;
-
-        /// <summary>Reset: whenever the PLC is connected.</summary>
-        public bool CanPressReset => _plcIsLive;
-
         /// <summary>Tells the screen to look at every Can... property again.</summary>
         private void RefreshButtons()
         {
             OnPropertyChanged(nameof(CanPressEdit));
             OnPropertyChanged(nameof(CanPressSave));
-            OnPropertyChanged(nameof(CanPressStart));
-            OnPropertyChanged(nameof(CanPressAbort));
-            OnPropertyChanged(nameof(CanPressReset));
         }
 
 
@@ -379,284 +307,10 @@ namespace Nova.Wpf.App.Calibrations
         }
 
 
-        // ==================================================================
-        //  START button
-        // ==================================================================
-
-        private async Task StartButtonPressed()
-        {
-            if (!CanPressStart)
-                return;
-
-            int station = SelectedStation.Station;
-            if (!_dialog.Confirm("Start the " + Title + " on Station " + station + "? The machine will move.", Title))
-                return;
-
-            try
-            {
-                await Task.Run(() =>
-                {
-                    CheckPlcIsConnected();
-
-                    // Tell the manager which calibration and which station, then press its Start.
-                    _plc.WriteSymbol(_manager.Select.Trim(), CalibrationNumber);
-                    _plc.WriteSymbol(_manager.Station.Trim(), (short)station);
-                    PulsePlcBit(_manager.Start);
-                });
-            }
-            catch (Exception ex)
-            {
-                _dialog.ShowError(ex.Message, Title);
-            }
-        }
-
-
-        // ==================================================================
-        //  ABORT button
-        // ==================================================================
-
-        private async Task AbortButtonPressed()
-        {
-            if (!PlcSymbolMap.Has(_manager.Abort))
-            {
-                _dialog.ShowError("Calibration.Manager.Abort is blank in Data\\" + PlcSymbolMap.FileName + ".", Title);
-                return;
-            }
-
-            try
-            {
-                await Task.Run(() =>
-                {
-                    CheckPlcIsConnected();
-                    PulsePlcBit(_manager.Abort);
-                });
-            }
-            catch (Exception ex)
-            {
-                _dialog.ShowError(ex.Message, Title);
-            }
-        }
-
-
-        // ==================================================================
-        //  RESET button
-        // ==================================================================
-
-        private async Task ResetButtonPressed()
-        {
-            if (!PlcSymbolMap.Has(_manager.Reset))
-            {
-                _dialog.ShowError("Calibration.Manager.Reset is blank in Data\\" + PlcSymbolMap.FileName + ".", Title);
-                return;
-            }
-
-            try
-            {
-                await Task.Run(() =>
-                {
-                    CheckPlcIsConnected();
-                    PulsePlcBit(_manager.Reset);
-                });
-            }
-            catch (Exception ex)
-            {
-                _dialog.ShowError(ex.Message, Title);
-            }
-        }
-
-
-        // ==================================================================
-        //  The tab comes into view / goes out of view
-        //  (called by the Calibration page)
-        // ==================================================================
-
-        /// <summary>The tab is now on screen: ask the PLC to send the manager's status to us.</summary>
-        public void Activate()
-        {
-            if (_followingPlcStatus == null)
-            {
-                var symbols = new List<KeyValuePair<string, Type>>
-                {
-                    new KeyValuePair<string, Type>(Trimmed(_manager.Busy), typeof(bool)),
-                    new KeyValuePair<string, Type>(Trimmed(_manager.Done), typeof(bool)),
-                    new KeyValuePair<string, Type>(Trimmed(_manager.Error), typeof(bool)),
-                    new KeyValuePair<string, Type>(Trimmed(_manager.Active), typeof(short)),
-                    new KeyValuePair<string, Type>(Trimmed(_manager.ActiveStation), typeof(short)),
-                    new KeyValuePair<string, Type>(Trimmed(_manager.Step), typeof(short)),
-                };
-
-                // Blank names are skipped by Follow.
-                _followingPlcStatus = _plcValues.Follow(symbols);
-            }
-
-            ReadStatusInBackground();
-        }
-
-        /// <summary>The tab is no longer on screen: stop following the manager's status.</summary>
-        public void Deactivate()
-        {
-            IDisposable following = _followingPlcStatus;
-            _followingPlcStatus = null;
-            if (following != null)
-                following.Dispose();
-        }
-
         /// <summary>Leaving the tab while editing throws the edit away (called by the Calibration page).</summary>
         public void CancelEdit()
         {
             CancelButtonPressed();
-        }
-
-
-        // ==================================================================
-        //  The PLC's calibration manager status
-        // ==================================================================
-
-        /// <summary>What the manager reports, read from the PLC.</summary>
-        private sealed class ManagerStatus
-        {
-            public bool IsLive;
-            public string NotLiveReason = string.Empty;
-            public bool IsBusy;
-            public bool IsDone;
-            public bool IsError;
-            public int Calibration;     // which calibration runs or ran last (0 = none)
-            public int Station;
-            public int Step;
-            public string Message = string.Empty;
-        }
-
-        /// <summary>Called by the PLC connection on its own thread: only start a read, never wait here.</summary>
-        private void WhenPlcValueChanges(object sender, string symbol)
-        {
-            if (_followingPlcStatus == null)
-                return;
-
-            if (IsSame(symbol, _manager.Busy) || IsSame(symbol, _manager.Done) || IsSame(symbol, _manager.Error)
-                || IsSame(symbol, _manager.Active) || IsSame(symbol, _manager.ActiveStation) || IsSame(symbol, _manager.Step))
-            {
-                ReadStatusInBackground();
-            }
-        }
-
-        private void WhenPlcConnectionChanges(object sender, EventArgs e)
-        {
-            ReadStatusInBackground();
-        }
-
-        private void ReadStatusInBackground()
-        {
-            Task.Run(() =>
-            {
-                try
-                {
-                    ManagerStatus status;
-                    lock (_readStatusLock)
-                    {
-                        status = _followingPlcStatus != null ? ReadStatusFromPlc() : ReadStatusWhenNotFollowing();
-                    }
-
-                    RunOnScreenThread(() => ShowStatus(status));
-                }
-                catch (Exception ex)
-                {
-                    Logger.WriteLog(LogType.Error, "PLC", "Calibration",
-                        "The Needle Module calibration status could not be read: " + ex.Message, ex.ToString());
-                }
-            });
-        }
-
-        private ManagerStatus ReadStatusWhenNotFollowing()
-        {
-            return new ManagerStatus { NotLiveReason = "Waiting for the PLC." };
-        }
-
-        /// <summary>Reads the manager's status. Runs on a worker thread.</summary>
-        private ManagerStatus ReadStatusFromPlc()
-        {
-            if (!_plcValues.IsLive)
-                return new ManagerStatus { NotLiveReason = _plcValues.NotLiveReason ?? "PLC not connected" };
-
-            var status = new ManagerStatus();
-            status.IsLive = true;
-            status.IsBusy = _plcValues.Get<bool>(Trimmed(_manager.Busy));
-            status.IsDone = _plcValues.Get<bool>(Trimmed(_manager.Done));
-            status.IsError = _plcValues.Get<bool>(Trimmed(_manager.Error));
-            status.Calibration = _plcValues.Get<short>(Trimmed(_manager.Active));
-            status.Station = _plcValues.Get<short>(Trimmed(_manager.ActiveStation));
-            status.Step = _plcValues.Get<short>(Trimmed(_manager.Step));
-
-            // The message is text, so it is read once each time the status changes.
-            if (PlcSymbolMap.Has(_manager.Message))
-            {
-                try
-                {
-                    status.Message = (Convert.ToString(_plc.ReadSymbol(_manager.Message.Trim())) ?? string.Empty).Trim();
-                }
-                catch (Exception)
-                {
-                    status.Message = string.Empty;
-                }
-            }
-
-            return status;
-        }
-
-        /// <summary>Puts the status on screen. Runs on the screen thread.</summary>
-        private void ShowStatus(ManagerStatus status)
-        {
-            if (!ManagerIsInSymbolMap())
-            {
-                _plcIsLive = false;
-                _managerIsBusy = false;
-                StatusColour = "Offline";
-                StatusText = "Calibration.Manager (Select, Station, Start) is blank in Data\\" + PlcSymbolMap.FileName
-                    + ": the PLC has no calibration manager.";
-                RefreshButtons();
-                return;
-            }
-
-            _plcIsLive = status.IsLive;
-            _managerIsBusy = status.IsLive && status.IsBusy;
-
-            if (!status.IsLive)
-            {
-                StatusColour = "Offline";
-                StatusText = status.NotLiveReason.Length > 0 ? status.NotLiveReason : "Waiting for the PLC.";
-                RefreshButtons();
-                return;
-            }
-
-            if (status.IsBusy) StatusColour = "Running";
-            else if (status.IsError) StatusColour = "Error";
-            else if (status.IsDone) StatusColour = "Done";
-            else StatusColour = "Idle";
-
-            // e.g. "Needle Module, Station 2, step 40: Moving to the sensor"
-            string what = string.Empty;
-            if (status.Calibration >= 1)
-            {
-                what = CalibrationName(status.Calibration) + ", Station " + status.Station;
-                if (status.IsBusy)
-                    what = what + ", step " + status.Step;
-            }
-
-            if (what.Length == 0 && status.Message.Length == 0) StatusText = "No calibration is running.";
-            else if (status.Message.Length == 0) StatusText = what;
-            else if (what.Length == 0) StatusText = status.Message;
-            else StatusText = what + ": " + status.Message;
-
-            RefreshButtons();
-        }
-
-        /// <summary>The manager runs other calibrations too; this names the one it reports.</summary>
-        private static string CalibrationName(int number)
-        {
-            if (number == 1) return "9-Point";
-            if (number == 2) return "5-Axis";
-            if (number == 3) return "Needle Module";
-            if (number == 4) return "Camera Needle";
-            return "Calibration " + number;
         }
 
 
@@ -1002,45 +656,15 @@ namespace Nova.Wpf.App.Calibrations
         //  Small helpers
         // ==================================================================
 
-        /// <summary>True when the symbol map names the manager's Select, Station and Start.</summary>
-        private bool ManagerIsInSymbolMap()
-        {
-            return PlcSymbolMap.Has(_manager.Select) && PlcSymbolMap.Has(_manager.Station) && PlcSymbolMap.Has(_manager.Start);
-        }
-
         private void CheckPlcIsConnected()
         {
             if (!_plc.IsConnected)
                 throw new InvalidOperationException("the PLC at " + _plc.Address + " is not reachable or not in Run");
         }
 
-        /// <summary>Sets a PLC bit TRUE for 200 ms, then FALSE again: the PLC acts on the change to TRUE.</summary>
-        private void PulsePlcBit(string symbol)
-        {
-            _plc.WriteSymbol(symbol.Trim(), true);
-            try
-            {
-                Thread.Sleep(ButtonPulseMilliseconds);
-            }
-            finally
-            {
-                _plc.WriteSymbol(symbol.Trim(), false);
-            }
-        }
-
         private bool ReadPlcBool(string symbol)
         {
             return Convert.ToBoolean(_plc.ReadSymbol(symbol.Trim()));
-        }
-
-        private static string Trimmed(string symbol)
-        {
-            return (symbol ?? string.Empty).Trim();
-        }
-
-        private static bool IsSame(string symbol, string mapName)
-        {
-            return PlcSymbolMap.Has(mapName) && string.Equals(symbol, mapName.Trim(), StringComparison.OrdinalIgnoreCase);
         }
 
         /// <summary>Accepts "1.5" and the PC's own way of writing numbers (e.g. "1,5"). Blank = 0.</summary>
@@ -1060,15 +684,6 @@ namespace Nova.Wpf.App.Calibrations
         private static string NumberAsText(double value)
         {
             return value.ToString("0.######", CultureInfo.InvariantCulture);
-        }
-
-        private static void RunOnScreenThread(Action action)
-        {
-            Application app = Application.Current;
-            if (app == null || app.Dispatcher.CheckAccess())
-                action();
-            else
-                app.Dispatcher.BeginInvoke(action);
         }
     }
 }

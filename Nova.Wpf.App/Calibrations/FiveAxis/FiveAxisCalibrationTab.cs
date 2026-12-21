@@ -42,8 +42,8 @@ namespace Nova.Wpf.App.Calibrations
     //  it moves the axes through TwincatFiveAxisMotion and talks to the vision PC itself.
     //  This class only starts it, stops it and shows what it reports.
     //
-    //  It stands on its own: it does not use the PLC's calibration manager (GVL_Calibration),
-    //  the PLC's teach tables (GVL_CalTeach) or any other calibration tab, and they do not use it.
+    //  It stands on its own: it does not use the PLC's teach tables (GVL_CalTeach) or any other
+    //  calibration tab, and they do not use it.
     //
     //  Each station (1 and 2) has two tables:
     //    Translation: point1 .. point11,  X / Y / Z  (point1 .. point9 move X / Y; point10 and point11 are Z0 + 1 mm and Z0 - 1 mm)

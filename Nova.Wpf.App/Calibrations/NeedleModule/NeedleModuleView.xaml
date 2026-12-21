@@ -62,50 +62,6 @@
                 </StackPanel>
             </Grid>
 
-            <!-- Row 2: the station to run, and the Start / Abort / Reset buttons -->
-            <Grid DockPanel.Dock="Top" Margin="2,0,2,10">
-                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock Text="Station" VerticalAlignment="Center" Margin="0,0,8,0"
-                               Foreground="{DynamicResource SecondaryTextBrush}"
-                               FontSize="{DynamicResource Nova.FontSize.Caption}"/>
-                    <ComboBox Width="150" VerticalContentAlignment="Center"
-                              ItemsSource="{Binding Stations}"
-                              SelectedItem="{Binding SelectedStation, Mode=TwoWay}"
-                              DisplayMemberPath="Name"/>
-                </StackPanel>
-
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Style="{StaticResource Nova.ButtonSuccess}" Content="Start"
-                            Command="{Binding StartButton}" IsEnabled="{Binding CanPressStart}"/>
-                    <Button Style="{StaticResource Nova.ButtonDanger}" Margin="8,0,0,0" Content="Abort"
-                            Command="{Binding AbortButton}" IsEnabled="{Binding CanPressAbort}"/>
-                    <Button Style="{StaticResource Nova.ButtonOutline}" Margin="8,0,0,0" Content="Reset"
-                            Command="{Binding ResetButton}" IsEnabled="{Binding CanPressReset}"/>
-                </StackPanel>
-            </Grid>
-
-            <!-- Bottom line: what the PLC's calibration manager says, coloured by StatusColour -->
-            <TextBlock DockPanel.Dock="Bottom" Margin="2,10,2,0" TextWrapping="Wrap"
-                       FontSize="{DynamicResource Nova.FontSize.Caption}"
-                       Text="{Binding StatusText}">
-                <TextBlock.Style>
-                    <Style TargetType="TextBlock">
-                        <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding StatusColour}" Value="Running">
-                                <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding StatusColour}" Value="Done">
-                                <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}"/>
-                            </DataTrigger>
-                            <DataTrigger Binding="{Binding StatusColour}" Value="Error">
-                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </TextBlock.Style>
-            </TextBlock>
-
             <!-- The file could not be read (red) -->
             <TextBlock DockPanel.Dock="Top" Margin="2,0,2,10" TextWrapping="Wrap"
                        Foreground="{DynamicResource DangerBrush}"

@@ -814,7 +814,7 @@ namespace Nova.Wpf.App
             //
             // The 5 axis calibration is the one the HMI runs itself (Master.Sequences\FiveAxisCalibration)
             // on the station's CNC channel. It stands on its own: only the 5-Axis tab uses it, and it uses
-            // neither the PLC's calibration manager nor any other calibration.
+            // no other calibration.
             services.AddSingleton(sp => new TwincatFiveAxisMotion(
                 sp.GetRequiredService<ICncChannelService>(),
                 plcMap.Cnc,
@@ -842,18 +842,16 @@ namespace Nova.Wpf.App
                 dataDirectory,
                 sp.GetRequiredService<IDialogService>()));
 
-            // Calibration > Camera Needle: the PLC's calibration manager (calibration 4) and its teach table.
+            // Calibration > Camera Needle: its teach table (GVL_CalTeach.aCameraNeedle), Edit / Save only.
             services.AddSingleton(sp => new Calibrations.CameraNeedleCalibration(
                 plc,
-                subscriptions,
                 plcMap.Calibration,
                 dataDirectory,
                 sp.GetRequiredService<IDialogService>()));
 
-            // Calibration > Needle Module: the PLC's calibration manager (calibration 3) and its teach table.
+            // Calibration > Needle Module: its teach table (GVL_CalTeach.aNeedleModule), Edit / Save only.
             services.AddSingleton(sp => new Calibrations.NeedleModuleCalibration(
                 plc,
-                subscriptions,
                 plcMap.Calibration,
                 dataDirectory,
                 sp.GetRequiredService<IDialogService>()));

@@ -45,7 +45,7 @@ Rename or implement a PLC variable and only this file changes.
 | `SequenceLog` | PLC to HMI | Running Log | `PlcSequenceLog` (`ST_SeqLog`) |
 | `CustomLog` | PLC to HMI | One CSV row per struct the PLC logs (production, calibration, ...) | `PlcCustomLogBridge` (`FB_CustomLog`) |
 | `Recipe` | HMI to PLC | Gantry and CNC positions | `TwincatRecipeService` |
-| `Calibration` | both | Config > Calibration: teach tables and the calibration manager | One class per tab in `Nova.Wpf.App\Calibrations\` (`NinePointCalibration`, `CameraNeedleCalibration`, `NeedleModuleCalibration`, `StaticDynamicCalibration`; `FiveAxisCalibrationTab` reads nothing here) |
+| `Calibration` | both | Config > Calibration: teach tables and the nine point | One class per tab in `Nova.Wpf.App\Calibrations\` (`NinePointCalibration`, `CameraNeedleCalibration`, `NeedleModuleCalibration`, `StaticDynamicCalibration`; `FiveAxisCalibrationTab` reads nothing here) |
 | `Cnc` | both | Setting > CNC: the CNC channel interface (`GVL_Channel_Interface.CNCData.CNC_Ch[n]`), jog, teach, positions; the 5 axis calibration's moves | `TwincatCncChannelService`, `TwincatCncAxisAdapter`, `TwincatFiveAxisMotion`, `TwincatRecipeService` |
 | `Io` | both | I/O Diagnostics, sensor dashboard | `TwincatDeviceIOService` |
 | `Process` | HMI to PLC | Glue alert level, buzzer mute, picture-check stop | `GlueWarningMonitor`, `PictureQuantityCheck` |
@@ -74,7 +74,7 @@ Not in that file, because the prebuilt Beckhoff library owns them:
 | Sequence log | Struct did not match; no symbols | `ST_SeqLog`, `MAIN.seqlog.aLog[1..10]` |
 | Digital I/O | Library names (`GVL.Inputs`), which this PLC does not declare | Through the library card: `GVL_Inputs.Inputs` / `GVL_Outputs.Outputs` named in `CardsConfiguration.json` (`InputArray`, `OutputArray`, `IOFirstIndex` 1, 225 / 188 points) |
 | Device Settings | Saved in HMI memory only | Written to `MAIN.runmode.eRequest`, door bypass and `BypassVariables.Maintenance_Station_n`, read back; the tab follows the PLC |
-| Calibration | `MAIN.calibcall` command/status structs that do not exist; then the 9 point programs `NinePointCalibration_StationN` | The calibration manager `GVL_Calibration` (select, station, Start / Abort / Reset) and the teach tables `GVL_CalTeach`, written from `Data\Calibration\*.json`; the 9 point runs through `GVL_NinePoint` (`NinePoint_Calibration`) instead of the manager |
+| Calibration | `MAIN.calibcall` command/status structs that do not exist; then the 9 point programs `NinePointCalibration_StationN` | The teach tables `GVL_CalTeach`, written from `Data\Calibration\*.csv`; the 9 point runs through `GVL_NinePoint` (`NinePoint`); no calibration manager |
 | CNC tab | Axes unmapped; `ST_CncRecipe` that does not exist; then `CNCData.Ch[n]`, which the PLC does not declare | Setting > CNC: every `UiToPlc` member of `GVL_Channel_Interface.CNCData.CNC_Ch[n]`, the whole `PlcToUi` as one notification; positions into `MAIN.recipe.Recipe[4/5]` (section 4b) |
 | HIVE unit counting | Never called | `PlcUnitDoneWatcher` on `Status.UnitDoneCount` (blank until the PLC has it) |
 | HIVE unit data (machine_data) | Not sent | One payload per finished unit: `HiveUnitDataBuilder` reads `Status.UnitDoneSerial`, `UnitRecord` and every `Parameters` entry while the PLC holds them; `HiveService.SendUnit` posts it (multipart, 2 s x 3; no 200/201 = downtime `X03IPOO-01`) |
@@ -119,7 +119,7 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
   by the file's values until someone saves.
 - **5 axis is not run by the PLC at all.** The HMI runs it itself (`Master.Sequences\FiveAxisCalibration`,
   with its own Start / Stop, no pause; SOP "Kinematic calibration SOP", the 36 image version). It is independent of every other
-  calibration: it does not read the PLC's calibration manager (`GVL_Calibration`) or teach tables (`GVL_CalTeach` has no
+  calibration: it does not read the PLC's teach tables (`GVL_CalTeach` has no
   `aFiveAxis`; `Calibration.Teach.FiveAxis` is blank), and Camera Needle / Needle Module no longer look at it. The 5 axis
   tables (translation point1..11 with X / Y / Z, rotation point12..36, stations 1 and 2) are HMI-only files (`FiveAxisTranslation.csv`,
   `FiveAxisRotation.csv`) and are not written to the PLC. A0 = 0 and C0 = 0 unless `FiveAxisSettings.json` sets
@@ -144,36 +144,28 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
     the old folder): `PlateSpacingMm`, `ImageWidth` and `ImageHeight` have no source: they are edited on the 5-Axis tab (Setup row) and Start refuses while they are 0. Motion settings: `AxisVelocity` (required, above 0), `AxisAcceleration` / `AxisDeceleration` / `AxisJerk` (0 = the axis's default), `SettleMs`, `MoveTimeoutMs`, `InPositionTolerance` and the axis names `AxisX`..`AxisC` (HMI names, or the G-code names B / C).
   - **Result** `Data\Calibration\FiveAxisResult_Station{n}.json`: K, D, M_hand_eye, Y_C0, rx, ry, X_A, Z_A, Lx, Lz, E per validation image,
     E max / average and warnings. The SOP gives no limit for E. Nothing is written to the PLC or to the CNC kinematics.
-- **9 point is not run by the manager either.** Its tab (`Calibrations\NinePoint\NinePointCalibration` and `NinePointView.xaml`,
-  symbol map `Calibration.NinePoint`) drives the PLC's `NinePoint_Calibration`
-  through `GVL_NinePoint` - the only HMI path for it. The PLC owns the calibration; the HMI writes
-  `nStation` and pulses `bStart` / `bStop` / `bReset` (200 ms), and after Start reads `stStatus.bBusy` / `bFailed` once: a refused
-  Start is shown as an error with the PLC's `sFailReason` (the HMI does not repeat the PLC's checks). It follows `stStatus`
-  (`ST_NinePointStatus`, 102 bytes; shows `sState`, `nStepNo`, `nCurrentPoint`, `nPointsOk`, and `sFailReason` in red when
-  `bFailed`, or while `bBusy` as the last alarm of the run) and `aPoints[1..9]` (`ST_NinePointPoint`, 168 bytes each) whole.
-  The grid step, motion and times are the PLC's persistent `GVL_NinePoint` values (`rGridStepX/Y`, ...): the HMI neither reads
-  nor writes them - change them in TwinCAT. The grid path `xMove[1..9]` / `yMove[1..9]` (ARRAY OF INT, symbol map
-  `Calibration.NinePoint.XMove` / `YMove`) is read once when the tab is shown. The sequence (BeckhoffSTD `NinePoint_Calibration`):
-  Z to the FOV height, then for each point X and then Y to start + the running sum of `xMove[n]` * `rGridStepX` /
-  `yMove[n]` * `rGridStepY`, settle (Z at FOV, B / C unmoved), vision `CAL,NP<station>,<point>[,X,Y]` (OK and no NG = point OK),
-  then X and Y back to the start. It runs only while the station's module is in AUTO_RUNNING with the run mode CALIBRATION, and
-  refuses a Start (reason in `stStatus.sFailReason`) when a channel is 0, a grid step or the velocity is 0, a CNC program runs, an
-  axis is not ready or the vision is not connected. The tab shows the Station box's station recipe only (five boxes, edited with
-  Edit / Save) and the nine points as numbered dots in a 3 x 3 grid, each at its column / row = the running sums of `xMove` /
-  `yMove` (point order when they cannot be read, with a note): grey = not done, outlined = in progress, green = `bVisionOk`,
-  red = vision answered NG (tooltip: actual X / Y, offset from point 1, reply).
-  PLC TODO: the sequence never writes `aPoints[n].nRow`, `nColumn`, `rCommandedX`, `rCommandedY` (the HMI does not use them);
-  step 1000 (Y back to the start) tests `_bXErr` instead of `_bYErr`; step 710 is unreachable.
-- **Checking the 9 point Start in TwinCAT.** The tab's Start writes `GVL_NinePoint.nStation` (INT) and then holds
-  `GVL_NinePoint.bStart` (BOOL, `GVLs\02_Handlers\09_NinePointCalibration\GVL_NinePoint`) TRUE for 200 ms. `NinePoint_Calibration`
-  (called directly from `MAIN`, no calibration manager in between) reads it in its first line, `rtStart(CLK := GVL_NinePoint.bStart)`.
-  Watch `GVL_NinePoint.bStart` online (it is only 200 ms: use a TwinCAT Scope trigger to be sure to catch it) and, as lasting proof
-  that the edge arrived, `GVL_NinePoint.nStation`, `stStatus.nStepNo` (0 -> 100) and `stStatus.bBusy`, or, when the PLC refused it,
-  `stStatus.bFailed` with `stStatus.sFailReason` (also shown on the HMI as an error after Start).
-- **Start** (the other calibrations) writes `GVL_Calibration.nSelect` and `nStation`, then pulses `bStart` (200 ms).
-  `FB_CalibrationManager` decides whether it runs (machine in MANUAL or AUTO_RUNNING) and reports `bBusy`,
-  `bDone`, `bError`, `nStep` and `sMessage`, which the tab shows. **Abort** and **Reset**
-  pulse `bAbort` / `bReset` (the manager only: the 5-Axis tab has its own Stop / Reset).
+- **9 point.** Its tab (`Calibrations\NinePoint\NinePointCalibration` and `NinePointView.xaml`, symbol map
+  `Calibration.NinePoint`) drives the PLC's `PROGRAM NinePoint` (called from `MAIN`) through `GVL_NinePoint`.
+  NinePoint takes the station's `GVL_CalTeach.aNinePoint[station]` (`rX, rY, rZ`), makes the nine points with its own path
+  (`x` / `y`, 5 mm), moves X, Y, then Z to each, triggers the vision and goes on when the answer contains '1'.
+  Added to NinePoint for the HMI (2026-12-21, nothing else in the sequence changed):
+  - step 100: the rising edge of `bStart` sends it once more through step 0 (so it takes the `nStation` just written), sets
+    `stStatus.bBusy`, clears `bDone` / `bFailed`; a Start while the station's module is not in AUTO_RUNNING with the run mode
+    CALIBRATION sets `bFailed` and `sFailReason`;
+  - step 1001: `bDone`, `nPointsOk` 9, back to step 0 for the next Start;
+  - `bStop` (while busy): `FUN_AuxCncSDStop` on X, Y and Z, back to step 0, `bFailed` "Stopped by the operator";
+  - `bReset` (not busy): clears the result;
+  - while busy: `nStepNo`, `nCurrentPoint` (`loop + 1`), `nPointsOk` (`loop`), `sState` (running / held).
+  The HMI writes `nStation`, pulses `bStart` / `bStop` / `bReset` (200 ms), waits up to 1.5 s after Start for `bBusy` or
+  `bFailed` (no answer is an error, never taken as a start), and follows `stStatus` (`ST_NinePointStatus`, 102 bytes). The PLC
+  has no per-point table or grid path, so `Points` / `XMove` / `YMove` are blank: the dots stand in point order and points
+  1 .. `nPointsOk` are green. The station data is `NinePoint.csv` only (`Station,X,Y,Z`, comma or tab separated), written on
+  Save as the 24-byte `ST_TeachNinePoint` (pack_mode 1).
+  PLC TODO: in NinePoint's `calibrationCheck` the `ELSIF` has no condition (it should be `ELSE`); a vision answer without '1'
+  waits for ever; a Stop during step 700 leaves the vision trigger open; `NinePoint_Calibration.TcPOU` is gone from the
+  folder but still in the `.plcproj`.
+- **There is no calibration manager.** `GVL_Calibration` / `FB_CalibrationManager` are not in the PLC and the HMI no longer
+  uses them: the Camera Needle and Needle Module tabs only Edit / Save their teach tables (no Start / Abort / Reset).
 - A new calibration: its `ST_Teach...` type and array in `GVL_CalTeach` and its entry in
   `E_Calibration` (PLC); a new folder in `Nova.Wpf.App\Calibrations\` with its class (copy the
   nearest one, e.g. `NeedleModuleCalibration`, and change its record layout), its view, its file,
@@ -238,7 +230,6 @@ Each is marked `PLC TODO` beside its entry in `PlcSymbols.json`.
 | 9a | Whether the last glue weighing was done by hand. | PD-17 cannot follow PD-10 (DFM slide 31). | `Glue.Weighing.IsManual` |
 | 10 | Process values for the parameter dashboard, held per unit and named as HIVE's machine_data keys (`front_nozzle_temperature`, `front_valve_unit_count`, ...). | No live values beside the spec limits; HIVE unit data goes out without the process parameters. | `Parameters` |
 | 11 | An ARRAY OF BOOL that disables the sensors, one element per `ESensor` member in the enum's order (`SensorDisable.Array`, lower bound in `FirstIndex`). The HMI writes TRUE to disable, FALSE to enable; only non-critical sensors are disabled. | Sensors cannot be disabled from the dashboard. | `SensorDisable` |
-| 12 | The manager's calibrations do not read `GVL_CalTeach` yet (the 9 point is done: `NinePoint_Calibration` reads `aNinePoint` and is run through `GVL_NinePoint`, not the manager): `FB_Cal_CameraNeedle.ReadRecipe` is TODO (they return "start position / recipe positions not available"), and `FB_Cal_FiveAxis` and `FB_Cal_Needle` answer "sequence not written yet". | The HMI writes and stores the teach tables and starts the calibration; the PLC then reports that message. | `Calibration.Manager`, `Calibration.Teach` |
 | 13 | Dispenser interface (purge, valve on/off, weighing). Valve on/off in `Dispensing_Stn_A_Auto` is a comment. | No dispenser screen. | new section |
 | 14 | Station 2 sequence (`Dispensing_Stn_B_Auto` is empty) and its recipe table. | Channel 2 positions go to `Recipe[5]`, which nothing reads. | `Cnc.Channels.2.RecipeGantry` |
 | 14a | Recipe tables for the Pre-Inspection / Post-Inspection positions: the sequences must read `Recipe[6]` (Pre) and `Recipe[7]` (Post), one table each for both channels. | The HMI writes both tables and nothing reads them. | `Cnc.PreInspectionRecipeGantry`, `Cnc.PostInspectionRecipeGantry` |

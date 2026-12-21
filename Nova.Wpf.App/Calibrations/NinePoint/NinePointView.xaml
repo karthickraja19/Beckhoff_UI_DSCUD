@@ -96,18 +96,14 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- Row 3: the selected station's start position (Edit / Save above) -->
+                <!-- Row 3: the selected station's taught position, GVL_CalTeach.aNinePoint[station] rX / rY / rZ (Edit / Save above) -->
                 <StackPanel Orientation="Horizontal" Margin="2,0,2,12">
-                    <TextBlock Text="Start X (mm)" Style="{StaticResource FieldLabel}"/>
+                    <TextBlock Text="X (mm)" Style="{StaticResource FieldLabel}"/>
                     <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.X, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                    <TextBlock Text="Start Y (mm)" Style="{StaticResource FieldLabel}"/>
+                    <TextBlock Text="Y (mm)" Style="{StaticResource FieldLabel}"/>
                     <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.Y, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                    <TextBlock Text="X channel" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.XChannel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                    <TextBlock Text="Y channel" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.YChannel, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                    <TextBlock Text="FOV Z (mm)" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.FovZ, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBlock Text="Z (mm)" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.Z, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                 </StackPanel>
 
                 <!-- A run needs AUTO and the run mode CALIBRATION -->
@@ -117,9 +113,8 @@
                            Text="{Binding AutoHint}"
                            Visibility="{Binding NeedsAuto, Converter={StaticResource BoolToVisibility}}"/>
 
-                <!-- The nine points as dots, each at its place in the 3 x 3 grid (from the PLC's xMove / yMove).
-                     Grey = not done, outlined = the point being worked on, green = Vision OK, red = vision NG.
-                     Hover a dot for its actual position, its offset from point 1 and the vision reply. -->
+                <!-- The nine points as dots, in point order. Grey = not done, outlined = the point being
+                     worked on, green = vision OK (points 1 .. stStatus.nPointsOk). -->
                 <Border Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="8" Padding="14,12"
                         BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                     <StackPanel HorizontalAlignment="Center">

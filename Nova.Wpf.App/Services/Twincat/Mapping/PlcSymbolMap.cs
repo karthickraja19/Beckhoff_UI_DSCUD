@@ -218,20 +218,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             add("Recipe.Gantry", Recipe.Gantry);
             add("Recipe.Robot", Recipe.Robot);
 
-            CalibrationManagerSymbols manager = Calibration.Manager ?? new CalibrationManagerSymbols();
-            add("Calibration.Manager.Select", manager.Select);
-            add("Calibration.Manager.Station", manager.Station);
-            add("Calibration.Manager.Start", manager.Start);
-            add("Calibration.Manager.Abort", manager.Abort);
-            add("Calibration.Manager.Reset", manager.Reset);
-            add("Calibration.Manager.Busy", manager.Busy);
-            add("Calibration.Manager.Done", manager.Done);
-            add("Calibration.Manager.Error", manager.Error);
-            add("Calibration.Manager.Active", manager.Active);
-            add("Calibration.Manager.ActiveStation", manager.ActiveStation);
-            add("Calibration.Manager.Step", manager.Step);
-            add("Calibration.Manager.Message", manager.Message);
-
             CalibrationTeachSymbols teach = Calibration.Teach ?? new CalibrationTeachSymbols();
             add("Calibration.Teach.NinePoint", teach.NinePoint);
             add("Calibration.Teach.FiveAxis", teach.FiveAxis);
@@ -509,9 +495,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
     public sealed class CalibrationSymbols
     {
-        /// <summary>The PLC's calibration manager (GVL_Calibration): what to run, its buttons and its status.</summary>
-        public CalibrationManagerSymbols Manager { get; set; } = new CalibrationManagerSymbols();
-
         /// <summary>The PLC's taught calibration positions (GVL_CalTeach), written from Data\Calibration\*.json.</summary>
         public CalibrationTeachSymbols Teach { get; set; } = new CalibrationTeachSymbols();
 
@@ -640,29 +623,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         public bool IsMapped => PlcSymbolMap.Has(DoneCount)
             && (Results ?? new Dictionary<string, ParameterSymbol>()).Values.Any(r => r != null && PlcSymbolMap.Has(r.Symbol));
-    }
-
-    /// <summary>
-    /// The calibration manager, FB_CalibrationManager: the only thing the HMI talks to for
-    /// running a calibration. The buttons are rising edges the PLC does not clear.
-    /// </summary>
-    public sealed class CalibrationManagerSymbols
-    {
-        // HMI to PLC
-        public string Select { get; set; } = string.Empty;          // INT: E_Calibration (1 nine point, 2 five axis, 3 needle, 4 camera needle)
-        public string Station { get; set; } = string.Empty;         // INT: 1..4
-        public string Start { get; set; } = string.Empty;           // BOOL, rising edge
-        public string Abort { get; set; } = string.Empty;           // BOOL, rising edge
-        public string Reset { get; set; } = string.Empty;           // BOOL, rising edge: clears Done / Error
-
-        // PLC to HMI
-        public string Busy { get; set; } = string.Empty;            // BOOL
-        public string Done { get; set; } = string.Empty;            // BOOL
-        public string Error { get; set; } = string.Empty;           // BOOL
-        public string Active { get; set; } = string.Empty;          // INT: the calibration running or run last
-        public string ActiveStation { get; set; } = string.Empty;   // INT
-        public string Step { get; set; } = string.Empty;            // INT
-        public string Message { get; set; } = string.Empty;         // STRING(80)
     }
 
     /// <summary>
