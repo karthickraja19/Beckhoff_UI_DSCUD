@@ -26,14 +26,12 @@ namespace Nova.Wpf.App.Services.Twincat
     {
         public int S_NO;
 
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string Machine_Name;
-
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 101)] public string Barcode;
 
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 101)] public string Station;
 
         public double CycleTime;
 
-        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 10)] public string Result;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 11)] public string Result;
     }
 }

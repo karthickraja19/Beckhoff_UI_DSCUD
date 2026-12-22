@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -94,8 +94,9 @@ namespace Nova.Wpf.App.Services.Twincat
             int channel = Channel(station);
             TimeSpan timeout = TimeSpan.FromMilliseconds(Math.Max(1000, s.MoveTimeoutMs));
 
-            // 1. Axis enable (the one bit of every CNC axis).
-            await _channels.SetAxesEnabledAsync(true).ConfigureAwait(false);
+            // 1. The five axes on, each on its own (returns at once for one that is on already).
+            foreach (string axisName in new[] { s.AxisX, s.AxisY, s.AxisZ, s.AxisB, s.AxisC })
+                await _channels.SetAxisEnabledAsync(channel, AxisIndex(axisName), true, token).ConfigureAwait(false);
 
             // 2. Auto mode (returns at once when the channel is already in it).
             await _channels.SelectModeAsync(channel, CncMode.Auto, ModeTimeout, token).ConfigureAwait(false);
@@ -125,7 +126,7 @@ namespace Nova.Wpf.App.Services.Twincat
                 Jerk = s.AxisJerk,
             };
 
-            CncCommandStatus result = await _channels.MoveAxisAsync(channel, axis, false, move, timeout, token).ConfigureAwait(false);
+            CncCommandStatus result = await _channels.MoveAxisAsync(channel, axis, move, timeout, token).ConfigureAwait(false);
 
             if (result.Error)
                 throw new InvalidOperationException("axis " + axisName + " of CNC channel " + channel + " reported error " + result.ErrorId + " moving to " + position);

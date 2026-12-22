@@ -284,18 +284,18 @@ namespace Nova.Alarm
         }
 
         /// <summary>
-        /// One row in the alarm CSV (<c>C:\TEAL_Log_Data\AlarmLog</c>): Station = the alarm's
-        /// type, Message = event, code and description, ErrorMessage = how long it lasted
-        /// (on an end row). Logger.WriteLog never throws.
+        /// One row in the alarm CSV (<c>C:\TEAL_Log_Data\AlarmLog</c>):
+        /// AlarmCode,AlarmDescription,Time,Shift. For an AlarmError, Logger.WriteLog writes only
+        /// its stationName (the code here) and errorMessage (the description), and adds the time
+        /// and shift itself; moduleName and message are not written. It never throws.
         /// </summary>
         private static void WriteAlarmLog(string state, AlarmRecord alarm)
         {
-            string duration = alarm.EndTime.HasValue
-                ? "Duration " + (alarm.EndTime.Value - alarm.StartTime).ToString(@"hh\:mm\:ss")
-                : "";
+            string description = state + " - " + alarm.ErrorType + " - " + alarm.ErrorDetail;
+            if (alarm.EndTime.HasValue)
+                description += " - Duration " + (alarm.EndTime.Value - alarm.StartTime).ToString(@"hh\:mm\:ss");
 
-            Logger.WriteLog(LogType.AlarmError, "Alarm", alarm.ErrorType ?? "",
-                state + " " + alarm.ErrorCode + " - " + alarm.ErrorDetail, duration);
+            Logger.WriteLog(LogType.AlarmError, stationName: alarm.ErrorCode, errorMessage: description);
         }
 
         private static void LogError(string message, Exception ex)

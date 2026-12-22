@@ -694,6 +694,40 @@ namespace Master.Repository
                 cmd.ExecuteNonQuery();
             }
         }
+
+        public void DeleteCustomLogDataBefore(DateTime retentionDate)
+        {
+            // Only the custom logs' tables: their name prefix and their LogTime column.
+            const string tablesQuery = @"SELECT QUOTENAME(t.name) FROM sys.tables t
+                             WHERE t.schema_id = SCHEMA_ID(N'dbo') AND LEFT(t.name, LEN(@Prefix)) = @Prefix
+                             AND COL_LENGTH(N'[dbo].' + QUOTENAME(t.name), N'LogTime') IS NOT NULL";
+
+            using (SqlConnection conn = new SqlConnection(_connectionString))
+            {
+                conn.Open();
+                List<string> tables = new List<string>();
+                using (SqlCommand cmd = new SqlCommand(tablesQuery, conn))
+                {
+                    cmd.Parameters.AddWithValue("@Prefix", CustomLogRepository.TablePrefix);
+                    using (SqlDataReader reader = cmd.ExecuteReader())
+                        while (reader.Read())
+                            tables.Add(reader.GetString(0));
+                }
+
+                // In parts, so new rows are not kept waiting by one long delete.
+                foreach (string table in tables)
+                {
+                    using (SqlCommand cmd = new SqlCommand("DELETE TOP (2000) FROM [dbo]." + table + " WHERE [LogTime] < @RetentionDate", conn))
+                    {
+                        cmd.Parameters.Add("@RetentionDate", SqlDbType.DateTime2).Value = retentionDate.Date;
+                        while (cmd.ExecuteNonQuery() > 0)
+                        {
+                        }
+                    }
+                }
+            }
+        }
+
         public void DeleteShiftStatusDataBefore(DateTime retentionDate)
         {
             string query = @"DELETE FROM [TEAL_Master].[dbo].[ShiftData]

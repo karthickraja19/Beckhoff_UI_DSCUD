@@ -36,6 +36,12 @@ namespace Nova.Wpf.App.Services.Twincat
     /// </list>
     /// A figure whose variable is blank in the map is left out (shown as unknown), never made up.
     /// </remarks>
+    //
+    // PLC TODO: every Glue variable is still blank in Data\PlcSymbols.json - the D-SCUD PLC has no
+    // weighing-module sequence, no glue counters per gantry, no pot-life / nozzle hours and no
+    // regression. Until one is mapped this service is not registered (App.xaml.cs: plcMap.Glue.IsMapped)
+    // and Data > Glue / Health and Home's glue panel say not connected. The list of what each
+    // tab needs is at the top of Nova.ViewModels\Pages\Data\AudioDataViewModel.Glue.cs and .Health.cs.
     public sealed class TwincatDispenserDataService : IDispenserDataService
     {
         public const string WeighingKind = "GlueWeighing";

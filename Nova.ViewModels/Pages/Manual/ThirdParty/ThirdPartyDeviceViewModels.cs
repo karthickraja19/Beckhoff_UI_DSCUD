@@ -125,7 +125,9 @@ namespace Nova.ViewModels.Pages.Manual
                 Number("Turns", "TurnsB", "r"),
                 Number("Air Pressure", "AirPressureB", "Mpa"));
 
-            AddReadings("As the dispenser reports",
+            // In the left column, under the buttons: the right column already holds the Dispenser and
+            // Side A / Side B cards, and this long card there made the page scroll.
+            AddReadings("As the dispenser reports", true,
                 Number("Ratio", "ReportedRatio", "", 1),
                 Number("Time", "ReportedTime", "s", 1),
                 Number("Time speed", "ReportedTimeSpeed", "µl/s", 1),

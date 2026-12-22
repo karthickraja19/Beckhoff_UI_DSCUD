@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -116,12 +116,12 @@ namespace Nova.ViewModels.Pages.Recipe
 
         private const string PositionColumn = "Position";
 
-        // Fixed widths: 28 value columns do not fit the card, so the table scrolls sideways.
+        // Fixed value widths: 28 value columns do not fit the card, so the table scrolls sideways.
+        // The position column's is its least: the view widens it to its longest name.
         private const double PositionColumnWidth = 110;
         private const double ValueColumnWidth = 80;
 
-        // The view's row of axis names over the table is sized from these, to sit on the columns.
-        public double NameColumnWidth => PositionColumnWidth;
+        // The view's row of axis names over the table is sized from this, to sit on the columns.
         public double AxisGroupWidth => 4 * ValueColumnWidth;
 
         public CNCRecipeViewModel(
@@ -592,7 +592,7 @@ namespace Nova.ViewModels.Pages.Recipe
 
             try
             {
-                // A CNC axis: keys off, then Cycle Stop and Reset (the PLC latches its jog key).
+                // Jog bits off: the PLC stops the axis.
                 await axis.JogStopAsync();
             }
             catch (Exception ex)
@@ -623,8 +623,8 @@ namespace Nova.ViewModels.Pages.Recipe
             AxisStatusSnapshot status = axis.ReadStatus();
             if (status == null || !status.IsEnabled)
             {
-                // The CNC axes are enabled together by one PLC BOOL and this tab is the only
-                // place that needs them, so it asks for them; a servo is enabled on its own tab.
+                // A CNC axis is switched on here by jogging it - this axis only, the others stay
+                // as they are; a servo is enabled on its own tab.
                 if (!_cncAxisIds.Contains(axis.ComponentId) || !await axis.EnableAsync())
                 {
                     _dialogService.ShowError("Servo is disabled for axis " + item.Servo + ".", "CNC");

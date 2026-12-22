@@ -9,6 +9,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using Nova.RemoteQualification;
 using Teal.Library.Contracts.Models;
 using Teal.Library.Log;
 
@@ -114,7 +115,7 @@ namespace Nova.Hive
         public void Send(HiveStateChange change)
         {
             string json = HivePayload.MachineState(change, _settings);
-            WriteRemoteQualificationLog("MachineState", json);
+            QualificationLog.SaveState(json, change.Time);
             Queue("machinestate", json, change);
         }
 
@@ -146,7 +147,7 @@ namespace Nova.Hive
         public void SendUnit(HiveUnitData unit)
         {
             string json = HivePayload.MachineData(unit);
-            WriteRemoteQualificationLog("MachineData", json);
+            QualificationLog.SaveUnit(json, unit.OutputTime);
 
             if (!_settings.Enabled)
             {
@@ -257,33 +258,13 @@ namespace Nova.Hive
             }
         }
 
-        /// <summary>
-        /// S2.4 Extra Log for HIVE Remote Qualification: while Remote Qualification is ON,
-        /// each machine_state and machine_data payload is also written to its own folder
-        /// under the HIVE log - plain JSON, one full payload per line. Sequence 0 only: data
-        /// from other sequences must not be in this log.
-        /// </summary>
-        private void WriteRemoteQualificationLog(string kindFolder, string json)
-        {
-            try
-            {
-                if (_settings.RemoteQualification == null || !_settings.RemoteQualification() || _settings.Sequence != 0)
-                    return;
-
-                string folder = Path.Combine(_settings.LogFolder, "RemoteQualification", kindFolder);
-                Directory.CreateDirectory(folder);
-                File.AppendAllText(Path.Combine(folder, DateTime.Now.ToString("yyyyMMdd") + ".log"), json + Environment.NewLine);
-            }
-            catch (Exception ex)
-            {
-                Logger.WriteLog(LogType.Error, "Hive", "Log", "Could not write the remote qualification log: " + ex.Message, ex.ToString());
-            }
-        }
-
         /// <summary>Queues one cleared alarm for the gateway.</summary>
-        public void SendError(HiveError error, DateTime occurred, DateTime resolved)
+        /// <param name="hiveState">The HIVE state the alarm belongs to, for the remote qualification log.</param>
+        public void SendError(HiveError error, DateTime occurred, DateTime resolved, int hiveState)
         {
-            Queue("errordata", HivePayload.ErrorData(error, occurred, resolved), null);
+            string json = HivePayload.ErrorData(error, occurred, resolved);
+            QualificationLog.SaveError(json, resolved, hiveState);
+            Queue("errordata", json, null);
         }
 
         private void Queue(string kind, string json, HiveStateChange change, List<string> files = null)

@@ -170,6 +170,37 @@ namespace Nova.Wpf.App.Services.Twincat
         }
 
         /// <summary>
+        /// One unit of the 24-hour dry run (remote qualification). Its serial number and times
+        /// come from <paramref name="dryRun"/>, its result and station from the PLC's DryRun log.
+        /// </summary>
+        public HiveUnitData BuildDryRunUnit(Nova.RemoteQualification.DryRunUnit dryRun, bool pass, int? station)
+        {
+            var unit = new HiveUnitData
+            {
+                UnitSn = dryRun.SerialNumber,
+                Pass = pass,
+                InputTime = dryRun.InputTime,
+                OutputTime = dryRun.OutputTime,
+            };
+
+            unit.Data["unit_ct"] = dryRun.UnitCycleTime;
+            unit.Data["output_ct"] = dryRun.OutputCycleTime;
+            if (station.HasValue)
+                unit.Data["head_id"] = station.Value;
+
+            AddMachineKeys(unit);
+            unit.Serials["mac_addr"] = dryRun.MacAddress;
+            if (pass)
+                unit.Serials["failure_code"] = "NA";
+
+            AddParameters(unit);
+            AddConsumables(unit);
+            AddGlueFigures(unit);
+            AddLimits(unit);
+            return unit;
+        }
+
+        /// <summary>
         /// The payload of one audit result that is not a finished unit: a CCD repeatability
         /// delta (S3.4) or a pose calibration (S3.5). It carries this machine's own keys, the
         /// given values, and the limits of the Spec Limits rows of the same names -

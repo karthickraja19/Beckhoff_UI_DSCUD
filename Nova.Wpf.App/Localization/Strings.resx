@@ -3460,4 +3460,28 @@ Prior approval must be obtained from CM/BUD. A second approver swipes their badg
   <data name="Txt_HealthStatus" xml:space="preserve">
     <value>Health Status</value>
   </data>
+  <data name="Txt_SetValue" xml:space="preserve">
+    <value>Set Value</value>
+  </data>
+  <data name="Txt_StdDev" xml:space="preserve">
+    <value>Std Dev</value>
+  </data>
+  <data name="Txt_Variance" xml:space="preserve">
+    <value>Variance</value>
+  </data>
+  <data name="Txt_AxisCoordinateData" xml:space="preserve">
+    <value>Axis Point Data</value>
+  </data>
+  <data name="Txt_AxisTrendAnalysis" xml:space="preserve">
+    <value>Axis Point Trend Analysis</value>
+  </data>
+  <data name="Txt_AxisTrendChart" xml:space="preserve">
+    <value>Axis Point Trend Chart</value>
+  </data>
+  <data name="Txt_Product" xml:space="preserve">
+    <value>Product</value>
+  </data>
+  <data name="Txt_StationID" xml:space="preserve">
+    <value>Station ID</value>
+  </data>
 </root>

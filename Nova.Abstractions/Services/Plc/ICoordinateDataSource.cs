@@ -27,6 +27,12 @@ namespace Nova.Abstractions.Services
         public double? Lsl { get; set; }
 
         public double? Usl { get; set; }
+
+        /// <summary>The station profile's product type when the coordinate was recorded (Data > Axis "Product").</summary>
+        public string Product { get; set; }
+
+        /// <summary>The station profile's station ID when the coordinate was recorded (Data > Axis "Station ID").</summary>
+        public string Station { get; set; }
     }
 
     /// <summary>

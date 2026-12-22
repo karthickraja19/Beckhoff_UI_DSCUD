@@ -1,4 +1,5 @@
-﻿using System.Windows;
+﻿using System;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using Nova.ViewModels.Pages.Recipe;
@@ -25,6 +26,29 @@ namespace Nova.Wpf.App.Views.Pages.Recipe
             // scrolling arrives here as well.
             if (e.OriginalSource is ScrollViewer viewer && ReferenceEquals(viewer.TemplatedParent, sender))
                 AxisHeader.ScrollToHorizontalOffset(e.HorizontalOffset);
+        }
+
+        /// <summary>
+        /// The position column is as wide as its longest name (the columns cannot be dragged); the
+        /// width the view model gives it is the least it gets. The blank cell over it follows.
+        /// </summary>
+        private void RecipeGrid_LayoutUpdated(object sender, EventArgs e)
+        {
+            if (RecipeGrid.Columns.Count == 0)
+                return;
+
+            DataGridColumn names = RecipeGrid.Columns[0];
+            if (!names.Width.IsAuto)
+            {
+                // Also after the columns are made again.
+                names.MinWidth = names.Width.Value;
+                names.Width = DataGridLength.Auto;
+                return;
+            }
+
+            // Only on a change: setting it asks for another layout.
+            if (names.ActualWidth > 0 && !(Math.Abs(NameHeader.Width - names.ActualWidth) < 0.5))
+                NameHeader.Width = names.ActualWidth;
         }
 
         private void JogPositive_PreviewMouseDown(object sender, MouseButtonEventArgs e)

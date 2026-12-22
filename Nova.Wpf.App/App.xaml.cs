@@ -9,6 +9,7 @@ using Master.Configuration;
 using Master.Configuration.Model;
 using Nova.Core.Comm;
 using Nova.Hive;
+using Nova.RemoteQualification;
 using Nova.Core.Config;
 using Nova.Core.Services;
 using Nova.ViewModels.Auth;
@@ -610,6 +611,7 @@ namespace Nova.Wpf.App
                 services.AddSingleton(database.Production);
                 services.AddSingleton(database.ProductionRecorder);
                 services.AddSingleton(database.Reports);
+                services.AddSingleton(database.CustomLogs);
             }
             else
             {
@@ -814,7 +816,7 @@ namespace Nova.Wpf.App
             //
             // The 5 axis calibration is the one the HMI runs itself (Master.Sequences\FiveAxisCalibration)
             // on the station's CNC channel. It stands on its own: only the 5-Axis tab uses it, and it uses
-            // neither the PLC's calibration manager nor any other calibration.
+            // no other calibration.
             services.AddSingleton(sp => new TwincatFiveAxisMotion(
                 sp.GetRequiredService<ICncChannelService>(),
                 plcMap.Cnc,
@@ -842,18 +844,16 @@ namespace Nova.Wpf.App
                 dataDirectory,
                 sp.GetRequiredService<IDialogService>()));
 
-            // Calibration > Camera Needle: the PLC's calibration manager (calibration 4) and its teach table.
+            // Calibration > Camera Needle: its teach table (GVL_CalTeach.aCameraNeedle), Edit / Save only.
             services.AddSingleton(sp => new Calibrations.CameraNeedleCalibration(
                 plc,
-                subscriptions,
                 plcMap.Calibration,
                 dataDirectory,
                 sp.GetRequiredService<IDialogService>()));
 
-            // Calibration > Needle Module: the PLC's calibration manager (calibration 3) and its teach table.
+            // Calibration > Needle Module: its teach table (GVL_CalTeach.aNeedleModule), Edit / Save only.
             services.AddSingleton(sp => new Calibrations.NeedleModuleCalibration(
                 plc,
-                subscriptions,
                 plcMap.Calibration,
                 dataDirectory,
                 sp.GetRequiredService<IDialogService>()));
@@ -907,18 +907,28 @@ namespace Nova.Wpf.App
                 plcMap.SequenceLog.Entries));
 
             // The PLC's custom logs: each row the PLC logs is written by its CustomLogs entry.
-            // The production log's rows are also saved in [ProductionData] (ProductionLogRecorder);
-            // without a database the rows only go to the CSV.
+            // Each row is also saved in the database: CustomLogDatabase picks the table from the model.
+            // Without a database the rows only go to the CSV.
             bool productionLogFeedsDatabase = plcMap.CustomLog.Logs != null
-                && plcMap.CustomLog.Logs.Any(l => string.Equals(l.Key, ProductionLogRecorder.LogKey, StringComparison.OrdinalIgnoreCase)
+                && plcMap.CustomLog.Logs.Any(l => string.Equals(l.Key, CustomLogDatabase.ProductionKey, StringComparison.OrdinalIgnoreCase)
                     && PlcSymbolMap.Has(l.Value));
             services.AddSingleton(sp =>
             {
-                IProductionRecorder recorder = sp.GetService<IProductionRecorder>();
-                Action<string, object> rowHandler = recorder == null
-                    ? (Action<string, object>)null
-                    : new ProductionLogRecorder(recorder).OnRow;
-                return new PlcCustomLogBridge(plc, subscriptions, CustomLogs.All, plcMap.CustomLog.Logs, rowHandler);
+                Action<string, object> rowHandler = null;
+                if (database.IsAvailable)
+                {
+                    CustomLogs.Database = new CustomLogDatabase(database.ProductionRecorder, database.CustomLogs);
+                    rowHandler = CustomLogs.Database.Save;
+                }
+
+                // 24-hour dry run: each DryRun row is a finished unit.
+                Action<string, object> rowReceived = (log, row) =>
+                {
+                    if (row is DryRunLogModel dryRunRow)
+                        DryRunLogToHive.RowReceived(dryRunRow, sp.GetRequiredService<HiveUnitDataBuilder>(), sp.GetRequiredService<HiveService>());
+                };
+
+                return new PlcCustomLogBridge(plc, subscriptions, CustomLogs.All, plcMap.CustomLog.Logs, rowHandler, rowReceived);
             });
 
             // Connected = subscribed with the PLC in Run, which the subscriptions track
@@ -937,12 +947,19 @@ namespace Nova.Wpf.App
                 HiveSettings hiveSettings = BuildHiveSettings(dataDirectory, sp.GetRequiredService<IStationProfileService>(), plcMap);
 
                 // Every hash key of the PD-15 page, read live on each state change
-                // (slides 12 and 43), and the remote qualification log while the
-                // Setting page has it ON (S2.4).
+                // (slides 12 and 43).
                 IHashKeyService hashes = sp.GetRequiredService<IHashKeyService>();
                 IStationProfileService stationProfile = sp.GetRequiredService<IStationProfileService>();
                 hiveSettings.ReadHashKeys = () => hashes.ReadAll();
-                hiveSettings.RemoteQualification = () => stationProfile.Current.RemoteQualification;
+
+                // Remote qualification (project Nova.RemoteQualification): its log and the 24-hour dry run.
+                QualificationLog.IsOn = () => stationProfile.Current.RemoteQualification;
+                QualificationLog.Folder = hiveSettings.LogFolder;
+                QualificationLog.Sequence = hiveSettings.Sequence;
+                DryRun.SiCode = SettingOrDefault("HiveDryRunSiCode", "");
+                DryRun.PlcReportsUnitEntered = PlcSymbolMap.Has(plcMap.Status.UnitEntered);
+                DryRun.PlcSendsDryRunLog = plcMap.CustomLog.Logs != null
+                    && plcMap.CustomLog.Logs.Any(l => string.Equals(l.Key, "DryRun", StringComparison.OrdinalIgnoreCase) && PlcSymbolMap.Has(l.Value));
                 return hiveSettings;
             });
             services.AddSingleton(sp =>
@@ -1090,7 +1107,8 @@ namespace Nova.Wpf.App
                     sp.GetRequiredService<HiveUnitDataBuilder>(),
                     sp.GetRequiredService<NgStatistics>(),
                     images.Attach,
-                    (serial, pass) => earlyWarning.UnitPassed(serial));
+                    (serial, pass) => earlyWarning.UnitPassed(serial),
+                    () => sp.GetRequiredService<IStationProfileService>().Current);
             });
             // PD-13 capture deltas and PD-14 calibration results, uploaded while their audit is on.
             services.AddSingleton(sp =>
@@ -1513,8 +1531,6 @@ namespace Nova.Wpf.App
                 PendingFile = SettingOrDefault("HivePendingFile", ""),
                 UnitTimeout = TimeSpan.FromMilliseconds(Math.Max(500, IntSetting("HiveUnitTimeoutMs") > 0 ? IntSetting("HiveUnitTimeoutMs") : 2000)),
                 UnitAttempts = IntSetting("HiveUnitAttempts") > 0 ? IntSetting("HiveUnitAttempts") : 3,
-                // S4.1: the SI code UUID.dll and UMSID.dll are called with in the 24-hour dry run.
-                DryRunSiCode = SettingOrDefault("HiveDryRunSiCode", ""),
                 SoftwareVersion = profile.Current.SoftwareVersion ?? "",
                 MainSoftwareHash = profile.ComputeMainSoftwareHash() ?? "",
                 LogFolder = string.IsNullOrWhiteSpace(profile.Current.HiveLogPath)

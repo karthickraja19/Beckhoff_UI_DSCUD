@@ -22,7 +22,7 @@ namespace Nova.ViewModels.Pages.Audio
 
     /// <summary>
     /// One axis of the selected channel on the CNC tab's Axes view: what the PLC reports
-    /// (ST_AxisStatusData) and the inputs of its single-axis move (ST_PLCOpenAxisCmd).
+    /// (ST_AxisStatusData and its own block, FB_CncSD), its enable switch and the inputs of its move.
     /// </summary>
     public sealed partial class CncAxisRow : ObservableObject
     {
@@ -57,20 +57,22 @@ namespace Nova.ViewModels.Pages.Audio
         [ObservableProperty] private bool _moving;
         [ObservableProperty] private bool _error;
         [ObservableProperty] private double _positionOffset;
-        [ObservableProperty] private string _absoluteStatus = "-";
-        [ObservableProperty] private string _relativeStatus = "-";
+        [ObservableProperty] private bool _alarmActive;
+
+        /// <summary>The axis's enable switch: what the PLC reports, never what was clicked.</summary>
+        [ObservableProperty] private bool _switchedOn;
+
+        /// <summary>Puts the clicked switch back to the PLC's value, also when that did not change.</summary>
+        public void ShowSwitch() => OnPropertyChanged(nameof(SwitchedOn));
 
         // ---- Move inputs (typed by the operator; text so a half-typed number is not lost)
         [ObservableProperty] private string _movePosition = "0";
         [ObservableProperty] private string _moveVelocity = "10";
         [ObservableProperty] private string _moveAcceleration = "100";
         [ObservableProperty] private string _moveDeceleration = "100";
-        [ObservableProperty] private string _moveJerk = "0";
 
         /// <summary>The last move's answer, or why it was not sent.</summary>
         [ObservableProperty] private string _lastResult = string.Empty;
-
-        [ObservableProperty] private bool _isBusy;
 
         public void Update(CncAxisStatus s)
         {
@@ -93,15 +95,14 @@ namespace Nova.ViewModels.Pages.Audio
             Moving = s.Moving;
             Error = s.Error;
             PositionOffset = s.PositionOffset;
-            AbsoluteStatus = CommandText(s.Absolute);
-            RelativeStatus = CommandText(s.Relative);
+            AlarmActive = s.AlarmActive;
+            SwitchedOn = s.SwitchedOn;
         }
 
         public void Clear()
         {
             StateText = "-";
-            AbsoluteStatus = "-";
-            RelativeStatus = "-";
+            AlarmActive = SwitchedOn = false;
             Enabled = HomingDone = ReferenceDone = InPosition = InPositionWindow = Moving = Error = false;
         }
 
@@ -116,19 +117,6 @@ namespace Nova.ViewModels.Pages.Audio
                 case 7: return "Error";
                 default: return state.ToString(CultureInfo.InvariantCulture);
             }
-        }
-
-        public static string CommandText(CncCommandStatus s)
-        {
-            if (s == null)
-                return "-";
-            if (s.Error)
-                return "Error " + s.ErrorId.ToString(CultureInfo.InvariantCulture);
-            if (s.Aborted)
-                return "Aborted";
-            if (s.Done)
-                return "Done";
-            return "-";
         }
     }
 

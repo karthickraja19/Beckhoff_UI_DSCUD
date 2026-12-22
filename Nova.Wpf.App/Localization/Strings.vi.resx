@@ -3460,4 +3460,28 @@ Phải được CM/BUD phê duyệt trước. Tiếp theo, người phê duyệt
   <data name="Txt_HealthStatus" xml:space="preserve">
     <value>Health Status</value>
   </data>
+  <data name="Txt_SetValue" xml:space="preserve">
+    <value>Giá trị cài đặt</value>
+  </data>
+  <data name="Txt_StdDev" xml:space="preserve">
+    <value>Độ lệch chuẩn</value>
+  </data>
+  <data name="Txt_Variance" xml:space="preserve">
+    <value>Phương sai</value>
+  </data>
+  <data name="Txt_AxisCoordinateData" xml:space="preserve">
+    <value>Dữ liệu điểm trục</value>
+  </data>
+  <data name="Txt_AxisTrendAnalysis" xml:space="preserve">
+    <value>Phân tích xu hướng điểm trục</value>
+  </data>
+  <data name="Txt_AxisTrendChart" xml:space="preserve">
+    <value>Biểu đồ xu hướng điểm trục</value>
+  </data>
+  <data name="Txt_Product" xml:space="preserve">
+    <value>Sản phẩm</value>
+  </data>
+  <data name="Txt_StationID" xml:space="preserve">
+    <value>Mã trạm</value>
+  </data>
 </root>

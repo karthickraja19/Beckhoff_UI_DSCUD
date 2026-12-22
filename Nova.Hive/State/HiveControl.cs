@@ -3,6 +3,7 @@ using System.IO;
 using System.Text;
 using Newtonsoft.Json;
 using Nova.Abstractions.Services;
+using Nova.RemoteQualification;
 using Teal.Library.Contracts.Models;
 using Teal.Library.Log;
 
@@ -25,16 +26,12 @@ namespace Nova.Hive
         private readonly object _gate = new object();
 
         private string _disabledNote = string.Empty;
-        private bool _dryRun;
 
         public HiveControl(HiveService hive, HiveLinkStatus link, string stateFile)
         {
             _hive = hive;
             _link = link;
             _stateFile = stateFile;
-
-            // HiveService asks this while it builds each payload.
-            _hive.Settings.DryRun = () => _dryRun;
 
             Stored stored = Read();
             if (stored != null && stored.HiveEnabled.HasValue)
@@ -75,7 +72,7 @@ namespace Nova.Hive
 
         public bool IsDryRunEnabled
         {
-            get { return _dryRun; }
+            get { return DryRun.IsOn; }
         }
 
         public int CurrentState
@@ -145,15 +142,14 @@ namespace Nova.Hive
 
         public string DryRunUnavailableReason
         {
-            get { return DryRunIds.UnavailableReason(_hive.Settings.DryRunSiCode); }
+            get { return DryRun.WhyItCannotStart(); }
         }
 
         public void SetDryRun(bool enabled, string operatorName)
         {
-            if (_dryRun == enabled)
+            if (DryRun.IsOn == enabled)
                 return;
 
-            // Without the SI code and both DLLs the payloads could not carry what the dry run is for.
             string unavailable = enabled ? DryRunUnavailableReason : null;
             if (unavailable != null)
             {
@@ -162,7 +158,11 @@ namespace Nova.Hive
                 return;
             }
 
-            _dryRun = enabled;
+            if (enabled)
+                DryRun.Start();
+            else
+                DryRun.Stop();
+
             Logger.WriteLog(LogType.Info, "Hive", "Control",
                 "24-hour dry run " + (enabled ? "enabled" : "disabled") + " by " + operatorName + " on the HIVE Control tab.", "");
             Changed?.Invoke(this, EventArgs.Empty);

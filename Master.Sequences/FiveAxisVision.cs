@@ -139,8 +139,15 @@ namespace Master.Sequences
                     VisionCapture capture;
                     string problem;
                     string text = reply.ToString();
-                    bool readable = TryParse(text, header, position, out capture, out problem);
-
+                    bool readable;
+                    if (_settings.VisionType == "Luster")
+                    {
+                        readable = LusterTryParse(text, position, out capture, out problem);
+                    }
+                    else
+                    {
+                        readable = TryParse(text, header, position, out capture, out problem);
+                    }
                     char lastChar = text[text.Length - 1];
                     bool lineEnd = lastChar == '\n' || lastChar == '\r' || lastChar == '\0';
                     bool quiet = clock.ElapsedMilliseconds - lastData > QuietMs;
@@ -160,7 +167,60 @@ namespace Master.Sequences
             }
         }
 
+        internal static bool LusterTryParse(string reply, int expectedIndex, out VisionCapture capture, out string problem)
+        {
+            capture = null;
+            problem = string.Empty;
 
+            string text = (reply ?? string.Empty).Trim('\0', ' ', '\r', '\n', '\t');
+            int at = text.IndexOf("C5A,", StringComparison.Ordinal);
+            if (at < 0)
+            {
+                problem = "the answer does not start with C5A (\"" + Shorten(text) + "\")";
+                return false;
+            }
+            text = text.Substring(at).Trim();
+
+            string[] head = text.Split(new[] { ',' }, 4);
+            int result, index;
+            if (head.Length < 3
+                || !int.TryParse(head[1].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out result)
+                || !int.TryParse(head[2].Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out index))
+            {
+                problem = "the answer has no result and image number (\"" + Shorten(text) + "\")";
+                return false;
+            }
+
+            if (index != expectedIndex)
+            {
+                problem = "the answer is for image " + index + ", not " + expectedIndex;
+                return false;
+            }
+
+            var points = new List<double[]>();
+            string rest = head.Length == 4 ? head[3] : string.Empty;
+            foreach (string pair in rest.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] uv = pair.Split(',');
+                double u, v;
+                if (uv.Length != 2
+                    || !double.TryParse(uv[0].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out u)
+                    || !double.TryParse(uv[1].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out v))
+                {
+                    // The last pair of a half-received answer; the caller keeps waiting or reports the count.
+                    break;
+                }
+                points.Add(new[] { u, v });
+            }
+
+            // Every pair ends with ";" (the protocol sheet's "U49,V49;"). One that does not may be cut short, and a cut
+            // number still parses, so it is not trusted: the count then comes out short and the capture is asked for again.
+            if (points.Count > 0 && !rest.TrimEnd().EndsWith(";", StringComparison.Ordinal))
+                points.RemoveAt(points.Count - 1);
+
+            capture = new VisionCapture { Index = index, Ok = result == 1, Points = points.ToArray() };
+            return true;
+        }
         // ==================================================================
         //  2. Reading the answer
         // ==================================================================

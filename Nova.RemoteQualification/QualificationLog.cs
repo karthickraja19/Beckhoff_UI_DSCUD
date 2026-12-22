@@ -1,0 +1,146 @@
+using System;
+using System.IO;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using Teal.Library.Log;
+
+namespace Nova.RemoteQualification
+{
+    /// <summary>
+    /// Writes the log that is sent to ICT. Every line is a copy of one HIVE message (JSON text).
+    ///
+    ///   {HIVE log folder}\Remote Qualification\Machine Data\20261222\hour_09.txt    finished units
+    ///   {HIVE log folder}\Remote Qualification\Machine Error\20261222\hour_09.txt   cleared alarms
+    ///   {HIVE log folder}\Remote Qualification\Machine State\20261222.txt           HIVE state changes
+    /// </summary>
+    public static class QualificationLog
+    {
+        // ---------- Set once when the software starts (App.xaml.cs) ----------
+
+        /// <summary>Is "Remote Qualification" ON? (Setting page, General tab)</summary>
+        public static Func<bool> IsOn = () => false;
+
+        /// <summary>The HIVE log folder.</summary>
+        public static string Folder = "";
+
+        /// <summary>This machine's HIVE sequence number. ICT wants the log of sequence 0 only.</summary>
+        public static int Sequence;
+
+        // ---------- The keys ICT wants on every line. One missing key = rejected. ----------
+
+        private static readonly string[] UnitKeys = { "unit_sn", "pass", "input_time", "output_time" };
+        private static readonly string[] UnitSerialsKeys = { "station_id", "machine_type", "mac_addr", "failure_code" };
+        private static readonly string[] UnitDataKeys =
+        {
+            "hive_state", "unit_ct", "output_ct", "limits_version", "sequence", "sw_version", "ver_dig", "fixture_id", "head_id",
+        };
+
+        private static readonly string[] StateKeys = { "machine_state", "state_change_time" };
+        private static readonly string[] StateDataKeys =
+        {
+            "machine_type", "sw_version", "previous_state", "sequence", "degraded_status", "degraded_sequence",
+            "MS_SHA1", "unique_machine_state_id", "u_id",
+        };
+
+        private static readonly string[] ErrorKeys = { "message", "code", "severity", "occurrence_time", "resolved_time" };
+        private static readonly string[] ErrorDataKeys = { "hive_state", "error_detail" };
+
+        private static readonly object OneAtATime = new object();
+
+        // ---------- What the HIVE software calls ----------
+
+        public static void SaveUnit(string hiveMessage, DateTime outputTime)
+        {
+            Save(HourFile("Machine Data", outputTime), hiveMessage, line =>
+            {
+                AddMissingKeys(line, UnitKeys);
+                AddMissingKeys(Part(line, "serials"), UnitSerialsKeys);
+                AddMissingKeys(Part(line, "data"), UnitDataKeys);
+            });
+        }
+
+        public static void SaveState(string hiveMessage, DateTime changeTime)
+        {
+            string file = Path.Combine("Machine State", changeTime.ToString("yyyyMMdd") + ".txt");
+            Save(file, hiveMessage, line =>
+            {
+                AddMissingKeys(line, StateKeys);
+                AddMissingKeys(Part(line, "data"), StateDataKeys);
+            });
+        }
+
+        public static void SaveError(string hiveMessage, DateTime resolvedTime, int hiveState)
+        {
+            Save(HourFile("Machine Error", resolvedTime), hiveMessage, line =>
+            {
+                Part(line, "data")["hive_state"] = hiveState;
+                AddMissingKeys(line, ErrorKeys);
+                AddMissingKeys(Part(line, "data"), ErrorDataKeys);
+            });
+        }
+
+        // ---------- How a line is written ----------
+
+        private static void Save(string file, string hiveMessage, Action<JObject> complete)
+        {
+            try
+            {
+                if (!IsOn() || Sequence != 0)
+                    return;
+
+                // Keep the times as the text they are.
+                var asText = new JsonSerializerSettings { DateParseHandling = DateParseHandling.None };
+                JObject line = JsonConvert.DeserializeObject<JObject>(hiveMessage, asText);
+
+                complete(line);
+                ReplaceNulls(line);
+
+                string path = Path.Combine(Folder, "Remote Qualification", file);
+                lock (OneAtATime)
+                {
+                    Directory.CreateDirectory(Path.GetDirectoryName(path));
+                    File.AppendAllText(path, line.ToString(Formatting.None) + Environment.NewLine);
+                }
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLog(LogType.Error, "RemoteQualification", "Log",
+                    "Could not write the remote qualification log: " + ex.Message, ex.ToString());
+            }
+        }
+
+        private static string HourFile(string folder, DateTime time)
+        {
+            return Path.Combine(folder, time.ToString("yyyyMMdd"), "hour_" + time.ToString("HH") + ".txt");
+        }
+
+        /// <summary>A key the machine has no value for is written as "" - ICT wants to see the key.</summary>
+        private static void AddMissingKeys(JObject part, string[] keys)
+        {
+            foreach (string key in keys)
+            {
+                if (part[key] == null)
+                    part[key] = "";
+            }
+        }
+
+        /// <summary>ICT does not accept null, only "".</summary>
+        private static void ReplaceNulls(JObject line)
+        {
+            foreach (JValue value in line.Descendants().OfType<JValue>().ToList())
+            {
+                if (value.Type == JTokenType.Null)
+                    value.Replace("");
+            }
+        }
+
+        private static JObject Part(JObject line, string name)
+        {
+            if (!(line[name] is JObject))
+                line[name] = new JObject();
+
+            return (JObject)line[name];
+        }
+    }
+}

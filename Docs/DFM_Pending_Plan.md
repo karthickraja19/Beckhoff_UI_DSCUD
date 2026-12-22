@@ -422,17 +422,19 @@ pose is left to the PLC routine's own operator prompt. Open: Q12 and the PLC rou
   reported while it runs marks the session failed.
 - **PLC.** The flatness and pose routines (`Calibration.Routines`, blank today).
 
-### 3.5 24-hour dry run: UUID.dll and UMSID.dll  (S4.1, RQ DLL_X64 V2.0.0.1)
+### 3.5 24-hour dry run: UUID.dll and UMSID.dll  (S4.1, RQ DLL 3.0.0.1)
 
-**Done, not run.** `DryRunIds` (Nova.Hive) calls `GenerateUuid` / `GenerateUmsid` exactly as the
+**Done; the DLLs and the log tried on a desk (2026-12-22), never on the machine.** `QualificationDlls` (project Nova.RemoteQualification) calls `GenerateUuid` / `GenerateUmsid` exactly as the
 package's own C# wrapper (`LibXdll.dll`) and the quick-start guide do: SI code as an ANSI string,
 state and previous state, the answer split at `&&`. `HiveService` uses it while the HIVE Control
 tab has the dry run on; unit_sn, input_time, mac_addr and unique_machine_state_id (with its
-state_change_time) come from the DLLs. The app is AnyCPU and runs 64 bit. The DLLs are not in the
-repository: put the package's "C#&Winform" Release files in `References\RemoteQualification` and
-the build copies them beside the exe. Without them or `HiveDryRunSiCode` the dry run cannot be
-enabled and the tab says why. A unit UUID.dll gives nothing for is not sent. Open: Q13 - the SI
-code and the redistribution; the DLLs themselves were never called.
+state_change_time) come from the DLLs. The app is AnyCPU and runs 64 bit. The DLLs are
+in `References\RemoteQualification` and the build copies them beside the exe. UUID.dll is called
+as the unit enters, because its input_time is the moment of the call. The dry run cannot be
+enabled, and the tab says why, without `Status.UnitEntered`, `CustomLog.Logs.DryRun` (each of its rows is a finished unit), `HiveDryRunSiCode`, the DLLs, a
+network card named HIVE, or Windows at UTC+08:00. A unit UUID.dll gives nothing for is not sent.
+The remote qualification log follows the Quick Start Guide V11 (see AGENTS.md). Open: Q13, the
+PLC's unit signals, and a check of a real log with ICT's FATParamCheck.exe.
 
 - **Spec.** While the 24-hour dry run is on, `unit_sn`, `input_time` and `mac_addr` of
   every machine_data payload come from `UUID.dll`, and every machine_state payload carries
@@ -486,6 +488,7 @@ code and the redistribution; the DLLs themselves were never called.
 - **Q11** PD-04: do this machine's valves have an internal SN the controller can report?
 - **Q12** PD-13 and PD-14: do capture and calibration results come through the PLC
   (`ST_CalibrationStatus.aResult`) or from the vision software?
-- **Q13** Dry run: the SI code, and whether the two DLLs may be redistributed with the HMI.
+- **Q13** Dry run: the SI code's value (V11: the supplier's full English name in capitals), and
+  whether the two DLLs may be redistributed with the HMI.
 - **Carried over** `HiveLimitsVersion` value; upload timing (2 s x 3 or 3 s x 1);
   `AlarmPopupCloseLevel` (any operator or Level 2 / 3).

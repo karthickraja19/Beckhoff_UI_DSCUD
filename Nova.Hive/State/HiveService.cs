@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using Nova.Abstractions.Services;
 using Nova.Alarm;
+using Nova.RemoteQualification;
 using Teal.Library.Contracts.Models;
 using Teal.Library.Log;
 
@@ -100,6 +101,9 @@ namespace Nova.Hive
             // last of them: start there, or the machine and HIVE disagree.
             int startState = _client.LastQueuedState ?? _stateFile.Read(settings.Sequence, HiveStateMachine.Idle);
             _machine = new HiveStateMachine(startState, DateTime.Now);
+
+            // Until the first change there is no earlier state; the dry run may not be given 0.
+            _previousState = startState;
 
             if (!string.IsNullOrWhiteSpace(settings.MachineStateSymbol))
             {
@@ -382,7 +386,13 @@ namespace Nova.Hive
             }
 
             if (alarm.EndTime.HasValue)
-                _client.SendError(_codes.Find(alarm), alarm.StartTime, alarm.EndTime.Value);
+            {
+                // An alarm that stops the machine is downtime, also when the operator has
+                // already gone back to Running by the time it clears.
+                HiveError error = _codes.Find(alarm);
+                _client.SendError(error, alarm.StartTime, alarm.EndTime.Value,
+                    error.StopsMachine ? HiveStateMachine.Downtime : _machine.CurrentState);
+            }
         }
 
         // ------------------------------------------------------------------
@@ -588,24 +598,6 @@ namespace Nova.Hive
             int state = _machine.CurrentState;
             unit.Data["hive_state"] = state;
 
-            // S4.1: in the 24-hour dry run unit_sn, input_time and mac_addr come from UUID.dll.
-            if (DryRunActive)
-            {
-                try
-                {
-                    DryRunUnit dryRun = DryRunIds.Unit(_settings.DryRunSiCode, state, _previousState);
-                    unit.UnitSn = dryRun.UnitSn;
-                    unit.InputTime = dryRun.InputTime;
-                    unit.Serials["mac_addr"] = dryRun.MacAddress;
-                }
-                catch (Exception ex)
-                {
-                    Logger.WriteLog(LogType.Error, "Hive", "DryRun",
-                        "[Error/Alert] 24-hour dry run: the unit was not sent to HIVE, because UUID.dll gave no unit_sn, input_time and mac_addr: " + ex.Message, "");
-                    return;
-                }
-            }
-
             HiveError root = _machine.RootError;
             AuditSession audit = Audit;
             if (audit != null && !audit.IsFinished && state == HiveStateMachine.Downtime && root != null
@@ -656,24 +648,8 @@ namespace Nova.Hive
 
         private string _lastCode;
 
-        /// <summary>The state HIVE was in before the current one, as UUID.dll is called with it.</summary>
+        /// <summary>The state HIVE was in before the current one. Never 0.</summary>
         private int _previousState;
-
-        /// <summary>True while the HIVE Control tab's 24-hour dry run is on.</summary>
-        private bool DryRunActive
-        {
-            get
-            {
-                try
-                {
-                    return _settings.DryRun != null && _settings.DryRun();
-                }
-                catch (Exception)
-                {
-                    return false;
-                }
-            }
-        }
 
         /// <summary>True when this change carries a different downtime code from the last one sent.</summary>
         private bool RootCodeChanged(HiveStateChange change)
@@ -712,21 +688,13 @@ namespace Nova.Hive
             change.HashKeys = hashKeys;
             _previousState = change.PreviousState;
 
-            // S4.1: in the 24-hour dry run unique_machine_state_id comes from UMSID.dll, with
-            // the state_change_time it was made for.
-            if (DryRunActive)
+            // 24-hour dry run: the id of this change, and its time, come from UMSID.dll.
+            // Null while the dry run is off. Sequence 0 only.
+            StateId stateId = _settings.Sequence == 0 ? DryRun.StateChanged(change.State, change.PreviousState) : null;
+            if (stateId != null)
             {
-                try
-                {
-                    DryRunState dryRun = DryRunIds.MachineState(_settings.DryRunSiCode, change.State, change.PreviousState);
-                    change.UniqueMachineStateId = dryRun.UniqueMachineStateId;
-                    change.Time = dryRun.StateChangeTime;
-                }
-                catch (Exception ex)
-                {
-                    Logger.WriteLog(LogType.Error, "Hive", "DryRun",
-                        "[Error/Alert] 24-hour dry run: this machine_state payload goes out without unique_machine_state_id, because UMSID.dll gave none: " + ex.Message, "");
-                }
+                change.UniqueMachineStateId = stateId.Id;
+                change.Time = stateId.Time;
             }
 
             _client.Send(change);
@@ -877,7 +845,9 @@ namespace Nova.Hive
 
         private void OnPlcUnitEntered(object sender, EventArgs e)
         {
+            // First the state (idle to running), then the dry run, which uses it.
             UnitEntered();
+            DryRun.UnitEntered(_machine.CurrentState, _previousState);
         }
 
         private void OnMachineStateSent(object sender, HiveStateChange change)

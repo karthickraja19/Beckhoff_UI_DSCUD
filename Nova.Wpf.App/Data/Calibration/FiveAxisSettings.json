@@ -4,6 +4,7 @@
   "VisionTerminator": "",
   "VisionTimeoutMs": 15000,
   "VisionRetries": 2,
+  "VisionType": "Luster",
 
   "PlateSpacingMm": 0,
   "ImageWidth": 0,

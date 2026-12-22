@@ -133,8 +133,9 @@
   "CustomLog": {
     // key = the key in CustomLogs.All, value = the FB_CustomLog instance. "" = not fed from the PLC.
     "Logs": {
-      "Production": "MAIN.prodlog",  // ST_ProductionLog  <->  ProductionLogModel
-      "StaticDynamic": "MAIN.sdlog"  // ST_SDLog          <->  StaticDynamicLogModel: one row per vision command
+      "Production": "MAIN.customlog.Logger[1]",  // ST_ProductionLog  <->  ProductionLogModel
+      "DryRun": "MAIN.customlog.Logger[4]",  // ST_Dry_Run_Log  <->  DryRunLogModel (PLC: E_CustomLog.DRYRUN := 4)
+      "StaticDynamic": "MAIN.customlog.Logger[5]"  // ST_SDLog          <->  StaticDynamicLogModel: one row per vision command
     }
   },
 
@@ -153,35 +154,13 @@
   // CALIBRATION  -  Config > Calibration
   // ---------------------------------------------------------------------------------
   "Calibration": {
-    // FB_CalibrationManager (MAIN.calibration), what the HMI talks to for running a calibration -
-    // except the nine point (run through NinePoint below) and the five axis (run by the HMI).
-    // Select is E_Calibration: 1 nine point, 2 five axis, 3 needle,
-    // 4 camera needle (1 is not selected by the HMI: the nine point runs through NinePoint below).
-    // Start / Abort / Reset are rising edges, held TRUE for 200 ms. The PLC allows a calibration
-    // only in MANUAL or AUTO_RUNNING.
-    // PLC TODO: the five axis and needle sequences are not written yet - they answer
-    // "sequence not written yet".
-    "Manager": {
-      "Select": "GVL_Calibration.nSelect",                 // INT
-      "Station": "GVL_Calibration.nStation",               // INT, 1..4
-      "Start": "GVL_Calibration.bStart",
-      "Abort": "GVL_Calibration.bAbort",
-      "Reset": "GVL_Calibration.bReset",
-      "Busy": "GVL_Calibration.bBusy",
-      "Done": "GVL_Calibration.bDone",
-      "Error": "GVL_Calibration.bError",
-      "Active": "GVL_Calibration.nActive",                 // INT
-      "ActiveStation": "GVL_Calibration.nActiveStation",   // INT
-      "Step": "GVL_Calibration.nStep",                     // INT
-      "Message": "GVL_Calibration.sMessage"                // STRING(80)
-    },
     // The taught positions of every calibration (persistent in the PLC), one array per
     // calibration, index = station. The HMI keeps them in Data\Calibration\NinePoint.json,
     // FiveAxis.json, CameraNeedle.json and NeedleModule.json and writes a whole station
     // record at a time on Save, then sets Save: FB_CalTeachStore (MAIN.calteach) writes the
     // persistent data and answers with SaveDone or SaveError.
     "Teach": {
-      "NinePoint": "GVL_CalTeach.aNinePoint",              // ST_TeachNinePoint: rX, rY, XchannelNo, YchannelNo, rFovZ (28 bytes, no bTaught)
+      "NinePoint": "GVL_CalTeach.aNinePoint",              // ST_TeachNinePoint: rX, rY, rZ (pack_mode 1, 24 bytes, no bTaught)
       "FiveAxis": "",                                      // none: the 5 axis is the HMI's own (Data\Calibration\FiveAxis*.csv), GVL_CalTeach has no aFiveAxis
       "CameraNeedle": "GVL_CalTeach.aCameraNeedle",        // ST_TeachCameraNeedle: bTaught, aGlue[1..9], aVision[1..9] OF (rX, rY)
       "NeedleModule": "GVL_CalTeach.aNeedleModule",        // ST_TeachNeedleModule: bTaught, rX, rY, rZ
@@ -218,25 +197,19 @@
       "VisionY": "GVL_StaticDynamic.rVisionY",             // LREAL
       "VisionZ": "GVL_StaticDynamic.rVisionZ"              // LREAL
     },
-    // 9-Point tab, run side (GVL_NinePoint; sequence NinePoint_Calibration). The PLC takes the station's
-    // Teach.NinePoint record, moves Z to its FOV height and X / Y to the start position (point 1), works
-    // out points 2..9 as start + column * GridStepX / row * GridStepY, triggers the vision at each
-    // ("CAL,<station>,<point>[,X,Y]") and brings X / Y back to the start. The HMI writes Station and
-    // pulses Start / Stop / Reset (rising edges, held TRUE for 200 ms). A run needs the station's module
-    // in AUTO and the run mode CALIBRATION; the PLC answers in Status.sFailReason when it refuses.
-    // Status and each Points[n] are followed whole (ST_NinePointStatus 102 bytes, ST_NinePointPoint
-    // 168 bytes); a size the PLC declares differently is reported and that value is not shown.
+    // 9-Point tab (GVL_NinePoint, read by the PLC's PROGRAM NinePoint). NinePoint takes the station's
+    // Teach.NinePoint record (rX, rY, rZ), makes the nine points with its own grid path (5 mm), moves X, Y,
+    // then Z to each and triggers the vision. The HMI writes Station and pulses Start / Stop / Reset (rising
+    // edges, held TRUE for 200 ms). Start runs only while the station's module is in AUTO_RUNNING with the run
+    // mode CALIBRATION, otherwise Status.bFailed with the reason. Stop ends the run and stops X / Y / Z.
+    // Status is followed whole (ST_NinePointStatus 102 bytes).
     "NinePoint": {
       "Stations": 4,                                       // GVL_NinePoint.STATIONS
       "Station": "GVL_NinePoint.nStation",                 // INT, 1..Stations
       "Start": "GVL_NinePoint.bStart",
       "Stop": "GVL_NinePoint.bStop",
       "Reset": "GVL_NinePoint.bReset",
-      "Status": "GVL_NinePoint.stStatus",                  // ST_NinePointStatus
-      "Points": "GVL_NinePoint.aPoints",                   // ARRAY[1..9] OF ST_NinePointPoint
-      "XMove": "GVL_NinePoint.xMove",                      // ARRAY[1..9] OF INT, read once: the grid path in X
-      "YMove": "GVL_NinePoint.yMove"                       // ARRAY[1..9] OF INT, read once: the grid path in Y
-      // The grid step, motion and times are the PLC's own (GVL_NinePoint, persistent): not mapped.
+      "Status": "GVL_NinePoint.stStatus"                   // ST_NinePointStatus
     },
     // PD-13 CCD Repeatability Testing (S3.4): the PLC counts CaptureCount up for every CCD
     // capture of a test and holds that capture's X / Y until the next. The HMI keeps the
@@ -278,8 +251,35 @@
     // names the array CNC_Ch (it was Ch). PLC TODO: Dispensing_Stn_A_Auto still writes
     // CNCData.Ch[ch] - it must say CNCData.CNC_Ch[ch] to compile against this struct.
     "Channel": "GVL_Channel_Interface.CNCData.CNC_Ch[{channel}]",
-    "AxisEnable": "GVL_Channel_Interface.CNCData.bEnable",
     "AxesPerChannel": 7,
+    // One axis on its own: FB_CncSD, one per CNC axis, in MAIN.cnccall (FB_CncMapping). Enable, jog,
+    // moves and stop on Setting > CNC and Jog & Teach go through it. {n} = the axis's place in
+    // cnc[] / cncItf[]: (PLC channel - 1) * AxesPerChannel + AxisIndex, i.e. channel 1 = 1..7,
+    // channel 2 = 8..14 (FB_CncMapping section 2).
+    // The PLC takes these only while the axis's module is MANUAL (Stop: always) and clears every bit
+    // itself, except the two jog bits: those are levels the HMI holds and writes FALSE.
+    // PLC TODO: nothing in the PLC drops a jog bit when the HMI is lost (no watchdog).
+    // "AlarmActive" stays TRUE until the machine's RESET (AckAll); ClearError does not clear it.
+    "AxisBlock": {
+      "Command": "MAIN.cnccall.cncItf[{n}].HMI_CMD",
+      "Status": "MAIN.cnccall.cnc[{n}].HMI_DISPLAY",
+      "AlarmActive": "MAIN.cnccall.cncItf[{n}].ALARM.bALARM_ACTIVE",
+      // Members of Command (CNC_HMI): mm, mm/s.
+      "Enable": "bAXIS_ENABLE",
+      "Disable": "bAXIS_DISABLE",
+      "ClearError": "bCLEAR_ERROR",
+      "Stop": "uHOME_CMD.bSTOP",
+      "JogForward": "uJOG_CMD.bSERVO_JOG_FOR",
+      "JogBackward": "uJOG_CMD.bSERVO_JOB_BAC", // JOB: as the PLC spells it
+      "JogVelocity": "uJOG_CMD.rJOG_VELOCITY",
+      "JogMode": "nJOG_MODE",
+      "JogIncrement": "rJOG_INC",
+      "MoveExecute": "uABS_CMD.bABS_MOVE_CMD",
+      "MovePosition": "uABS_CMD.rABS_POSITION",
+      "MoveVelocity": "uABS_CMD.rABS_VELOCITY",
+      "MoveAcceleration": "uABS_CMD.rAcc",
+      "MoveDeceleration": "uABS_CMD.rDec"
+    },
     // HMI channel ("PlcChannel" in Data\CncRecipe.json) -> PLC channel and the FB_Recipe
     // (Recipe.Gantry index) its positions are written to. Dispensing_Stn_A_Auto.Load_Pos
     // reads Recipe[4]. PLC TODO: station 2 has no sequence yet; 5 is the next free table.
@@ -288,11 +288,11 @@
       "2": { "PlcChannel": 2, "RecipeGantry": 5 }
     },
     // Number of each HMI axis inside its channel: its place in stAxisCmdStatus[] / stAxisCmd[]
-    // and the jog axis index (nJogAxisIndex).
+    // and, over both channels, in the axis blocks (AxisBlock).
     // This is the channel's axis order in the CNC configuration (DSCUD3_1.tsproj,
     // gruppe[0].achse[0..6] = X, Y, Z, B, C, X2, Z2 = S1_X1, S1_Y1, S1_Z1, S1_B1, S1_C1,
     // S1_X2, S1_Z2), which F_ReadChannelData (stAxisCmdStatus[i] = coord_r[i-1]),
-    // FB_PLCOpenFunctions and FB_WriteCNCData's jog (coord_r[nJogAxisIndex-1]) all follow.
+    // FB_PLCOpenFunctions and FB_CncSD (coord_r[nAxis-1]) all follow.
     // A = B, R = C.
     "AxisIndex": { "X1": 1, "Y1": 2, "Z1": 3, "A": 4, "R": 5, "X2": 6, "Z2": 7 },
     // Column of each HMI axis in the channel's recipe table: Load_Pos copies Step[pos, col]
@@ -301,15 +301,9 @@
     // (vision X, vision Z, dispensing X, dispensing Z, working Y, A, R); the CNC program that
     // reads the VE variables is not in the PLC backup. Check it before trusting this.
     "RecipeColumn": { "X2": 1, "Z2": 2, "X1": 3, "Z1": 4, "Y1": 5, "A": 6, "R": 7 },
-    // The Setting > CNC tab's Move: the axis names in a G-code block (gruppe[0].achse[n].bezeichnung),
-    // one axis word ({axis}, {value}; "=" is needed after X2 / Z2 - NOT CONFIRMED that the CNC takes it after Y),
-    // and the program file it writes and runs in Auto mode
-    // ({channel} = PLC channel), handed to the PLC as sProgramPath. The CNC reads it by this
-    // path: PLC TODO - NOT CONFIRMED on the machine that the CNC takes an absolute path
-    // (its only program path is pfad[0].prg[0] "sub").
+    // The axis names in a G-code block (gruppe[0].achse[n].bezeichnung): FiveAxisSettings.json may
+    // name an axis this way too.
     "GCodeAxis": { "X1": "X", "Y1": "Y", "Z1": "Z", "A": "B", "R": "C", "X2": "X2", "Z2": "Z2" },
-    "MoveAxisWord": "{axis}={value}",
-    "MoveProgramFile": "C:\\TEAL\\Data\\Cnc\\HmiMove_Ch{channel}.nc",
     // Written as the speed of every taught position: FB_Recipe.Ok() takes speed 0 as
     // "not taught". The feed itself is in the CNC program.
     "TaughtVelocity": 1.0,
@@ -329,20 +323,11 @@
       "MdiProgram": "UiToPlc.sMDIProgram",
       // UINT %, sent to the channel x10 every scan. Nothing in the PLC sets it: at 0 the channel does not move.
       "FeedOverride": "UiToPlc.nFeedOverride",
-      "JogType": "UiToPlc.nJogMode",
-      "JogAxisIndex": "UiToPlc.nJogAxisIndex",
-      // PLC TODO: FB_WriteCNCData latches bKeyPos / bKeyNeg on the rising edge and never clears
-      // them when the key is let go; the HMI releases a jog with Cycle Stop then Reset.
-      "JogPlus": "UiToPlc.bJogPlus",
-      "JogMinus": "UiToPlc.bJogMinus",
-      "JogSpeed": "UiToPlc.nJogUserDefinedSpeed",
-      "JogInchingValue": "UiToPlc.nJogInchingValue",
       "MCodeAck": "UiToPlc.MCodeAck[{index}]",
       "VeVariable": "UiToPlc.stVEVar[{index}]",
-      // PLC TODO: FB_PLCOpenAxisControl passes rDeAccelration as Acceleration and rAccelration
-      // as Deceleration.
+      // The 5 axis calibration's moves. PLC TODO: FB_PLCOpenAxisControl passes rDeAccelration as
+      // Acceleration and rAccelration as Deceleration.
       "AxisAbsCommand": "UiToPlc.stAxisCmd[{axis}].stAbsCmd",
-      "AxisRelCommand": "UiToPlc.stAxisCmd[{axis}].stRelCmd",
       "AxisSetReference": "UiToPlc.stAxisCmd[{axis}].bSetReference",
       "AxisClearReference": "UiToPlc.stAxisCmd[{axis}].bClearReference",
 
@@ -359,7 +344,7 @@
       "AxisMoving": "PlcToUi.stAxisCmdStatus[{axis}].bMoving",
       "AxisError": "PlcToUi.stAxisCmdStatus[{axis}].bError"
     },
-    // The members of ST_PLCOpenAxisCmd (AxisAbsCommand / AxisRelCommand).
+    // The members of ST_PLCOpenAxisCmd (AxisAbsCommand).
     "AxisCommand": {
       "Execute": "bExecute",
       "Position": "rPosition",
@@ -464,6 +449,9 @@
   // ---------------------------------------------------------------------------------
   // One entry per measured value of a unit. Nominal / Lsl / Usl are the HMI's limits.
   //   { "Point": "1", "Axis": "X", "Symbol": "GVL_HMI.stUnit.aPos[1].rX", "Nominal": 140.0, "Lsl": 139.95, "Usl": 140.05 }
+  // S2.4.4.6: Point is the position's name (e.g. "Gantry 3 dispense standby"), Symbol the axis's
+  // actual position there for this unit, Nominal the set value the Axis tab's chart and analysis
+  // table show (set value, mean, std dev, variance, CPK; NG = a value outside Lsl / Usl).
   // PLC TODO: the PLC publishes no measured coordinates yet.
   "Coordinates": {
     "Points": []

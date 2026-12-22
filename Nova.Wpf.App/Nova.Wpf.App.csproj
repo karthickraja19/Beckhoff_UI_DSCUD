@@ -40,9 +40,9 @@
   </ItemGroup>
   <ItemGroup>
     <!-- 24-hour dry run (S4.1): UUID.dll, UMSID.dll and the C++ runtime DLLs of the RQ DLL
-         package ("DLL_2.0.0.1 for C#&Winform_X86-64\Release"). They are not in this
-         repository; when they are put in References\RemoteQualification they go beside the
-         exe. Without them the dry run cannot be enabled and the HIVE Control tab says why. -->
+         package 3.0.0.1 ("DLL_3.0.0.1 for C#&Winform_X86-64\Release"), copied beside the exe.
+         ICT accepts only the current version: replace the files here when a new one is out.
+         Without them the dry run cannot be enabled and the HIVE Control tab says why. -->
     <None Include="..\References\RemoteQualification\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" Visible="false" />
   </ItemGroup>
   <ItemGroup>
@@ -54,6 +54,7 @@
     <ProjectReference Include="..\Master.Configuration\Master.Configuration.csproj" />
     <ProjectReference Include="..\Nova.Alarm\Nova.Alarm.csproj" />
     <ProjectReference Include="..\Nova.Hive\Nova.Hive.csproj" />
+    <ProjectReference Include="..\Nova.RemoteQualification\Nova.RemoteQualification.csproj" />
     <!-- Scheduled housekeeping (Quartz): CSV clean-up, shift status / OEE, database purge. -->
     <ProjectReference Include="..\Master.Scheduler\Master.Scheduler.csproj" />
     <!-- Sequences the HMI runs itself: the 5 axis calibration. -->
