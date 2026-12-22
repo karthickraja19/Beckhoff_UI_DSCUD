@@ -1,0 +1,6 @@
+﻿Position,X2,X2_Speed,X2_Acc,X2_Dec,Z2,Z2_Speed,Z2_Acc,Z2_Dec
+Safe_pos,179,1000,0,0,-3.57,1000,0,0
+Station1_pos1,-50,1000,0,0,-38,1000,0,0
+Station1_pos2,-72,1000,0,0,-38,1000,0,0
+Station2_pos1,-337,1000,0,0,-38,1000,0,0
+Station2_pos2,-364,1000,0,0,-38,1000,0,0
