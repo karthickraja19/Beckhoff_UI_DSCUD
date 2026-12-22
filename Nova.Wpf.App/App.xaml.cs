@@ -9,6 +9,7 @@ using Master.Configuration;
 using Master.Configuration.Model;
 using Nova.Core.Comm;
 using Nova.Hive;
+using Nova.RemoteQualification;
 using Nova.Core.Config;
 using Nova.Core.Services;
 using Nova.ViewModels.Auth;
@@ -913,10 +914,17 @@ namespace Nova.Wpf.App
             services.AddSingleton(sp =>
             {
                 IProductionRecorder recorder = sp.GetService<IProductionRecorder>();
-                Action<string, object> rowHandler = recorder == null
-                    ? (Action<string, object>)null
-                    : new ProductionLogRecorder(recorder).OnRow;
-                return new PlcCustomLogBridge(plc, subscriptions, CustomLogs.All, plcMap.CustomLog.Logs, rowHandler);
+                ProductionLogRecorder production = recorder == null ? null : new ProductionLogRecorder(recorder);
+
+                Action<string, object> rowReceived = (log, row) =>
+                {
+                    production?.OnRow(log, row);
+
+                    // 24-hour dry run: each DryRun row is a finished unit.
+                    if (row is DryRunLogModel dryRunRow)
+                        DryRunLogToHive.RowReceived(dryRunRow, sp.GetRequiredService<HiveUnitDataBuilder>(), sp.GetRequiredService<HiveService>());
+                };
+                return new PlcCustomLogBridge(plc, subscriptions, CustomLogs.All, plcMap.CustomLog.Logs, rowReceived);
             });
 
             // Connected = subscribed with the PLC in Run, which the subscriptions track
@@ -935,12 +943,19 @@ namespace Nova.Wpf.App
                 HiveSettings hiveSettings = BuildHiveSettings(dataDirectory, sp.GetRequiredService<IStationProfileService>(), plcMap);
 
                 // Every hash key of the PD-15 page, read live on each state change
-                // (slides 12 and 43), and the remote qualification log while the
-                // Setting page has it ON (S2.4).
+                // (slides 12 and 43).
                 IHashKeyService hashes = sp.GetRequiredService<IHashKeyService>();
                 IStationProfileService stationProfile = sp.GetRequiredService<IStationProfileService>();
                 hiveSettings.ReadHashKeys = () => hashes.ReadAll();
-                hiveSettings.RemoteQualification = () => stationProfile.Current.RemoteQualification;
+
+                // Remote qualification (project Nova.RemoteQualification): its log and the 24-hour dry run.
+                QualificationLog.IsOn = () => stationProfile.Current.RemoteQualification;
+                QualificationLog.Folder = hiveSettings.LogFolder;
+                QualificationLog.Sequence = hiveSettings.Sequence;
+                DryRun.SiCode = SettingOrDefault("HiveDryRunSiCode", "");
+                DryRun.PlcReportsUnitEntered = PlcSymbolMap.Has(plcMap.Status.UnitEntered);
+                DryRun.PlcSendsDryRunLog = plcMap.CustomLog.Logs != null
+                    && plcMap.CustomLog.Logs.Any(l => string.Equals(l.Key, "DryRun", StringComparison.OrdinalIgnoreCase) && PlcSymbolMap.Has(l.Value));
                 return hiveSettings;
             });
             services.AddSingleton(sp =>
@@ -1512,8 +1527,6 @@ namespace Nova.Wpf.App
                 PendingFile = SettingOrDefault("HivePendingFile", ""),
                 UnitTimeout = TimeSpan.FromMilliseconds(Math.Max(500, IntSetting("HiveUnitTimeoutMs") > 0 ? IntSetting("HiveUnitTimeoutMs") : 2000)),
                 UnitAttempts = IntSetting("HiveUnitAttempts") > 0 ? IntSetting("HiveUnitAttempts") : 3,
-                // S4.1: the SI code UUID.dll and UMSID.dll are called with in the 24-hour dry run.
-                DryRunSiCode = SettingOrDefault("HiveDryRunSiCode", ""),
                 SoftwareVersion = profile.Current.SoftwareVersion ?? "",
                 MainSoftwareHash = profile.ComputeMainSoftwareHash() ?? "",
                 LogFolder = string.IsNullOrWhiteSpace(profile.Current.HiveLogPath)

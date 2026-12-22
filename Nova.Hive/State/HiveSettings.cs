@@ -40,12 +40,6 @@ namespace Nova.Hive
         /// </summary>
         public Func<IReadOnlyList<HashKeyReading>> ReadHashKeys { get; set; }
 
-        /// <summary>
-        /// True while the Setting page's Remote Qualification is ON: every machine_state
-        /// payload is also written to the remote qualification log (S2.4).
-        /// </summary>
-        public Func<bool> RemoteQualification { get; set; }
-
         /// <summary>Sub-machine number. 0 means the machine as a whole.</summary>
         public int Sequence { get; set; }
 
@@ -94,15 +88,5 @@ namespace Nova.Hive
         /// of 3 seconds to follow that to the letter.
         /// </summary>
         public int UnitAttempts { get; set; } = 3;
-
-        /// <summary>
-        /// True while the 24-hour dry run of FAT remote qualification is on (HIVE Control tab;
-        /// S4.1). unit_sn, input_time and mac_addr then come from UUID.dll and
-        /// unique_machine_state_id from UMSID.dll. Null: there is no dry run.
-        /// </summary>
-        public System.Func<bool> DryRun { get; set; }
-
-        /// <summary>The SI code both DLLs are called with (App.config HiveDryRunSiCode).</summary>
-        public string DryRunSiCode { get; set; } = "";
     }
 }

@@ -164,6 +164,10 @@ namespace Nova.Wpf.App.Services.Twincat
         /// </summary>
         private void SendToHive(string serial, DateTime now, int units)
         {
+            // In the 24-hour dry run the units come from the DryRun custom log (DryRunLogToHive).
+            if (Nova.RemoteQualification.DryRun.IsOn)
+                return;
+
             if (_unitData == null || _unitData.UnavailableReason != null)
                 return;
 
