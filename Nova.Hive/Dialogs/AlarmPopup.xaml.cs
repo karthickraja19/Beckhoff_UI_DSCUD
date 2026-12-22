@@ -83,8 +83,11 @@ namespace Nova.Hive
             }
         }
 
-        /// <summary>The badge that was swiped in the operator dialog.</summary>
+        /// <summary>The badge that was swiped in the operator dialog (internal identity only).</summary>
         public string OperatorId { get; private set; }
+
+        /// <summary>Verified integer access level (1-3) of the operator who closed the pop-up.</summary>
+        public int? OperatorAccessLevel { get; private set; }
 
         /// <summary>True once the operator pressed Mute. Wire this to the buzzer output.</summary>
         public bool IsMuted { get; private set; }
@@ -108,9 +111,9 @@ namespace Nova.Hive
         /// </summary>
         private void ConfirmButton_Click(object sender, RoutedEventArgs e)
         {
-            // Slide 50: any operator's badge. The Alarm page spec asks for Level 2/3 to close
-            // the pop-up (Q8 with AME), so the level is a setting (AlarmPopupCloseLevel).
-            var operatorDialog = CloseAccess != null && CloseLevel >= AccessLevel.Level2
+            // Validate the badge against CloseAccess at CloseLevel (even for Level 1) so
+            // unknown badges are rejected and the integer access level is always resolved.
+            var operatorDialog = CloseAccess != null
                 ? new OperatorDialog("Processing Downtime", CloseAccess, CloseLevel) { Owner = this }
                 : new OperatorDialog { Owner = this };
 
@@ -118,6 +121,7 @@ namespace Nova.Hive
                 return;   // cancelled: the alarm window stays on the screen
 
             OperatorId = operatorDialog.OperatorId;
+            OperatorAccessLevel = operatorDialog.OperatorAccessLevel;
             _acknowledged = true;
             DialogResult = true;
         }

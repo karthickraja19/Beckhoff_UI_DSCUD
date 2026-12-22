@@ -14,8 +14,11 @@ namespace Nova.Hive
     /// <summary>What a procedure produced: who applies the downtime, and what HIVE is told.</summary>
     public sealed class ProcedureOutcome
     {
-        /// <summary>The badge sent as u_id.</summary>
+        /// <summary>Internal badge UID.</summary>
         public string OperatorId { get; set; }
+
+        /// <summary>Verified integer access level (1-3) sent as HIVE u_id.</summary>
+        public int? OperatorAccessLevel { get; set; }
 
         /// <summary>The planned downtime error, with the procedure's detail.</summary>
         public HiveError Error { get; set; }
@@ -623,6 +626,7 @@ namespace Nova.Hive
             return new ProcedureOutcome
             {
                 OperatorId = badge.OperatorId,
+                OperatorAccessLevel = badge.OperatorAccessLevel,
                 Error = reason.ToError(reason.Name + " - " + chosen + (repeatability != null ? ", " + repeatability : "")
                     + ", TestSeriesID " + session.TestSeriesId),
                 AfterApplied = () => _hive.StartAudit(session),
@@ -653,6 +657,7 @@ namespace Nova.Hive
             return new ProcedureOutcome
             {
                 OperatorId = dialog.OperatorId,
+                OperatorAccessLevel = dialog.OperatorAccessLevel,
                 Error = reason.ToError(reason.Name + " - " + analysis + ", TestSeriesID " + session.TestSeriesId + ", test SN " + session.TestSn),
                 AfterApplied = () => _hive.StartAudit(session),
             };
@@ -674,6 +679,7 @@ namespace Nova.Hive
             return new ProcedureOutcome
             {
                 OperatorId = badge.OperatorId,
+                OperatorAccessLevel = badge.OperatorAccessLevel,
                 Error = reason.ToError("Hash Key check with MES"),
                 AfterApplied = () => MessageBox.Show(Application.Current.MainWindow,
                     HiveText.T("The machine is in PD-15. A Level 3 user now finds the Hash Key tab on the Setting page."),
@@ -725,6 +731,7 @@ namespace Nova.Hive
             return new ProcedureOutcome
             {
                 OperatorId = dialog.OperatorId,
+                OperatorAccessLevel = dialog.OperatorAccessLevel,
                 Error = reason.ToError(detail),
             };
         }

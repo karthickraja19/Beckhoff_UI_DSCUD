@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using Teal.Library.Contracts.Models;
 using Teal.Library.Log;
@@ -16,7 +17,9 @@ namespace Nova.Hive
     /// <code>
     /// [machine_state]
     /// sequence_0=5
+    /// sequence_21=5
     /// </code>
+    /// One line per sequence (DFM v5.6 pp.12-13); saving one leaves the others as they are.
     /// </remarks>
     public sealed class LatestHiveStateFile
     {
@@ -65,7 +68,22 @@ namespace Nova.Hive
                 if (!string.IsNullOrEmpty(folder))
                     Directory.CreateDirectory(folder);
 
-                File.WriteAllText(_file, "[machine_state]" + Environment.NewLine + "sequence_" + sequence + "=" + state + Environment.NewLine);
+                string key = "sequence_" + sequence + "=";
+                var lines = new List<string> { "[machine_state]", key + state };
+
+                // The other sequences' lines are kept.
+                if (File.Exists(_file))
+                {
+                    foreach (string line in File.ReadAllLines(_file))
+                    {
+                        string text = line.Trim();
+                        if (text.StartsWith("sequence_", StringComparison.OrdinalIgnoreCase)
+                            && !text.StartsWith(key, StringComparison.OrdinalIgnoreCase))
+                            lines.Add(text);
+                    }
+                }
+
+                File.WriteAllLines(_file, lines);
             }
             catch (Exception ex)
             {

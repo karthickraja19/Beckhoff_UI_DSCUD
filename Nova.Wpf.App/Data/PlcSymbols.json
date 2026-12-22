@@ -100,6 +100,22 @@
   },
 
   // ---------------------------------------------------------------------------------
+  // SEQUENCES  (PLC -> HMI)  -  HIVE machine state by sequence (Audio SW DFM v5.6 pp.12-13)
+  // ---------------------------------------------------------------------------------
+  // One entry per sub-sequence this machine has: serial digit, then parallel digit. D-SCUD
+  // (p.13): 10 L/UL Module, 21 Gantry 1, 22 Gantry 2, 30 Calibration Module / auto scale
+  // (add it only when the machine has one). An entry left out is not reported.
+  //   Modules     module numbers whose alarms (ST_Alarms, level MODULE) belong to it. An alarm
+  //               of any other module, or of level STATION, puts every sequence down.
+  //   Disabled    BOOL: out of production - the machine then runs "degraded" without it.
+  //   Workaround  BOOL: manual workaround active (L/UL down, units loaded by hand).
+  "Sequences": {
+    "10": { "Modules": [], "Disabled": "", "Workaround": "" },   // PLC TODO: the loading modules' numbers and a workaround BOOL
+    "21": { "Modules": [ 11 ], "Disabled": "BypassVariables.Maintenance_Station_1", "Workaround": "" },   // dispensing station 1 - confirm
+    "22": { "Modules": [ 12 ], "Disabled": "BypassVariables.Maintenance_Station_2", "Workaround": "" }    // dispensing station 2 - confirm
+  },
+
+  // ---------------------------------------------------------------------------------
   // ALARMS  (PLC -> HMI)
   // ---------------------------------------------------------------------------------
   "Alarms": {

@@ -213,6 +213,36 @@ namespace Nova.Wpf.App.Services.Twincat
         private static string InspectionProperty(CncInspectionStage stage)
             => stage == CncInspectionStage.PreInspection ? "PreInspectionRecipeGantry" : "PostInspectionRecipeGantry";
 
+        /// <summary>
+        /// Writes everything the PLC holds of the recipes again - the files were replaced by
+        /// RMS. Nothing to do while the PLC is not live: it is all written when it comes back.
+        /// The task faults, with the reasons, when any of it could not be written.
+        /// </summary>
+        public Task WriteAllAsync()
+        {
+            if (!_subscriptions.IsLive)
+                return Task.CompletedTask;
+
+            return QueueWrite(() =>
+            {
+                var failed = new List<string>();
+                foreach (RecipeJob job in StartupJobs())
+                {
+                    try
+                    {
+                        job.Write();
+                    }
+                    catch (Exception ex)
+                    {
+                        failed.Add(job.Name + ": " + ex.Message);
+                    }
+                }
+
+                if (failed.Count > 0)
+                    throw new InvalidOperationException(string.Join("; ", failed));
+            });
+        }
+
         // ==================================================================
         // When the PLC comes back to Run
         // ==================================================================

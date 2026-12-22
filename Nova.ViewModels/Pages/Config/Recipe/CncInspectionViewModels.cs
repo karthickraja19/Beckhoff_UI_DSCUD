@@ -16,8 +16,9 @@ namespace Nova.ViewModels.Pages.Recipe
             IPlcRecipeService plcRecipeService,
             IMachineOrchestrator orchestrator,
             ICncAxisProvider cncAxes = null,
-            ICncHmiLauncher cncHmi = null)
-            : base(CncInspectionStage.PreInspection, recipeService, dialogService, axisService, axisMonitor, plcRecipeService, orchestrator, cncAxes, cncHmi)
+            ICncHmiLauncher cncHmi = null,
+            IRmsSyncService rms = null)
+            : base(CncInspectionStage.PreInspection, recipeService, dialogService, axisService, axisMonitor, plcRecipeService, orchestrator, cncAxes, cncHmi, rms)
         {
         }
     }
@@ -33,8 +34,9 @@ namespace Nova.ViewModels.Pages.Recipe
             IPlcRecipeService plcRecipeService,
             IMachineOrchestrator orchestrator,
             ICncAxisProvider cncAxes = null,
-            ICncHmiLauncher cncHmi = null)
-            : base(CncInspectionStage.PostInspection, recipeService, dialogService, axisService, axisMonitor, plcRecipeService, orchestrator, cncAxes, cncHmi)
+            ICncHmiLauncher cncHmi = null,
+            IRmsSyncService rms = null)
+            : base(CncInspectionStage.PostInspection, recipeService, dialogService, axisService, axisMonitor, plcRecipeService, orchestrator, cncAxes, cncHmi, rms)
         {
         }
     }

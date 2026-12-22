@@ -26,13 +26,34 @@ namespace Nova.Hive
         /// <summary>The machine_state payload for one state change.</summary>
         public static string MachineState(HiveStateChange change, HiveSettings settings)
         {
+            int sequence = change.SequenceNumber ?? settings.Sequence;
             var data = new JObject
             {
                 ["machine_type"] = settings.MachineType,
                 ["previous_state"] = change.PreviousState,
-                ["sequence"] = settings.Sequence,
+                ["sequence"] = sequence,
+                ["Sequence_Serial"] = change.SequenceSerial ?? settings.SequenceSerial,
+                ["Sequence_Parallel"] = change.SequenceParallel ?? settings.SequenceParallel,
                 ["sw_version"] = settings.SoftwareVersion,
             };
+
+            // DFM v5.6 pp.12, 14: degraded_status and degraded_sequence go on sequence 00 of a
+            // multi-sequence station. With nothing degraded the status is "all running": the
+            // payload table (p.14) allows only "all running" or "degraded" and p.12's Payload
+            // Requirements say the same. (p.12's Logic Description says null in passing.)
+            // degraded_sequence lists ids as p.12 writes them, ['11','21'], or null when empty.
+            bool emitDegradedKeys = settings.IsMultiSequence
+                || !string.IsNullOrWhiteSpace(change.DegradedStatus)
+                || (change.DegradedSequences != null && change.DegradedSequences.Count > 0);
+            if (emitDegradedKeys && sequence == 0)
+            {
+                data["degraded_status"] = string.IsNullOrWhiteSpace(change.DegradedStatus)
+                    ? HiveSequenceTracker.AllRunning
+                    : change.DegradedStatus;
+                data["degraded_sequence"] = change.DegradedSequences != null && change.DegradedSequences.Count > 0
+                    ? (JToken)new JArray(change.DegradedSequences)
+                    : JValue.CreateNull();
+            }
 
             // Slide 12: every configured hash key, each under its own key. A key that could
             // not be read goes out empty - the downtime that follows says why (slide 91).
@@ -61,9 +82,10 @@ namespace Nova.Hive
                 data["error_detail"] = change.Error.Detail;
             }
 
-            // Only sent when the operator changed the state by hand.
-            if (!string.IsNullOrWhiteSpace(change.OperatorId))
-                data["u_id"] = change.OperatorId;
+            // Only sent when the operator changed the state by hand; u_id carries the verified
+            // integer access level (1-3), never the raw badge UID.
+            if (change.OperatorAccessLevel.HasValue && change.OperatorAccessLevel.Value >= 1 && change.OperatorAccessLevel.Value <= 3)
+                data["u_id"] = change.OperatorAccessLevel.Value;
 
             var payload = new JObject
             {

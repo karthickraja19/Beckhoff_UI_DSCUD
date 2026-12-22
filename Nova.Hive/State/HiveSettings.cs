@@ -43,6 +43,24 @@ namespace Nova.Hive
         /// <summary>Sub-machine number. 0 means the machine as a whole.</summary>
         public int Sequence { get; set; }
 
+        /// <summary>DFM v5.6 pp.12-13: Serial sequence identifier (0 for overall station).</summary>
+        public int SequenceSerial { get; set; }
+
+        /// <summary>DFM v5.6 pp.12-13: Parallel sequence identifier (0 for overall/serial).</summary>
+        public int SequenceParallel { get; set; }
+
+        /// <summary>True when the station has multiple sub-sequences reporting degraded_status/degraded_sequence.</summary>
+        public bool IsMultiSequence { get; set; }
+
+        /// <summary>
+        /// The machine's sub-sequences (DFM v5.6 p.13; symbol map section Sequences), without
+        /// the overall machine. Empty: only the machine itself is reported.
+        /// </summary>
+        public IReadOnlyList<HiveSequence> Sequences { get; set; } = new List<HiveSequence>();
+
+        /// <summary>The p.13 machine type, which decides whether the machine can still process units with a sequence down.</summary>
+        public Nova.Abstractions.Machine.SequenceMachineFamily MachineFamily { get; set; }
+
         /// <summary>Folder for the HIVE log: what was sent and what came back.</summary>
         public string LogFolder { get; set; } = @"C:\TEAL_Log_Data\HIVE";
 

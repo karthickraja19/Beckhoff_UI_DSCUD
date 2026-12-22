@@ -47,7 +47,7 @@ namespace Nova.Core.Comm
             if (_stateUrl == null)
                 return MesResult.NotReached("MES is not configured on this machine (MesUrl in App.config).");
 
-            Log("MES state " + _stateUrl + ": " + json);
+            Log("MES state " + _stateUrl + ": " + RedactStateForLog(json));
 
             try
             {
@@ -114,7 +114,7 @@ namespace Nova.Core.Comm
             };
 
             string json = body.ToString(Formatting.None);
-            Log("MES request " + _url + ": " + json);
+            Log("MES request " + _url + ": " + RedactForLog(body, command));
 
             try
             {
@@ -175,6 +175,60 @@ namespace Nova.Core.Comm
             return trimmed.IndexOf("/api/", StringComparison.OrdinalIgnoreCase) >= 0
                 ? trimmed
                 : trimmed + "/api/Assy/GetCmdResult";
+        }
+
+        private static string RedactForLog(JObject body, string command)
+        {
+            if (body == null)
+                return string.Empty;
+
+            bool isBadgeCommand = string.Equals(command, "G_MACHINE_ACCESS_BY_USERNO", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(command, "GET_OP_ACCESS", StringComparison.OrdinalIgnoreCase);
+            bool hasEmpNo = !string.IsNullOrWhiteSpace((string)body["empNo"]);
+            string testData = (string)body["testData"] ?? string.Empty;
+            bool hasApproverId = testData.IndexOf("approver_id=", StringComparison.OrdinalIgnoreCase) >= 0;
+
+            if (!isBadgeCommand && !hasEmpNo && !hasApproverId)
+                return body.ToString(Formatting.None);
+
+            var copy = (JObject)body.DeepClone();
+            if (hasEmpNo)
+                copy["empNo"] = "***";
+
+            if (isBadgeCommand)
+            {
+                string sn = (string)copy["serial_Number"] ?? string.Empty;
+                int comma = sn.IndexOf(',');
+                copy["serial_Number"] = comma >= 0 ? "***" + sn.Substring(comma) : "***";
+            }
+
+            if (hasApproverId)
+                copy["testData"] = System.Text.RegularExpressions.Regex.Replace(
+                    testData,
+                    @"(?i)(approver_id=)[^$]*",
+                    "$1***");
+
+            return copy.ToString(Formatting.None);
+        }
+
+        internal static string RedactStateForLog(string json)
+        {
+            if (string.IsNullOrWhiteSpace(json))
+                return string.Empty;
+
+            try
+            {
+                JObject obj = JObject.Parse(json);
+                JToken uid = obj["uid"];
+                if (uid != null && !string.IsNullOrWhiteSpace(uid.ToString()))
+                    obj["uid"] = "***";
+
+                return obj.ToString(Formatting.None);
+            }
+            catch (Exception)
+            {
+                return json;
+            }
         }
 
         /// <summary>Slide 96: the machine log records every interaction with MES.</summary>

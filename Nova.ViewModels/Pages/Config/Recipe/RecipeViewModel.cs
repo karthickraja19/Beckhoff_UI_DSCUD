@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using Nova.Abstractions.Data;
 using Nova.Abstractions.Machine.Interfaces;
@@ -149,7 +150,8 @@ namespace Nova.ViewModels.Pages.Recipe
             IAxisMonitorService axisMonitor,
             ILoadCellMonitorService loadCellMonitor,
             IPlcRecipeService plcRecipeService,
-            IMachineOrchestrator orchestrator)
+            IMachineOrchestrator orchestrator,
+            IRmsSyncService rms = null)
         {
             if (recipeService == null) throw new System.ArgumentNullException(nameof(recipeService));
             if (dialogService == null) throw new System.ArgumentNullException(nameof(dialogService));
@@ -164,13 +166,36 @@ namespace Nova.ViewModels.Pages.Recipe
             _orchestrator.OnMachineStatusChanged += OnMachineStatusChanged;
 
             // Icons are Lucide kinds, matching the Manual screen's tab strip.
+            var gantry = new GantryRecipeViewModel(recipeService, dialogService, axisService, axisMonitor, loadCellMonitor, plcRecipeService, orchestrator);
+            var robot = new RobotRecipeViewModel(recipeService, dialogService, plcRecipeService);
             Tabs = new ObservableCollection<TabItemViewModel>
             {
-                new TabItemViewModel("Gantry", "LayoutGrid", new GantryRecipeViewModel(recipeService, dialogService, axisService, axisMonitor, loadCellMonitor, plcRecipeService, orchestrator)),
-                new TabItemViewModel("Robot", "Bot", new RobotRecipeViewModel(recipeService, dialogService, plcRecipeService)),
+                new TabItemViewModel("Gantry", "LayoutGrid", gantry),
+                new TabItemViewModel("Robot", "Bot", robot),
             };
 
             SelectedTab = Tabs[0];
+
+            // These tabs read the recipe once. After RMS replaced it they read it again, or
+            // Edit and Save would write the old values back over it.
+            if (rms != null)
+            {
+                SynchronizationContext ui = SynchronizationContext.Current;
+                rms.RecipeInstalled += (sender, e) =>
+                {
+                    // Raised on RMS's thread; the tables are the UI thread's.
+                    if (ui == null)
+                        Reload(gantry, robot);
+                    else
+                        ui.Post(_ => Reload(gantry, robot), null);
+                };
+            }
+        }
+
+        private static void Reload(GantryRecipeViewModel gantry, RobotRecipeViewModel robot)
+        {
+            gantry.ReloadRecipe();
+            robot.ReloadRecipe();
         }
     }
 }

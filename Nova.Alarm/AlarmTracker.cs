@@ -50,6 +50,8 @@ namespace Nova.Alarm
                         ErrorCode = plcAlarm.ErrorCode,
                         ErrorType = plcAlarm.ErrorType,
                         ErrorDetail = plcAlarm.ErrorDetail,
+                        Level = plcAlarm.Level,
+                        ModuleNo = plcAlarm.ModuleNo,
                         StartTime = now,
                     };
 

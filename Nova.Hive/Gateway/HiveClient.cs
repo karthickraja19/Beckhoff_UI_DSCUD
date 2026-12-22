@@ -69,19 +69,23 @@ namespace Nova.Hive
         /// </summary>
         public int? LastQueuedState
         {
-            get
-            {
-                lock (_sync)
-                {
-                    for (int i = _queue.Count - 1; i >= 0; i--)
-                    {
-                        if (_queue[i].StateChange != null)
-                            return _queue[i].StateChange.State;
-                    }
-                }
+            get { return LastQueuedStateOf(_settings.Sequence); }
+        }
 
-                return null;
+        /// <summary>As <see cref="LastQueuedState"/>, for one sequence of the machine (DFM v5.6 p.12).</summary>
+        public int? LastQueuedStateOf(int sequence)
+        {
+            lock (_sync)
+            {
+                for (int i = _queue.Count - 1; i >= 0; i--)
+                {
+                    HiveStateChange change = _queue[i].StateChange;
+                    if (change != null && (change.SequenceNumber ?? _settings.Sequence) == sequence)
+                        return change.State;
+                }
             }
+
+            return null;
         }
 
         public void Start()
@@ -115,7 +119,9 @@ namespace Nova.Hive
         public void Send(HiveStateChange change)
         {
             string json = HivePayload.MachineState(change, _settings);
-            QualificationLog.SaveState(json, change.Time);
+            // Sequence 0 only: "data from other sequences must not be in this log".
+            if ((change.SequenceNumber ?? _settings.Sequence) == 0)
+                QualificationLog.SaveState(json, change.Time);
             Queue("machinestate", json, change);
         }
 
@@ -319,6 +325,7 @@ namespace Nova.Hive
                         Json = message.Json,
                         Created = message.Created,
                         State = message.StateChange != null ? message.StateChange.State : (int?)null,
+                        Sequence = message.StateChange != null ? message.StateChange.SequenceNumber : null,
                         Files = message.Files,
                     });
                 }
@@ -362,7 +369,7 @@ namespace Nova.Hive
                     {
                         Kind = entry.Kind,
                         Json = entry.Json,
-                        StateChange = entry.State.HasValue ? new HiveStateChange { State = entry.State.Value } : null,
+                        StateChange = entry.State.HasValue ? new HiveStateChange { State = entry.State.Value, SequenceNumber = entry.Sequence } : null,
                         Files = entry.Files,
                         Created = entry.Created,
                         NextTry = DateTime.Now,
@@ -659,6 +666,9 @@ namespace Nova.Hive
 
             /// <summary>The state of a machine_state payload; null for any other kind.</summary>
             public int? State { get; set; }
+
+            /// <summary>The sequence a machine_state payload is for; null for the machine's own.</summary>
+            public int? Sequence { get; set; }
 
             /// <summary>The blob files of a machine_data payload, by full path; null for none.</summary>
             public List<string> Files { get; set; }

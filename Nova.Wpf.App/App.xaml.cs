@@ -45,6 +45,13 @@ namespace Nova.Wpf.App
         /// </summary>
         private static readonly List<string> _startupWarnings = new List<string>();
 
+        /// <summary>
+        /// The configuration problems MachineConfiguration.Load reported at startup (and after each
+        /// successful RMS install). At startup they are warnings only, so an RMS install is refused
+        /// only for a problem that is not in this list - one the RMS files caused.
+        /// </summary>
+        private static HashSet<string> _knownConfigurationProblems = new HashSet<string>(StringComparer.Ordinal);
+
         // TEAL_Master, kept for Master.Scheduler, which is started once the window is up.
         private static Master.Repository.MasterDatabase _database;
 
@@ -209,6 +216,9 @@ namespace Nova.Wpf.App
                 // after the window exists: it watches InputManager, which needs a
                 // running dispatcher.
                 _serviceProvider.GetRequiredService<IdleLogoutService>().Start();
+
+                // The hourly maintenance pop-up from 9:00 (DFM v5.6 p.34).
+                _serviceProvider.GetRequiredService<MaintenanceReminder>().Start();
 
                 // Glue and nozzle warnings (S2.4.4.4); idle when there is no glue data source.
                 _serviceProvider.GetRequiredService<GlueWarningMonitor>().Start();
@@ -573,6 +583,104 @@ namespace Nova.Wpf.App
             // S11.3 Maintenance Tracking: the maintenance items of each fixture (front / rear gantry).
             services.AddSingleton<IMaintenanceStore>(sp => new JsonMaintenanceStore(dataDirectory));
 
+            // Maintenance Checker (DFM v5.6 pp.32-35): local state and scheduler, and Download /
+            // Upload over MES GetCmdResult. The pCmds are App.config's, as DFM v5.6 names none.
+            services.AddSingleton<IMaintenanceChecklistStore>(sp => new JsonMaintenanceChecklistStore(dataDirectory));
+            services.AddSingleton<IMaintenanceChecklistTransport>(sp => new MesMaintenanceChecklistTransport(
+                sp.GetRequiredService<IMesClient>(),
+                SettingOrDefault("MesChecklistDownloadCmd", MesMaintenanceChecklistTransport.DefaultDownloadCommand),
+                SettingOrDefault("MesChecklistUploadCmd", MesMaintenanceChecklistTransport.DefaultUploadCommand)));
+            services.AddSingleton<IMaintenanceChecklistService>(sp => new MaintenanceChecklistService(
+                sp.GetRequiredService<IMaintenanceChecklistStore>(),
+                transport: sp.GetRequiredService<IMaintenanceChecklistTransport>(),
+                parameterValues: sp.GetService<IParameterValueSource>(),
+                softwareVersionProvider: () => sp.GetRequiredService<IStationProfileService>().Current.SoftwareVersion));
+
+            services.AddSingleton(sp => new MaintenanceReminder(
+                sp.GetRequiredService<IMaintenanceChecklistService>(),
+                sp.GetRequiredService<IMaintenanceChecklistStore>(),
+                sp.GetRequiredService<IDialogService>()));
+
+            // RMS (DFM v5.6 pp.46-49, RMS SOP): on START the global files are put back to the
+            // golden recipe. Switched and set on the Setting page's RMS tab; App.config only
+            // gives the values before the tab has been saved once.
+            services.AddSingleton<IRmsSettingsStore>(sp => new JsonRmsSettingsStore(dataDirectory, new RmsSettings
+            {
+                Enabled = string.Equals(SettingOrDefault("RmsDscudEligible", "false"), "true", StringComparison.OrdinalIgnoreCase),
+                ServerUrl = SettingOrDefault("RmsInfoUrl", string.Empty),
+            }));
+            services.AddSingleton<IRmsLog>(sp => new RmsLog(Path.Combine(SettingOrDefault("LogFilePath", @"C:\TEAL_Log_Data"), "RMS")));
+            services.AddSingleton<IRmsTransport>(sp => new HttpRmsTransport(
+                () => sp.GetRequiredService<IRmsSettingsStore>().Current.ServerUrl, terminalName, sp.GetRequiredService<IRmsLog>()));
+            services.AddSingleton<IRmsStateStore>(sp => new JsonRmsStateStore(dataDirectory));
+            services.AddSingleton(sp => new RmsTabViewModel(
+                sp.GetRequiredService<IRmsSyncService>(),
+                sp.GetRequiredService<IRmsSettingsStore>(),
+                sp.GetRequiredService<IRmsLog>(),
+                terminalName,
+                sp.GetService<IHiveControl>(),
+                sp.GetService<IMachineOrchestrator>(),
+                sp.GetService<ILogFolderService>(),
+                sp.GetRequiredService<IDialogService>(),
+                sp.GetRequiredService<IAppSession>(),
+                sp.GetService<IAccessLog>()));
+            services.AddSingleton<IRmsSyncService>(sp => new RmsSyncService(
+                sp.GetRequiredService<IRmsSettingsStore>(),
+                sp.GetRequiredService<IRmsStateStore>(),
+                new RmsPackageApplier(dataDirectory),
+                sp.GetRequiredService<IRmsTransport>(),
+                sp.GetRequiredService<IRmsLog>(),
+                defaultReloadCallback: () =>
+                {
+                    IRmsLog rmsLog = sp.GetRequiredService<IRmsLog>();
+                    try
+                    {
+                        // Only a problem the RMS files caused refuses the install. Problems the machine
+                        // already had at startup were warnings then and are warnings here too; before,
+                        // any of them rolled every install back with no reason given.
+                        List<string> problems = MachineConfiguration.Load(dataDirectory) ?? new List<string>();
+                        List<string> added = problems.Where(issue => !_knownConfigurationProblems.Contains(issue)).ToList();
+                        foreach (string problem in problems.Where(issue => _knownConfigurationProblems.Contains(issue)))
+                            rmsLog.Write("Warning (already there before this RMS file, not caused by it): " + problem);
+
+                        if (added.Count > 0)
+                        {
+                            foreach (string problem in added)
+                                rmsLog.Write("Error: the configuration has a new problem after the RMS file was applied: " + problem);
+                            Teal.Library.Log.Logger.WriteLog(Teal.Library.Log.LogType.Error, "RMS", "Load",
+                                "The configuration has new problems after the RMS file was applied: " + string.Join(" | ", added), string.Empty);
+                            return false;
+                        }
+
+                        IRecipeService recipeService = sp.GetService<IRecipeService>();
+                        if (recipeService != null)
+                        {
+                            recipeService.GetGantryModules();
+                            recipeService.LoadRobotRecipe();
+                            recipeService.LoadCncRecipe();
+                            recipeService.LoadCncInspectionRecipe(Nova.Abstractions.Data.Models.CncInspectionStage.PreInspection);
+                            recipeService.LoadCncInspectionRecipe(Nova.Abstractions.Data.Models.CncInspectionStage.PostInspection);
+                        }
+
+                        // The PLC moves from its own copy: the files alone change nothing there.
+                        sp.GetRequiredService<TwincatRecipeService>().WriteAllAsync().GetAwaiter().GetResult();
+                        _knownConfigurationProblems = new HashSet<string>(problems, StringComparer.Ordinal);
+                        return true;
+                    }
+                    catch (Exception ex)
+                    {
+                        rmsLog.Write("Error: the global files could not be loaded: " + ex.Message);
+                        Teal.Library.Log.Logger.WriteLog(Teal.Library.Log.LogType.Error, "RMS", "Load",
+                            "The global files could not be loaded: " + ex.Message, ex.ToString());
+                        return false;
+                    }
+                },
+                onRolledBack: () =>
+                {
+                    MachineConfiguration.Load(dataDirectory);
+                    sp.GetRequiredService<TwincatRecipeService>().WriteAllAsync().GetAwaiter().GetResult();
+                }));
+
             // PLC alarm codes to DFM codes (Data\HiveErrorCodes.csv) for the Alarm page and
             // Home's Error Statistics - the same codes HIVE is given.
             services.AddSingleton<IErrorCodeCatalog>(sp => new HiveErrorCodeCatalog(Path.Combine(dataDirectory, "HiveErrorCodes.csv")));
@@ -640,6 +748,7 @@ namespace Nova.Wpf.App
             // a missing or unreadable file instead of stopping the application. The card is the
             // exception: everything below is on its connection, so without it nothing can run.
             List<string> configurationProblems = MachineConfiguration.Load(dataDirectory);
+            _knownConfigurationProblems = new HashSet<string>(configurationProblems ?? new List<string>(), StringComparer.Ordinal);
             if (ConfigGlobalClass.CardConfiguration == null)
             {
                 throw new InvalidOperationException("There is no usable PLC card in Data\\"
@@ -1212,12 +1321,13 @@ namespace Nova.Wpf.App
             services.AddSingleton(sp => new NozzleHealthGuard(
                 sp.GetRequiredService<HiveService>(),
                 sp.GetRequiredService<PlannedDowntimeProcedures>()));
+            services.AddSingleton<IManualDowntimeReasonProvider>(_ => new DfmManualDowntimeProvider());
             services.AddSingleton<IHiveStatePrompt>(sp => new HiveStatePrompt(
                 sp.GetRequiredService<HiveService>(),
                 sp.GetRequiredService<IAccessControlService>(),
                 sp.GetRequiredService<PlannedDowntimeProcedures>(),
-                sp.GetRequiredService<IAppSession>()));
-
+                sp.GetRequiredService<IAppSession>(),
+                sp.GetService<IManualDowntimeReasonProvider>()));
             // Home page: the State Changes chart reads the run / idle / down time from
             // [HealthData] (MachineHealthRecorder), with the segment under way up to now.
             // Without a database it is not registered and the chart says so.
@@ -1515,12 +1625,24 @@ namespace Nova.Wpf.App
                     + "the machine runs on the line.");
             }
 
+            string machineType = SettingOrDefault("HiveMachineType", "");
+            var machineFamily = Nova.Abstractions.Machine.DfmSequenceCatalog.IdentifyMachineFamily(
+                machineType,
+                dataDirectory + " " + AppDomain.CurrentDomain.BaseDirectory);
+
+            IReadOnlyList<HiveSequence> sequences = BuildSequences(machineFamily, plcMap);
+
             return new HiveSettings
             {
                 Enabled = enabled,
                 GatewayUrl = SettingOrDefault("HiveGatewayUrl", "http://10.0.0.2:5008"),
-                MachineType = SettingOrDefault("HiveMachineType", ""),
+                MachineType = machineType,
                 Sequence = sequence,
+                SequenceSerial = 0,
+                SequenceParallel = 0,
+                MachineFamily = machineFamily,
+                Sequences = sequences,
+                IsMultiSequence = sequences.Count > 0,
                 StateFile = SettingOrDefault("HiveStateFile", @"C:\Hive\LatestHiveState.ini"),
                 ErrorCodeFile = Path.Combine(dataDirectory, "HiveErrorCodes.csv"),
                 // The PLC says what state the machine is in; the HIVE state is worked
@@ -1537,6 +1659,47 @@ namespace Nova.Wpf.App
                     ? @"C:\TEAL_Log_Data\HIVE"
                     : profile.Current.HiveLogPath,
             };
+        }
+
+        /// <summary>
+        /// The machine's sub-sequences: the symbol map's Sequences that DFM v5.6 p.13 lists for
+        /// this machine type. A map from before v5.6 has no such section; the sequences every
+        /// machine of the type has are then reported, with nothing to tell them apart by.
+        /// </summary>
+        private static IReadOnlyList<HiveSequence> BuildSequences(
+            Nova.Abstractions.Machine.SequenceMachineFamily family, PlcSymbolMap plcMap)
+        {
+            var sequences = new List<HiveSequence>();
+            List<Nova.Abstractions.Machine.SequenceMappingEntry> possible = Nova.Abstractions.Machine.DfmSequenceCatalog.ForMachine(family)
+                .Where(entry => entry.Role != Nova.Abstractions.Machine.SequenceComponentRole.OverallMachine)
+                .ToList();
+
+            if (plcMap.Sequences.Count == 0)
+            {
+                sequences.AddRange(possible.Where(entry => !entry.OptionalIfAbsent).Select(entry => new HiveSequence(entry)));
+                if (sequences.Count > 0)
+                {
+                    _startupWarnings.Add("Data\\PlcSymbols.json has no Sequences section, so every HIVE downtime is reported for all sequences "
+                        + "of the machine (DFM v5.6 p.12). Copy the section from the PlcSymbols.json beside the software.");
+                }
+
+                return sequences;
+            }
+
+            foreach (KeyValuePair<string, SequenceSymbols> mapped in plcMap.Sequences)
+            {
+                Nova.Abstractions.Machine.SequenceMappingEntry entry = possible.FirstOrDefault(p => p.SequenceId == mapped.Key.Trim());
+                if (entry == null)
+                {
+                    _startupWarnings.Add("Sequences." + mapped.Key + " in Data\\PlcSymbols.json is not a sequence of this machine type (DFM v5.6 p.13) and is not reported.");
+                    continue;
+                }
+
+                SequenceSymbols symbols = mapped.Value ?? new SequenceSymbols();
+                sequences.Add(new HiveSequence(entry, symbols.Modules, PlcSymbolMap.Of(symbols.Disabled), PlcSymbolMap.Of(symbols.Workaround)));
+            }
+
+            return sequences;
         }
 
         /// <summary>
@@ -1636,6 +1799,7 @@ namespace Nova.Wpf.App
             _serviceProvider.GetService<ILoadCellMonitorService>()?.Stop();
             _serviceProvider.GetService<IDigitalIOService>()?.Stop();
             _serviceProvider.GetService<PlcSequenceLog>()?.Stop();
+            _serviceProvider.GetService<MaintenanceReminder>()?.Dispose();
             _serviceProvider.GetService<PlcCustomLogBridge>()?.Stop();
             _serviceProvider.GetService<IRunningLogService>()?.Stop();
             _serviceProvider.GetService<AlarmPopupHost>()?.Stop();

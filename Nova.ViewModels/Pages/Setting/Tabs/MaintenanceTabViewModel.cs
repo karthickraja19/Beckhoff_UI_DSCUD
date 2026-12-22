@@ -235,9 +235,10 @@ namespace Nova.ViewModels.Pages.Audio
     /// <item>Level 2 / 3. The overview has one tile per fixture: grey (nothing tracked), green
     /// (all in date), yellow (an item at or below its threshold), red (an item overdue). A
     /// tile opens its table.</item>
-    /// <item>Edit shows only while HIVE is in Daily Maintenance (PD-01) or Weekly Maintenance
-    /// (PD-09). One line at a time; "Maint. / Add" and Remove ask MES (<c>EQUIPMENT_MT</c>),
-    /// and only MES's true updates the configuration file.</item>
+    /// <item>Edit shows only while HIVE is in Maintenance (PD-01; PD-09 removed from new selection
+    /// per DFM v5.6 pp. 4, 38 while historical PD-09 records stay readable). One line at a time;
+    /// "Maint. / Add" and Remove ask MES (<c>EQUIPMENT_MT</c>), and only MES's true updates the
+    /// configuration file.</item>
     /// <item>Countdown = scheduled time - now, refreshed at start and every hour on the hour.</item>
     /// <item>Export writes the table as CSV.</item>
     /// </list>
@@ -248,7 +249,7 @@ namespace Nova.ViewModels.Pages.Audio
     {
         public const string Command = "EQUIPMENT_MT";
 
-        private static readonly string[] MaintenanceCodes = { "PD-01", "PD-09" };
+        private static readonly string[] MaintenanceCodes = { "PD-01" };
 
         private readonly IMaintenanceStore _store;
         private readonly IMesClient _mes;
@@ -314,7 +315,7 @@ namespace Nova.ViewModels.Pages.Audio
         private string _selectedFixture = string.Empty;
 
         [ObservableProperty]
-        [NotifyPropertyChangedFor(nameof(ShowEdit), nameof(IsReadOnly))]
+        [NotifyPropertyChangedFor(nameof(ShowEdit), nameof(IsReadOnly), nameof(Note))]
         [NotifyCanExecuteChangedFor(nameof(EditCommand), nameof(CancelCommand), nameof(AddCommand), nameof(MaintainCommand), nameof(RemoveCommand), nameof(BackCommand))]
         private bool _isEditing;
 
@@ -330,7 +331,7 @@ namespace Nova.ViewModels.Pages.Audio
         /// <summary>"Maint. / Add" shows for the selected line once every field is valid and it is not a duplicate.</summary>
         public bool CanSubmit => IsEditing && !IsBusy && SelectedRow != null && SelectedRow.IsComplete && !SelectedRow.IsDuplicate;
 
-        /// <summary>True while HIVE is in PD-01 or PD-09 - or the machine has no HIVE at all.</summary>
+        /// <summary>True while HIVE is in PD-01 Maintenance - or the machine has no HIVE at all.</summary>
         public bool InMaintenanceDowntime
         {
             get
@@ -343,12 +344,25 @@ namespace Nova.ViewModels.Pages.Audio
             }
         }
 
-        /// <summary>The Edit button is on the GUI only in PD-01 / PD-09; hidden in every other state.</summary>
+        /// <summary>The Edit button is on the GUI only in PD-01; hidden in every other state.</summary>
         public bool ShowEdit => CanEdit && !IsEditing && InMaintenanceDowntime;
 
         public string Note => !IsAvailable ? "Maintenance tracking is not available on this machine."
-            : InMaintenanceDowntime ? MesNote
-            : "Edit shows while HIVE is in Daily Maintenance (PD-01) or Weekly Maintenance (PD-09).";
+            : !InMaintenanceDowntime ? "Edit shows while HIVE is in Maintenance (PD-01)."
+            : IsEditing ? EditValidationNote()
+            : MesNote;
+
+        private string EditValidationNote()
+        {
+            MaintenanceRow row = SelectedRow;
+            if (row == null)
+                return "Select one row (Active) to enable Maint. / Add or Remove.";
+            if (row.IsDuplicate)
+                return "Duplicate Fixture and Maint. Item: change Maint. Item to enable Maint. / Add.";
+            if (!row.IsComplete)
+                return "Enter Project, Line, Maint. Item, and positive Maint. Period (h) and Alarm-triggering Threshold (h) to enable Maint. / Add.";
+            return MesNote;
+        }
 
         private string MesNote => _mes != null && _mes.IsConfigured
             ? "Maint. / Add and Remove are sent to MES (EQUIPMENT_MT); only MES's true is saved."
@@ -399,7 +413,7 @@ namespace Nova.ViewModels.Pages.Audio
         {
             OnUi(() =>
             {
-                // Leaving PD-01 / PD-09 ends the edit: nothing unsent is kept.
+                // Leaving PD-01 ends the edit: nothing unsent is kept.
                 if (IsEditing && !InMaintenanceDowntime)
                     Cancel();
 
@@ -598,13 +612,18 @@ namespace Nova.ViewModels.Pages.Audio
                 string error;
                 if (!_store.Save(item, out error))
                 {
-                    _dialog?.ShowError(error, Title);
+                    string prefix = answer != null ? "MES accepted the update, but saving locally failed: " : string.Empty;
+                    _dialog?.ShowError(prefix + error, Title);
                     return;
                 }
 
                 row.Maintained(now);
                 row.IsSelected = false;
                 Record((answer == null ? "recorded (no MES) maintenance of " : "recorded maintenance of ") + item.ItemCode);
+            }
+            catch (Exception ex)
+            {
+                _dialog?.ShowError("Maintenance update failed: " + ex.Message, Title);
             }
             finally
             {
@@ -641,12 +660,17 @@ namespace Nova.ViewModels.Pages.Audio
                 string error;
                 if (!_store.Remove(item.HeadId, item.Item, out error))
                 {
-                    _dialog?.ShowError(error, Title);
+                    string prefix = answer != null ? "MES accepted the removal, but updating the local file failed: " : string.Empty;
+                    _dialog?.ShowError(prefix + error, Title);
                     return;
                 }
 
                 Rows.Remove(row);
                 Record((answer == null ? "removed (no MES) the maintenance item " : "removed the maintenance item ") + item.ItemCode);
+            }
+            catch (Exception ex)
+            {
+                _dialog?.ShowError("Removing the maintenance item failed: " + ex.Message, Title);
             }
             finally
             {

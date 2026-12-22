@@ -25,32 +25,35 @@
 
             <Border Background="#F4F4F4" CornerRadius="0,0,6,6" Padding="20,16">
                 <StackPanel>
-                    <ItemsControl x:Name="ReasonList">
-                        <ItemsControl.ItemTemplate>
-                            <DataTemplate>
-                                <StackPanel Margin="0,0,0,9">
-                                    <RadioButton x:Name="ReasonButton" GroupName="PlannedDowntime"
-                                                 Content="{loc:TrBinding Label}"
-                                                 Tag="{Binding}"
-                                                 IsEnabled="{Binding IsEnabled}"
-                                                 FontWeight="Bold"
-                                                 Checked="Reason_Checked" />
-                                    <!-- Why a greyed-out reason cannot be chosen now. A tooltip
-                                         would not show on the touch screen. -->
-                                    <TextBlock x:Name="BlockedNote" Text="{loc:TrBinding BlockedBecause}"
-                                               FontSize="11" Foreground="#8A8A8A" TextWrapping="Wrap"
-                                               Margin="20,1,0,0" Visibility="Collapsed" />
-                                </StackPanel>
-                                <DataTemplate.Triggers>
-                                    <DataTrigger Binding="{Binding IsEnabled}" Value="False">
-                                        <Setter TargetName="BlockedNote" Property="Visibility" Value="Visible" />
-                                        <!-- Greyed out as slide 49 draws PD-14 and PD-15. -->
-                                        <Setter TargetName="ReasonButton" Property="Foreground" Value="#A0A0A0" />
-                                    </DataTrigger>
-                                </DataTemplate.Triggers>
-                            </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
+                    <ScrollViewer MaxHeight="440" VerticalScrollBarVisibility="Auto">
+                        <ItemsControl x:Name="ReasonList">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <StackPanel Margin="0,0,0,9">
+                                        <RadioButton x:Name="ReasonButton" GroupName="PlannedDowntime"
+                                                     Content="{loc:TrBinding Label}"
+                                                     ToolTip="{Binding Reason.Note}"
+                                                     Tag="{Binding}"
+                                                     IsEnabled="{Binding IsEnabled}"
+                                                     FontWeight="Bold"
+                                                     Checked="Reason_Checked" />
+                                        <!-- Why a greyed-out reason cannot be chosen now. A tooltip
+                                             would not show on the touch screen. -->
+                                        <TextBlock x:Name="BlockedNote" Text="{loc:TrBinding BlockedBecause}"
+                                                   FontSize="11" Foreground="#8A8A8A" TextWrapping="Wrap"
+                                                   Margin="20,1,0,0" Visibility="Collapsed" />
+                                    </StackPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding IsEnabled}" Value="False">
+                                            <Setter TargetName="BlockedNote" Property="Visibility" Value="Visible" />
+                                            <!-- Greyed out as slide 49 draws PD-14 and PD-15. -->
+                                            <Setter TargetName="ReasonButton" Property="Foreground" Value="#A0A0A0" />
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </ScrollViewer>
 
                     <!-- Slide 31: Offline Processing "Must enter DOE details" and Other
                          "Specify action details". Details only; the code itself is never typed. -->

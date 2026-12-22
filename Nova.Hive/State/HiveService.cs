@@ -32,6 +32,10 @@ namespace Nova.Hive
     /// and the chip shows HIVE disabled. The PLC's state is taken in, and the idle and alarm
     /// timers start afresh, when manual operation ends. An alarm still active then is
     /// reported to HIVE as if it had just started; one cleared in manual is never sent.
+    ///
+    /// On a machine with sub-sequences (DFM v5.6 pp.12-13) the state above is sequence 00, and
+    /// <see cref="HiveSequenceTracker"/> adds a payload of its own for each sequence that
+    /// changes. <see cref="StateChanged"/> and <see cref="StateChangeSent"/> are 00's only.
     /// </remarks>
     public sealed class HiveService : IDisposable
     {
@@ -45,6 +49,15 @@ namespace Nova.Hive
         private readonly HiveClient _client;
         private readonly PlcMachineStateReader _plcState;   // null when no symbol is configured
         private readonly PlcUnitReader _plcUnits;           // null when no symbol is configured
+        private readonly HiveSequenceTracker _sequences;
+        private readonly PlcSequenceFlags _plcSequences;
+
+        /// <summary>
+        /// The sequence whose alarm the state change being made on this thread is for; null for
+        /// the machine as a whole. The state machine raises its change before it returns.
+        /// </summary>
+        [ThreadStatic]
+        private static string _originSequence;
 
         private Timer _idleTimer;
 
@@ -104,6 +117,13 @@ namespace Nova.Hive
 
             // Until the first change there is no earlier state; the dry run may not be given 0.
             _previousState = startState;
+
+            _sequences = new HiveSequenceTracker(settings.Sequences, settings.MachineFamily, startState, number =>
+            {
+                int saved = _client.LastQueuedStateOf(number) ?? _stateFile.Read(number, 0);
+                return saved > 0 ? saved : (int?)null;
+            });
+            _plcSequences = new PlcSequenceFlags(subscriptions, settings.Sequences, OnSequenceDisabled, OnSequenceWorkaround);
 
             if (!string.IsNullOrWhiteSpace(settings.MachineStateSymbol))
             {
@@ -168,6 +188,8 @@ namespace Nova.Hive
                 _plcUnits.Start();
             }
 
+            _plcSequences.Start();
+
             _client.Start();
             _idleTimer = new Timer(_ =>
             {
@@ -195,6 +217,8 @@ namespace Nova.Hive
                 _plcUnits.UnitEntered -= OnPlcUnitEntered;
                 _plcUnits.Stop();
             }
+
+            _plcSequences.Stop();
 
             if (_idleTimer != null)
             {
@@ -230,9 +254,10 @@ namespace Nova.Hive
 
         /// <summary>
         /// The operator closed the alarm pop-up after swiping a badge. Sends the state
-        /// again (5 to 5) with the badge and the wording the operator confirmed.
+        /// again (5 to 5) with the access level and the wording the operator confirmed.
         /// </summary>
-        public void AlarmAcknowledged(HiveError error, string errorDetail, string repairActionCode, string operatorId)
+        /// <param name="alarm">The alarm acknowledged, so its sequence gets the confirmed wording too.</param>
+        public void AlarmAcknowledged(HiveError error, string errorDetail, string repairActionCode, string operatorId, int? operatorAccessLevel = null, AlarmRecord alarm = null)
         {
             HiveError confirmed = error.Copy();
             confirmed.Detail = errorDetail;
@@ -241,19 +266,26 @@ namespace Nova.Hive
             if (!string.IsNullOrWhiteSpace(repairActionCode))
                 confirmed.Code = error.Code + repairActionCode;
 
-            _machine.AlarmAcknowledged(confirmed, operatorId, DateTime.Now);
+            ForSequence(SequenceOf(alarm), () =>
+                _machine.AlarmAcknowledged(confirmed, operatorId, DateTime.Now, operatorAccessLevel));
         }
 
         /// <summary>Slide 47: the GUI Stop button was pressed and the operator swiped a badge.</summary>
-        public void StopPressed(string operatorId, HiveError error)
+        public void StopPressed(string operatorId, HiveError error, int? operatorAccessLevel = null)
         {
-            _machine.StopPressed(error, operatorId, DateTime.Now);
+            _machine.StopPressed(error, operatorId, DateTime.Now, operatorAccessLevel);
         }
 
         /// <summary>Why this state change cannot be made by hand right now, or null when it can.</summary>
         public string CheckManualChange(int newState, HiveError reason = null)
         {
-            return _machine.CheckManualChange(newState, reason);
+            string refused = _machine.CheckManualChange(newState, reason);
+            if (refused != null || newState != HiveStateMachine.Running)
+                return refused;
+
+            // DFM v5.6 p.12: 00 stays down until enough sequences are recovered to process units.
+            HiveError ignored;
+            return _sequences.WhyCannotProcess(out ignored);
         }
 
         /// <summary>
@@ -261,9 +293,10 @@ namespace Nova.Hive
         /// badge). This is the only way out of downtime.
         /// </summary>
         /// <returns>Null when the change was made; otherwise why it was refused.</returns>
-        public string ChangeStateManually(int newState, string operatorId, HiveError reason = null)
+        public string ChangeStateManually(int newState, string operatorId, HiveError reason = null, int? operatorAccessLevel = null)
         {
-            return _machine.ChangeManually(newState, operatorId, DateTime.Now, reason);
+            return CheckManualChange(newState, reason)
+                ?? _machine.ChangeManually(newState, operatorId, DateTime.Now, reason, operatorAccessLevel);
         }
 
         /// <summary>
@@ -347,6 +380,10 @@ namespace Nova.Hive
                 foreach (AlarmRecord alarm in resumed)
                     Report(alarm, DateTime.Now);
             }
+
+            // Sequences taken out, put back or recovered during manual operation.
+            if (changed && !suspended)
+                SettleSequences();
         }
 
         private void OnAlarmStarted(object sender, AlarmRecord alarm)
@@ -372,9 +409,95 @@ namespace Nova.Hive
             if (running != null && running.Code == AuditSession.PoseCalibrationCode && alarmError.StopsMachine)
                 FailAudit("a machine alarm during the calibration (" + alarmError.Code + " " + alarmError.Detail + ")");
 
-            _machine.AlarmStarted(alarmError, time);
+            string sequence = SequenceOf(alarm);
+            if (sequence != null && alarmError.StopsMachine)
+            {
+                // DFM v5.6 p.12: the machine already runs without this sequence, so its alarm
+                // is not the machine's. No pop-up either: confirming one puts 00 down.
+                bool degraded = _sequences.IsDegraded(sequence) && _machine.CurrentState != HiveStateMachine.Downtime;
+                _sequences.AlarmStarted(sequence, alarm, alarmError);
+                if (degraded)
+                {
+                    Logger.WriteLog(LogType.Info, "Hive", "Sequence",
+                        "Alarm on sequence " + sequence + ", which the machine already runs without: sequence 00 stays as it is. " + alarmError.Detail, "");
+                    SettleSequences();
+                    return;
+                }
+            }
+
+            ForSequence(sequence, () => _machine.AlarmStarted(alarmError, time));
+            SettleSequences();   // 00 was down already: the sequence still goes down itself
             AlarmReported?.Invoke(this, alarm);
         }
+
+        // ------------------------------------------------------------------
+        // Sub-sequences (DFM v5.6 pp.12-13)
+        // ------------------------------------------------------------------
+
+        /// <summary>The sequence an alarm belongs to; null when it stops the whole machine or its module is not mapped.</summary>
+        private string SequenceOf(AlarmRecord alarm)
+        {
+            const short WholeMachine = 2;   // PlcAlarm.Level: STATION
+            return alarm == null || alarm.Level == WholeMachine ? null : _sequences.SequenceOfModule(alarm.ModuleNo);
+        }
+
+        private static void ForSequence(string sequence, Action change)
+        {
+            _originSequence = sequence;
+            try
+            {
+                change();
+            }
+            finally
+            {
+                _originSequence = null;
+            }
+        }
+
+        private void OnSequenceDisabled(string sequence, bool disabled)
+        {
+            _sequences.SetDisabled(sequence, disabled);
+            SettleSequences();
+        }
+
+        private void OnSequenceWorkaround(string sequence, bool active)
+        {
+            _sequences.SetWorkaround(sequence, active);
+            SettleSequences();
+        }
+
+        /// <summary>
+        /// Sends what changed for the sequences while 00 did not, and puts 00 down when the
+        /// machine can no longer process units without them.
+        /// </summary>
+        private void SettleSequences()
+        {
+            if (!_sequences.IsActive || IsSuspended)
+                return;
+
+            HiveError error;
+            if (_machine.CurrentState != HiveStateMachine.Downtime && _sequences.WhyCannotProcess(out error) != null)
+            {
+                HiveError cause = error.Copy();
+                cause.StopsMachine = true;
+                // Only 00: the sequences that are down are settled below, each with its own error.
+                ForSequence("00", () => _machine.AlarmStarted(cause, DateTime.Now));
+            }
+
+            SendSequences(_sequences.Settle(DateTime.Now));
+        }
+
+        private void SendSequences(IReadOnlyList<HiveStateChange> changes)
+        {
+            foreach (HiveStateChange change in changes)
+            {
+                change.HashKeys = _lastHashKeys;   // "sent with every machine_state payload" (p.15)
+                _client.Send(change);
+            }
+        }
+
+        /// <summary>The hash keys as last read for sequence 00, sent with the other sequences too.</summary>
+        private IReadOnlyList<HashKeyReading> _lastHashKeys;
 
         private void OnAlarmEnded(object sender, AlarmRecord alarm)
         {
@@ -393,6 +516,9 @@ namespace Nova.Hive
                 _client.SendError(error, alarm.StartTime, alarm.EndTime.Value,
                     error.StopsMachine ? HiveStateMachine.Downtime : _machine.CurrentState);
             }
+
+            _sequences.AlarmEnded(alarm);
+            SettleSequences();
         }
 
         // ------------------------------------------------------------------
@@ -686,6 +812,7 @@ namespace Nova.Hive
             // Slide 43: "Refresh Hash key each time machine state changes".
             IReadOnlyList<HashKeyReading> hashKeys = ReadHashKeys();
             change.HashKeys = hashKeys;
+            _lastHashKeys = hashKeys;
             _previousState = change.PreviousState;
 
             // 24-hour dry run: the id of this change, and its time, come from UMSID.dll.
@@ -697,7 +824,9 @@ namespace Nova.Hive
                 change.Time = stateId.Time;
             }
 
+            IReadOnlyList<HiveStateChange> sequences = _sequences.OverallChanged(change, _originSequence);
             _client.Send(change);
+            SendSequences(sequences);
             StateChanged?.Invoke(this, change.State);
             StateChangeSent?.Invoke(this, change);
 
@@ -853,7 +982,7 @@ namespace Nova.Hive
         private void OnMachineStateSent(object sender, HiveStateChange change)
         {
             // Only after the gateway accepted it, so the file cannot claim a state HIVE never got.
-            _stateFile.Save(_settings.Sequence, change.State);
+            _stateFile.Save(change.SequenceNumber ?? _settings.Sequence, change.State);
         }
     }
 }

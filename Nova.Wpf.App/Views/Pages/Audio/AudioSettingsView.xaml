@@ -1216,7 +1216,7 @@
         <!-- ============================================================== -->
         <!-- MAINTENANCE (S11.3 Maintenance Tracking V1.2). Level 2 and 3.   -->
         <!-- Overview: one tile per fixture. A tile opens its table. Edit    -->
-        <!-- shows only while HIVE is in PD-01 or PD-09.                      -->
+        <!-- shows only while HIVE is in Maintenance (PD-01).                 -->
         <!-- ============================================================== -->
         <Border Grid.Row="1" Style="{StaticResource Audio.Card}" DataContext="{Binding Maintenance}"
                 Visibility="{Binding DataContext.IsMaintenanceTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
@@ -1439,5 +1439,280 @@
                 <TextBlock Grid.Row="2" Style="{StaticResource Audio.Footnote}" TextWrapping="Wrap" Margin="0,10,0,0" Text="{loc:TrBinding Note}"/>
             </Grid>
         </Border>
+
+        <!-- ============================================================== -->
+        <!-- MAINTENANCE CHECKER (Activity D). Separate from Maintenance.   -->
+        <!-- Daily (24h), Weekly (168h), Monthly (720h), 9 AM reminders,    -->
+        <!-- auto/manual fallback, validation, persistence & retry queue.   -->
+        <!-- ============================================================== -->
+        <Border Grid.Row="1" Style="{StaticResource Audio.Card}" DataContext="{Binding Checklist}"
+                Visibility="{Binding DataContext.IsChecklistTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+            <Grid Margin="16,12">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="140"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <!-- Header and workflow actions -->
+                <Grid Grid.Row="0" Margin="0,0,0,8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="180"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Style="{StaticResource Audio.Title3}" Text="Maintenance Checker" VerticalAlignment="Center" Margin="0,0,12,0"/>
+                    <ComboBox Grid.Column="1" Style="{StaticResource Audio.ComboBox}" ItemsSource="{Binding Intervals}" SelectedItem="{Binding SelectedInterval, Mode=TwoWay}" Margin="0,0,12,0"/>
+                    <TextBlock Grid.Column="2" Style="{StaticResource Audio.Footnote}" Text="{Binding SelectedIntervalSummary}" VerticalAlignment="Center"/>
+                    <StackPanel Grid.Column="3" Orientation="Horizontal">
+                        <Button Style="{StaticResource Audio.Button}" Content="Load DFM Sample" Command="{Binding LoadDfmSampleCommand}" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource Audio.Button}" Content="Download Check List" Command="{Binding DownloadCommand}" Margin="0,0,8,0"
+                                Visibility="{Binding ShowMesActions, Converter={StaticResource BoolToVisibility}}"/>
+                        <Button Style="{StaticResource Audio.Button}" Content="Refresh Auto" Command="{Binding RefreshAutoCommand}" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource Audio.FilledButton}" Content="Upload Check List" Command="{Binding SubmitCommand}" Margin="0,0,8,0"
+                                Visibility="{Binding ShowMesActions, Converter={StaticResource BoolToVisibility}}"/>
+                        <Button Style="{StaticResource Audio.Button}" Content="{Binding PendingRetryCount, StringFormat='Retry Pending ({0})'}" Command="{Binding RetryPendingCommand}"
+                                Visibility="{Binding ShowMesActions, Converter={StaticResource BoolToVisibility}}"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- 9 AM Hourly Reminder Banner (non-blocking) -->
+                <Border Grid.Row="1" Margin="0,0,0,8" Padding="10,6"
+                        Background="#FFF3CD" BorderBrush="#E6C255" BorderThickness="1"
+                        CornerRadius="{DynamicResource Audio.Radius.Field}"
+                        Visibility="{Binding IsReminderDue, Converter={StaticResource BoolToVisibility}}">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Grid.Column="0" Text="{Binding ReminderText}" Foreground="#664D03" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <Button Grid.Column="1" Style="{StaticResource Audio.Button}" Content="Acknowledge Hour" Command="{Binding DismissReminderCommand}" Margin="8,0,0,0"/>
+                    </Grid>
+                </Border>
+
+                <!-- Draft / Commissioning Item Bar -->
+                <StackPanel Grid.Row="2" Orientation="Horizontal" Margin="0,0,0,8">
+                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="Item:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox Style="{StaticResource Audio.TextBox}" Width="180" Text="{Binding NewItemTitle, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,10,0"/>
+                    <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="SourceKey:" VerticalAlignment="Center" Margin="0,0,6,0"/>
+                    <TextBox Style="{StaticResource Audio.TextBox}" Width="150" Text="{Binding NewItemSourceKey, UpdateSourceTrigger=PropertyChanged}" Margin="0,0,10,0"/>
+                    <CheckBox Content="Auto-Collect" IsChecked="{Binding NewItemAutoCollected, Mode=TwoWay}" VerticalAlignment="Center" Margin="0,0,10,0"/>
+                    <Button Style="{StaticResource Audio.Button}" Content="Add Item" Command="{Binding AddDraftItemCommand}" Margin="0,0,8,0"/>
+                    <Button Style="{StaticResource Audio.Button}" Content="Remove Selected" Command="{Binding RemoveSelectedCommand}"/>
+                </StackPanel>
+
+                <!-- Checklist Items Table (DFM v5.6 p.34: 24h=#F1CDB1, 168h=#F9DA78, 720h=#A5C2E3) -->
+                <DataGrid Grid.Row="3" Style="{StaticResource Audio.DataGrid}" ItemsSource="{Binding Items}"
+                          AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False">
+                    <DataGrid.RowStyle>
+                        <Style TargetType="DataGridRow" BasedOn="{StaticResource Audio.DataGridRow}">
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IntervalHours}" Value="24">
+                                    <Setter Property="Background" Value="#F1CDB1"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IntervalHours}" Value="168">
+                                    <Setter Property="Background" Value="#F9DA78"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IntervalHours}" Value="720">
+                                    <Setter Property="Background" Value="#A5C2E3"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </DataGrid.RowStyle>
+                    <DataGrid.Columns>
+                        <DataGridCheckBoxColumn Header="Sel" Binding="{Binding IsSelected, UpdateSourceTrigger=PropertyChanged}" Width="44"/>
+                        <DataGridTextColumn Header="No." Binding="{Binding Id, Mode=OneWay}" IsReadOnly="True" Width="50"/>
+                        <DataGridTextColumn Header="Check Item" Binding="{Binding Title, Mode=OneWay}" IsReadOnly="True" Width="*"/>
+                        <DataGridTextColumn Header="Cycle (h)" Binding="{Binding IntervalHours, Mode=OneWay}" IsReadOnly="True" Width="70"/>
+                        <DataGridTextColumn Header="Last Maint." Binding="{Binding LastMaintenanceText, Mode=OneWay}" IsReadOnly="True" Width="120"/>
+                        <DataGridTextColumn Header="Planned Maint." Binding="{Binding PlannedTimeText, Mode=OneWay}" IsReadOnly="True" Width="120"/>
+                        <DataGridTextColumn Header="Lower Limit" Binding="{Binding LowerLimitText, Mode=OneWay}" IsReadOnly="True" Width="85"/>
+                        <DataGridTextColumn Header="Upper Limit" Binding="{Binding UpperLimitText, Mode=OneWay}" IsReadOnly="True" Width="85"/>
+                        <DataGridTemplateColumn Header="Check Results" Width="130">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <Grid>
+                                        <CheckBox Content="OK" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                  IsChecked="{Binding IsOkSelected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                                  IsEnabled="{Binding DataContext.IsItemsEditable, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                  Visibility="{Binding UsesOkSelection, Converter={StaticResource BoolToVisibility}}"/>
+                                        <TextBox BorderThickness="1" Padding="4,2" VerticalContentAlignment="Center"
+                                                 Text="{Binding Value, UpdateSourceTrigger=PropertyChanged}"
+                                                 IsReadOnly="{Binding DataContext.IsRetainedSubmitted, RelativeSource={RelativeSource AncestorType=DataGrid}}"
+                                                 Visibility="{Binding UsesOkSelection, Converter={StaticResource BoolToVisibility}, ConverterParameter=invert}"/>
+                                    </Grid>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTemplateColumn Header="Done" Width="55">
+                            <DataGridTemplateColumn.CellTemplate>
+                                <DataTemplate>
+                                    <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center"
+                                              IsChecked="{Binding IsCompleted, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              IsEnabled="{Binding DataContext.IsItemsEditable, RelativeSource={RelativeSource AncestorType=DataGrid}}"/>
+                                </DataTemplate>
+                            </DataGridTemplateColumn.CellTemplate>
+                        </DataGridTemplateColumn>
+                        <DataGridTextColumn Header="Mode" Binding="{Binding ModeText, Mode=OneWay}" IsReadOnly="True" Width="105"/>
+                        <DataGridTextColumn Header="Notes / Fallback" Binding="{Binding Notes, UpdateSourceTrigger=PropertyChanged}" Width="160"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <!-- Validation & Status feedback -->
+                <StackPanel Grid.Row="4" Margin="0,6,0,6">
+                    <TextBlock Style="{StaticResource Audio.Callout}" Text="{Binding ValidationMessage}" TextWrapping="Wrap"/>
+                    <TextBlock Style="{StaticResource Audio.Footnote}" Text="{Binding StatusMessage}" TextWrapping="Wrap" Margin="0,2,0,0"/>
+                </StackPanel>
+
+                <!-- Submission / Upload / Acknowledgement History -->
+                <DataGrid Grid.Row="5" Style="{StaticResource Audio.DataGrid}" ItemsSource="{Binding Submissions}"
+                          AutoGenerateColumns="False" IsReadOnly="True">
+                    <DataGrid.Columns>
+                        <DataGridTextColumn Header="Submission ID" Binding="{Binding SubmissionId, Mode=OneWay}" Width="190"/>
+                        <DataGridTextColumn Header="Interval" Binding="{Binding Interval, Mode=OneWay}" Width="80"/>
+                        <DataGridTextColumn Header="Submitted" Binding="{Binding SubmittedText, Mode=OneWay}" Width="130"/>
+                        <DataGridTextColumn Header="Upload Status" Binding="{Binding Status, Mode=OneWay}" Width="120"/>
+                        <DataGridTextColumn Header="MES Ack ID" Binding="{Binding MesAcknowledgementId, Mode=OneWay}" Width="110"/>
+                        <DataGridTextColumn Header="Retries" Binding="{Binding RetryCount, Mode=OneWay}" Width="65"/>
+                        <DataGridTextColumn Header="Error" Binding="{Binding LastError, Mode=OneWay}" Width="*"/>
+                    </DataGrid.Columns>
+                </DataGrid>
+
+                <StackPanel Grid.Row="6" Margin="0,8,0,0">
+                    <TextBlock Style="{StaticResource Audio.Footnote}" Text="{Binding DueSummary}" TextWrapping="Wrap"/>
+                    <TextBlock Style="{StaticResource Audio.Footnote}" Text="{Binding MesTransportNote}" TextWrapping="Wrap"/>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <!-- ============================================================== -->
+        <!-- RMS (DFM v5.6 pp.46-49, RMS Implementation SOP 2026-06-23).    -->
+        <!-- Left: the Level 3 switch, where RMS and its files are, what is  -->
+        <!-- installed. Right: the install log.                              -->
+        <!-- ============================================================== -->
+        <Grid Grid.Row="1" DataContext="{Binding Rms}"
+              Visibility="{Binding DataContext.IsRmsTab, RelativeSource={RelativeSource AncestorType=UserControl}, Converter={StaticResource BoolToVisibility}}">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="480"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+
+            <Border Grid.Column="0" Style="{StaticResource Audio.Card}">
+                <DockPanel Margin="16,12">
+                    <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+                        <Button Style="{StaticResource Audio.Button}" Content="{loc:Tr Txt_Cancel}" Command="{Binding RevertCommand}" Margin="0,0,8,0"/>
+                        <Button Style="{StaticResource Audio.FilledButton}" Content="{loc:Tr Txt_Save}" Command="{Binding SaveCommand}"/>
+                    </StackPanel>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <StackPanel Margin="0,0,6,0">
+                        <TextBlock Style="{StaticResource Audio.Title3}" Text="{loc:Tr Txt_RmsTitle}" Margin="0,0,0,12"/>
+                        <CheckBox Content="{loc:Tr Txt_RmsEnable}" IsChecked="{Binding IsEnabled, Mode=TwoWay}"
+                                  IsEnabled="{Binding CanEditCritical}" Margin="0,0,0,12"/>
+                        <Grid Style="{StaticResource FieldRow}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_RmsAddress}"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBox}" IsReadOnly="{Binding IsReadOnly}"
+                                     Text="{Binding ServerUrl, UpdateSourceTrigger=PropertyChanged}"/>
+                        </Grid>
+                        <Grid Style="{StaticResource FieldRow}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_RmsStationId}"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBox}" IsReadOnly="True"
+                                     Text="{Binding TerminalName, Mode=OneWay}"/>
+                        </Grid>
+                        <Grid Style="{StaticResource FieldRow}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_RmsFirmware}"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBox}" IsReadOnly="{Binding IsReadOnly}"
+                                     Text="{Binding LocalFirmwareVersion, UpdateSourceTrigger=PropertyChanged}"/>
+                        </Grid>
+                        <Grid Style="{StaticResource FieldRow}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_RmsRecipeFolder}"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBox}" IsReadOnly="{Binding IsReadOnly}"
+                                     Text="{Binding RecipeFolder, UpdateSourceTrigger=PropertyChanged}"/>
+                        </Grid>
+                        <Grid Style="{StaticResource FieldRow}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_RmsBackupFolder}"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBox}" IsReadOnly="{Binding IsReadOnly}"
+                                     Text="{Binding BackupFolder, UpdateSourceTrigger=PropertyChanged}"/>
+                        </Grid>
+                        <CheckBox IsChecked="{Binding RunWithoutRms, Mode=TwoWay}" IsEnabled="{Binding CanEditCritical}" Margin="0,2,0,16">
+                            <TextBlock Text="{loc:Tr Txt_RmsRunWithout}" TextWrapping="Wrap"/>
+                        </CheckBox>
+
+                        <TextBlock Style="{StaticResource Audio.Title3}" Text="{loc:Tr Txt_RmsInstalled}" Margin="0,0,0,12"/>
+                        <Grid Style="{StaticResource FieldRow}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_RmsVersion}"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBox}" IsReadOnly="True"
+                                     Text="{Binding InstalledVersion, Mode=OneWay}"/>
+                        </Grid>
+                        <Grid Style="{StaticResource FieldRow}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_RmsHash}"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBox}" IsReadOnly="True"
+                                     Text="{Binding InstalledHash, Mode=OneWay}"/>
+                        </Grid>
+                        <Grid Style="{StaticResource FieldRow}">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="140"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Style="{StaticResource Audio.FieldLabel}" Text="{loc:Tr Txt_RmsLastSync}"/>
+                            <TextBox Grid.Column="1" Style="{StaticResource Audio.TextBox}" IsReadOnly="True"
+                                     Text="{Binding LastSync, Mode=OneWay}"/>
+                        </Grid>
+                        </StackPanel>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+
+            <Border Grid.Column="1" Style="{StaticResource Audio.Card}">
+                <DockPanel Margin="16,12">
+                    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                            <Button Style="{StaticResource Audio.Button}" Content="{loc:Tr Txt_RmsOpenLog}" Command="{Binding OpenLogCommand}" Margin="0,0,8,0"/>
+                            <Button Style="{StaticResource Audio.FilledButton}" Content="{loc:Tr Txt_RmsSyncNow}" Command="{Binding SyncCommand}"/>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource Audio.Title3}" Text="{loc:Tr Txt_RmsLog}" VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Style="{StaticResource Audio.Footnote}" TextWrapping="Wrap" Margin="0,0,0,10"
+                               Text="{loc:TrBinding Status}"/>
+                    <ScrollViewer VerticalScrollBarVisibility="Auto">
+                        <TextBlock Style="{StaticResource Audio.Caption1Mono}" Foreground="{DynamicResource Audio.Text.PrimaryBrush}"
+                                   Text="{Binding LogText}" TextWrapping="Wrap" TextTrimming="None"/>
+                    </ScrollViewer>
+                </DockPanel>
+            </Border>
+        </Grid>
     </Grid>
 </UserControl>
