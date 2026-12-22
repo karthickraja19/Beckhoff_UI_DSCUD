@@ -711,12 +711,12 @@ private async Task PointToPointMove()
             }
 
             double limit = SpeedLimit;
-            if (limit > 0 && speed > limit)
-            {
-                ShowMessage(SpeedRangeMessage + MaxSpeedSuffix);
-                speed = 0;
-                return false;
-            }
+            //if (limit > 0 && speed > limit)
+            //{
+            //    ShowMessage(SpeedRangeMessage + MaxSpeedSuffix);
+            //    speed = 0;
+            //    return false;
+            //}
 
             return true;
         }

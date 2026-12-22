@@ -325,7 +325,7 @@ namespace Master.Sequences
                 {
                     double[] predicted = FiveAxisMaths.PredictGantry(kinematics, commandedA[m], commandedC[m]);
                     var pose = new FiveAxisPose { X = predicted[0], Y = predicted[1], Z = predicted[2], B = commandedA[m], C = commandedC[m] };
-                    double[][] dots = await CaptureForRotate(station, TranslationImages + 1 + m, pose, vision, s, token, "Validation " + (m + 1) + "/" + RotationImages).ConfigureAwait(false);
+                    double[][] dots = await CaptureForValidation(station, TranslationImages + 1 + m, pose, vision, s, token, "Validation " + (m + 1) + "/" + RotationImages).ConfigureAwait(false);
 
                     double[] rvec, tvec;
                     FiveAxisMaths.SolvePlatePose(camera, plate, dots, out rvec, out tvec);
@@ -381,7 +381,7 @@ namespace Master.Sequences
 
             Report(name + ": taking the picture");
             FiveAxisPose at = _motion.ReadPose(station, s);
-            string cmd = "Calib_9P_5X," + Num(at.X) + "," + Num(at.Y) + "," + image + "," + NinePointTrigger;
+            string cmd = "Axis_9P_5X" + Num(at.X) + "," + Num(at.Y) + "," + Num(at.Z) + "," + Num(at.B) + "," + Num(at.C) + "," + image + "," + NinePointTrigger;
             VisionCapture capture = await vision.CaptureAsync(cmd, image, token).ConfigureAwait(false);
             Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
             return capture.Points;
@@ -400,12 +400,28 @@ namespace Master.Sequences
             FiveAxisPose at = _motion.ReadPose(station, s);
             int position = image - TranslationImages;
             // ServoA is the camera's rotation angle: the rotary axis the SOP calls A, which is the B axis here.
-            string cmd = "Calib_Rotate_5X," + Num(at.X) + "," + Num(at.Y) + "," + Num(at.B) + "," + position + "," + RotationTrigger;
+            string cmd = "Axis_R_5X" + Num(at.X) + "," + Num(at.Y) + "," + Num(at.Z) + "," + Num(at.B) + "," + Num(at.C) + "," + position + "," + RotationTrigger;
             VisionCapture capture = await vision.CaptureAsync(cmd, position, token).ConfigureAwait(false);
             Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
             return capture.Points;
         }
+        private async Task<double[][]> CaptureForValidation(
+            int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, CancellationToken token, string label = null)
+        {
+            string name = label ?? "Image " + image + "/" + TotalImages;
 
+            Report(name + ": moving");
+            await Go(station, pose, s, token).ConfigureAwait(false);
+
+            Report(name + ": taking the picture");
+            FiveAxisPose at = _motion.ReadPose(station, s);
+            int position = image - TranslationImages;
+            // ServoA is the camera's rotation angle: the rotary axis the SOP calls A, which is the B axis here.
+            string cmd = "Axis_R_5X_verification" + Num(at.X) + "," + Num(at.Y) + "," + Num(at.Z) + "," + Num(at.B) + "," + Num(at.C) + "," + position + "," + RotationTrigger;
+            VisionCapture capture = await vision.CaptureAsync(cmd, position, token).ConfigureAwait(false);
+            Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
+            return capture.Points;
+        }
         /// <summary>A number for a command: always a point, never a comma (the commands are comma separated).</summary>
         private static string Num(double value)
         {
