@@ -611,6 +611,7 @@ namespace Nova.Wpf.App
                 services.AddSingleton(database.Production);
                 services.AddSingleton(database.ProductionRecorder);
                 services.AddSingleton(database.Reports);
+                services.AddSingleton(database.CustomLogs);
             }
             else
             {
@@ -906,25 +907,28 @@ namespace Nova.Wpf.App
                 plcMap.SequenceLog.Entries));
 
             // The PLC's custom logs: each row the PLC logs is written by its CustomLogs entry.
-            // The production log's rows are also saved in [ProductionData] (ProductionLogRecorder);
-            // without a database the rows only go to the CSV.
+            // Each row is also saved in the database: CustomLogDatabase picks the table from the model.
+            // Without a database the rows only go to the CSV.
             bool productionLogFeedsDatabase = plcMap.CustomLog.Logs != null
-                && plcMap.CustomLog.Logs.Any(l => string.Equals(l.Key, ProductionLogRecorder.LogKey, StringComparison.OrdinalIgnoreCase)
+                && plcMap.CustomLog.Logs.Any(l => string.Equals(l.Key, CustomLogDatabase.ProductionKey, StringComparison.OrdinalIgnoreCase)
                     && PlcSymbolMap.Has(l.Value));
             services.AddSingleton(sp =>
             {
-                IProductionRecorder recorder = sp.GetService<IProductionRecorder>();
-                ProductionLogRecorder production = recorder == null ? null : new ProductionLogRecorder(recorder);
+                Action<string, object> rowHandler = null;
+                if (database.IsAvailable)
+                {
+                    CustomLogs.Database = new CustomLogDatabase(database.ProductionRecorder, database.CustomLogs);
+                    rowHandler = CustomLogs.Database.Save;
+                }
 
+                // 24-hour dry run: each DryRun row is a finished unit.
                 Action<string, object> rowReceived = (log, row) =>
                 {
-                    production?.OnRow(log, row);
-
-                    // 24-hour dry run: each DryRun row is a finished unit.
                     if (row is DryRunLogModel dryRunRow)
                         DryRunLogToHive.RowReceived(dryRunRow, sp.GetRequiredService<HiveUnitDataBuilder>(), sp.GetRequiredService<HiveService>());
                 };
-                return new PlcCustomLogBridge(plc, subscriptions, CustomLogs.All, plcMap.CustomLog.Logs, rowReceived);
+
+                return new PlcCustomLogBridge(plc, subscriptions, CustomLogs.All, plcMap.CustomLog.Logs, rowHandler, rowReceived);
             });
 
             // Connected = subscribed with the PLC in Run, which the subscriptions track

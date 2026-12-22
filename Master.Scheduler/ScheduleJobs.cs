@@ -12,7 +12,7 @@ namespace Master.Scheduler
     /// The HMI's scheduled housekeeping (Quartz):
     /// - every 2 min, the CSV files under App.config LogFilePath older than RetentionDaysForCSV;
     /// - every StatusRefreshSeconds, the current shift's status, OEE and the shift change;
-    /// - daily at 23:30, the alarm, health, production and shift status rows past their
+    /// - daily at 23:30, the alarm, health, production, shift status and custom log rows past their
     ///   RetentionDaysFor* and the OEE rows from before today.
     /// The database jobs do nothing without a database (no data access or no current shift).
     /// </summary>
@@ -129,6 +129,10 @@ namespace Master.Scheduler
              .WithIdentity("deleteShiftStatusDataJob", "group1")
              .Build();
 
+            IJobDetail deleteCustomLogDataJob = JobBuilder.Create<DeleteCustomLogDataJob>()
+             .WithIdentity("deleteCustomLogDataJob", "group1")
+             .Build();
+
             ITrigger CreateDailyTrigger(string name) =>
                 TriggerBuilder.Create()
                     .WithIdentity(name, "group1")
@@ -143,6 +147,7 @@ namespace Master.Scheduler
             await scheduler.ScheduleJob(deleteOEEDataJob, CreateDailyTrigger("deleteOEETrigger"));
             await scheduler.ScheduleJob(deleteProductionDataJob, CreateDailyTrigger("deleteProductionTrigger"));
             await scheduler.ScheduleJob(deleteShiftStatusDataJob, CreateDailyTrigger("deleteShiftStatusTrigger"));
+            await scheduler.ScheduleJob(deleteCustomLogDataJob, CreateDailyTrigger("deleteCustomLogTrigger"));
         }
     }
 }
