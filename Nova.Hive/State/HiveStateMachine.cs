@@ -1,4 +1,5 @@
 using System;
+using Nova.RemoteQualification;
 
 namespace Nova.Hive
 {
@@ -213,7 +214,8 @@ namespace Nova.Hive
             // While the PLC is in auto the machine is processing, so the 90 seconds only
             // start once it leaves auto - unless the PLC reports units (FollowsUnits), then
             // it is the units themselves that keep HIVE Running.
-            if (_machineState == PlcMachineState.AutoRunning && !FollowsUnits)
+            // During the 24-hour dry run HIVE never goes Idle, whatever the PLC's mode (by decision).
+            if (DryRun.IsOn || (_machineState == PlcMachineState.AutoRunning && !FollowsUnits))
                 _lastUnitTime = now;
 
             if (CurrentState == Running && now - _lastUnitTime >= IdleAfter)
