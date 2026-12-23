@@ -112,8 +112,8 @@ namespace Nova.Core.Services
             if (nowLocal.Hour < ReminderStartHour)
                 return false;
 
-            // A check completed here and waiting for MES is not the OSS's to complete any more.
-            if (!EvaluateDueIntervals(nowUtc).Any(interval => !HasActiveSubmission(interval, nowUtc)))
+            // Due until MES has accepted the check: saved on this PC only is not completed.
+            if (EvaluateDueIntervals(nowUtc).Count == 0)
                 return false;
 
             ChecklistScheduleState state = _store.Current;

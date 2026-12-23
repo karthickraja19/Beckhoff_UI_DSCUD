@@ -104,7 +104,9 @@ namespace Nova.Hive
         {
             _settings = settings;
             _alarms = alarms;
+            //reads the hive error codes
             _codes = HiveErrorCodes.Load(settings.ErrorCodeFile);
+
             _stateFile = new LatestHiveStateFile(settings.StateFile);
             _client = new HiveClient(settings);
 
@@ -112,12 +114,17 @@ namespace Nova.Hive
             // Payloads still waiting from the last run are newer than the state file, and
             // each one rewrites the file as the gateway accepts it, so HIVE ends up in the
             // last of them: start there, or the machine and HIVE disagree.
+
+            //starting state is searched if it fails then last state is searched from C:\Hive\LatestHiveState.ini if not found then idle
             int startState = _client.LastQueuedState ?? _stateFile.Read(settings.Sequence, HiveStateMachine.Idle);
             _machine = new HiveStateMachine(startState, DateTime.Now);
 
             // Until the first change there is no earlier state; the dry run may not be given 0.
             _previousState = startState;
 
+
+            //creates the machine state,plc trackers,readers and sequence trackers
+            // so the machine if the HMI closes in downtime when opened it is in downtime only 
             _sequences = new HiveSequenceTracker(settings.Sequences, settings.MachineFamily, startState, number =>
             {
                 int saved = _client.LastQueuedStateOf(number) ?? _stateFile.Read(number, 0);
@@ -168,6 +175,9 @@ namespace Nova.Hive
             return _codes.Find(alarm);
         }
 
+
+        //switching the hive on()
+        //this calls the alarm started
         public void Start()
         {
             _machine.StateChanged += OnStateChanged;

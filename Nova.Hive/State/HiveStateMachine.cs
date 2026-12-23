@@ -62,6 +62,9 @@ namespace Nova.Hive
     /// Nothing in here talks to the gateway or the screen, so the rules can be read on
     /// their own. Times are passed in rather than read from the clock, so they can be tested.
     /// </remarks>
+    /// 
+
+    //this class has rules for each state
     public sealed class HiveStateMachine
     {
         public const int Running = 1;

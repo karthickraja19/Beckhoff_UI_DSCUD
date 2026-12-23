@@ -8,7 +8,7 @@ namespace Nova.Core.Services
 {
     /// <summary>
     /// The Maintenance Checker's pop-up (Audio SW DFM v5.6 p.34): from 9:00 on, once an hour,
-    /// on whatever page is open, until the daily / weekly / monthly check has been completed.
+    /// on whatever page is open, until MES has accepted the daily / weekly / monthly check.
     /// </summary>
     public sealed class MaintenanceReminder : IDisposable
     {
@@ -66,16 +66,37 @@ namespace Nova.Core.Services
                 if (!_store.MarkReminderSent(now.ToLocalTime(), out error))
                     Logger.WriteLog(LogType.Error, "MES", "MaintenanceChecklist", error, string.Empty);
 
-                string due = string.Join(", ", _checks.EvaluateDueIntervals(now)
-                    .Where(interval => !_checks.HasActiveSubmission(interval, now)));
-                _dialog.ShowWarning(
-                    "Maintenance check not completed: " + due + ". Change HIVE to Maintenance (PD-01) and complete it on Setting > Maint. Checker.",
-                    "Maintenance Checker");
+                _dialog.ShowWarning(BuildMessage(now), "Maintenance Checker");
             }
             finally
             {
                 _showing = false;
             }
+        }
+
+        /// <summary>
+        /// Names the checks still to be filled in, and those filled in and saved on this PC
+        /// that MES does not have yet (these only need Retry, not filling in again).
+        /// </summary>
+        private string BuildMessage(DateTime nowUtc)
+        {
+            var due = _checks.EvaluateDueIntervals(nowUtc);
+            string notCompleted = string.Join(", ", due.Where(interval => !_checks.HasActiveSubmission(interval, nowUtc)));
+            string notSent = string.Join(", ", due.Where(interval => _checks.HasActiveSubmission(interval, nowUtc)));
+
+            string message = string.Empty;
+            if (notCompleted.Length > 0)
+                message = "Maintenance check not completed: " + notCompleted + ". Change HIVE to Maintenance (PD-01) and complete it on Setting > Maint. Checker.";
+
+            if (notSent.Length > 0)
+            {
+                if (message.Length > 0)
+                    message += Environment.NewLine + Environment.NewLine;
+
+                message += "Maintenance check saved on this PC but not sent to MES: " + notSent + ". Change HIVE to Maintenance (PD-01) and press Retry Pending on Setting > Maint. Checker.";
+            }
+
+            return message;
         }
     }
 }

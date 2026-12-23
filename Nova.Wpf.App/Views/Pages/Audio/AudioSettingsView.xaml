@@ -1476,7 +1476,7 @@
                         <Button Style="{StaticResource Audio.Button}" Content="Refresh Auto" Command="{Binding RefreshAutoCommand}" Margin="0,0,8,0"/>
                         <Button Style="{StaticResource Audio.FilledButton}" Content="Upload Check List" Command="{Binding SubmitCommand}" Margin="0,0,8,0"
                                 Visibility="{Binding ShowMesActions, Converter={StaticResource BoolToVisibility}}"/>
-                        <Button Style="{StaticResource Audio.Button}" Content="{Binding PendingRetryCount, StringFormat='Retry Pending ({0})'}" Command="{Binding RetryPendingCommand}"
+                        <Button Style="{StaticResource Audio.Button}" Content="{Binding PendingRetryCount}" ContentStringFormat="Retry Pending ({0})" Command="{Binding RetryPendingCommand}"
                                 Visibility="{Binding ShowMesActions, Converter={StaticResource BoolToVisibility}}"/>
                     </StackPanel>
                 </Grid>
