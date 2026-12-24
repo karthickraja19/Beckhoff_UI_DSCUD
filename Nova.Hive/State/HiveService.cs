@@ -615,6 +615,15 @@ namespace Nova.Hive
         {
             string sn = result.Unit != null ? result.Unit.UnitSn : string.Empty;
 
+            // 24-hour dry run: a unit the gateway did not confirm is only logged. No downtime,
+            // and the unit is not sent to the NG conveyor. It is still sent again later.
+            if (result.Outcome == HiveUnitOutcome.NotConfirmed && result.Unit != null && result.Unit.IsDryRun)
+            {
+                Logger.WriteLog(LogType.Info, "Hive", "UnitData",
+                    "Dry run: unit " + sn + " was not confirmed by the HIVE gateway (" + result.Detail + "). No downtime.", "");
+                return;
+            }
+
             switch (result.Outcome)
             {
                 case HiveUnitOutcome.NotConfirmed:

@@ -488,3 +488,6 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+/RQ_Dummy_Logs/Remote Qualification/Machine Data/20261222/hour_04.txt
+/RQ_Dummy_Logs/Remote Qualification/Machine Error/20261222/hour_04.txt
+/RQ_Dummy_Logs/Remote Qualification/Machine State/20261222.txt
