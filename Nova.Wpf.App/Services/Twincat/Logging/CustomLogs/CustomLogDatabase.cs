@@ -38,6 +38,10 @@ namespace Nova.Wpf.App.Services.Twincat
                     SaveProduction(unit);
                     break;
 
+                case DryRunLogModel unit:
+                    SaveProductionForDryrun(unit);
+                    break;
+
                 default:
                     _logs.Insert(key, FieldsOf(model));
                     break;
@@ -59,6 +63,19 @@ namespace Nova.Wpf.App.Services.Twincat
                 ProductionTime = DateTime.Now.AddSeconds(-cycle),
                 Iteration = row.Iteration > 0 ? row.Iteration : 1,
                 TossingCount = row.Tossing ? 1 : 0,
+            }).GetAwaiter().GetResult();
+        }
+        private void SaveProductionForDryrun(DryRunLogModel row)
+        {
+            double cycle = row.CycleTime > 0 ? row.CycleTime : 0;   // NaN counts as none
+            _production.RecordAsync(new ProductionUnitRecord
+            {
+                ProductCode = (row.Barcode ?? string.Empty).Trim(),
+                IsPass = true,
+                CycleTimeSeconds = cycle,
+                ProductionTime = DateTime.Now.AddSeconds(-cycle),
+                Iteration = 1,
+                TossingCount = 0,
             }).GetAwaiter().GetResult();
         }
 

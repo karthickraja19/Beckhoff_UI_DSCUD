@@ -26,6 +26,7 @@ namespace Nova.Wpf.App.Services.Twincat
     {
         public int S_NO;
 
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 21)] public string MachineName;
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 101)] public string Barcode;
 
         [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 101)] public string Station;
