@@ -27,6 +27,12 @@ namespace Nova.RemoteQualification
         /// <summary>This machine's HIVE sequence number. ICT wants the log of sequence 0 only.</summary>
         public static int Sequence;
 
+        /// <summary>
+        /// The file with the dummy values of the dry run (Data\DryRunDummyValues.json).
+        /// Blank = no dummy values (App.config DryRunDummyValues is not "true").
+        /// </summary>
+        public static string DummyValuesFile = "";
+
         // ---------- The keys ICT wants on every line. One missing key = rejected. ----------
         // They are written in this order (the order of the sample log); any other key comes after them.
 
@@ -55,6 +61,9 @@ namespace Nova.RemoteQualification
         {
             Save(HourFile("Machine Data", outputTime), hiveMessage, line =>
             {
+                if (DryRun.IsOn)
+                    AddDummyValues(line);
+
                 PutInOrder(line, UnitKeys);
                 PutInOrder(Part(line, "serials"), UnitSerialsKeys);
                 PutInOrder(Part(line, "data"), UnitDataKeys);
@@ -79,6 +88,48 @@ namespace Nova.RemoteQualification
                 PutInOrder(line, ErrorKeys);
                 PutInOrder(Part(line, "data"), ErrorDataKeys);
             });
+        }
+
+        // ---------- Dummy values: only in this log, only in the dry run, never sent to HIVE ----------
+
+        private static JObject _dummyValues = new JObject();
+
+        /// <summary>Reads the dummy values file. Called each time the dry run is switched on.</summary>
+        public static void ReadDummyValues()
+        {
+            _dummyValues = new JObject();
+            if (string.IsNullOrWhiteSpace(DummyValuesFile))
+                return;
+
+            try
+            {
+                var asText = new JsonSerializerSettings { DateParseHandling = DateParseHandling.None };
+                _dummyValues = JsonConvert.DeserializeObject<JObject>(File.ReadAllText(DummyValuesFile), asText) ?? new JObject();
+                Logger.WriteLog(LogType.Info, "RemoteQualification", "Log",
+                    "DUMMY VALUES are ON: a parameter the machine does not give is written from " + DummyValuesFile, "");
+            }
+            catch (Exception ex)
+            {
+                Logger.WriteLog(LogType.Error, "RemoteQualification", "Log",
+                    "[Error/Alert] The dummy values could not be read, so none are written: " + ex.Message, ex.ToString());
+            }
+        }
+
+        /// <summary>Adds each dummy value whose key the machine gave no value for. A real value is never replaced.</summary>
+        private static void AddDummyValues(JObject line)
+        {
+            foreach (string name in new[] { "serials", "data" })
+            {
+                if (!(_dummyValues[name] is JObject dummies))
+                    continue;
+
+                JObject part = Part(line, name);
+                foreach (JProperty dummy in dummies.Properties())
+                {
+                    if (string.IsNullOrEmpty((string)part[dummy.Name]))
+                        part[dummy.Name] = dummy.Value.DeepClone();
+                }
+            }
         }
 
         // ---------- How a line is written ----------

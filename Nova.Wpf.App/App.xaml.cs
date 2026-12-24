@@ -956,6 +956,9 @@ namespace Nova.Wpf.App
                 QualificationLog.IsOn = () => stationProfile.Current.RemoteQualification;
                 QualificationLog.Folder = hiveSettings.LogFolder;
                 QualificationLog.Sequence = hiveSettings.Sequence;
+                QualificationLog.DummyValuesFile = SettingOrDefault("DryRunDummyValues", "").Trim().ToLowerInvariant() == "true"
+                    ? Path.Combine(dataDirectory, "DryRunDummyValues.json")
+                    : "";
                 DryRun.SiCode = SettingOrDefault("HiveDryRunSiCode", "");
                 DryRun.FixedFixtureId = SettingOrDefault("DryRunFixtureId", "").Trim();
                 DryRun.FixedFailureCode = SettingOrDefault("DryRunFailureCode", "").Trim();

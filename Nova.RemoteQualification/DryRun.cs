@@ -92,6 +92,8 @@ namespace Nova.RemoteQualification
         /// <summary>Switches the dry run on. Do this while the machine is empty.</summary>
         public static void Start()
         {
+            QualificationLog.ReadDummyValues();
+
             lock (OneAtATime)
             {
                 UnitsInside.Clear();
