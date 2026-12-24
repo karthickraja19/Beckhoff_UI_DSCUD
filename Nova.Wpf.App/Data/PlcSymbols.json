@@ -49,9 +49,11 @@
     "HomingDone": "MAIN.modecall.fbMode.bHomed",
     // STRING(80): 'Ready - press START', 'Homing required - press START', ...
     "OperatorMessage": "MAIN.modecall.fbMode.sMessage",
-    // HIVE Running / Idle. PLC TODO: a BOOL pulsed (or INT counted) per unit entering.
-    "UnitEntered": "",
-    "UnitEnteredIsCounter": false,
+    // HIVE Running / Idle, and the 24-hour dry run. INT: +1 for each unit scanned. The dry run
+    // finds the unit again by this number at the end of the DryRun row's Barcode ("Trai1 : 7").
+    // PLC TODO: only the dry run sequence counts; production needs a counter of its own.
+    "UnitEntered": "Scanning_Dry.i",
+    "UnitEnteredIsCounter": true,
     // HIVE unit counting (debug-run limits, CPK / GRR / CCD audit rounds).
     // PLC TODO: a counter raised for every finished unit, and optionally its serial number.
     "UnitDoneCount": "",

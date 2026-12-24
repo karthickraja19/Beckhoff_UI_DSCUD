@@ -43,19 +43,31 @@ namespace Nova.RemoteQualification
         /// <summary>The supplier's full English name in capitals (App.config HiveDryRunSiCode).</summary>
         public static string SiCode = "";
 
-        /// <summary>True when PlcSymbols.json names the PLC's unit-entered signal (Status.UnitEntered).</summary>
-        public static bool PlcReportsUnitEntered;
+        /// <summary>
+        /// True when PlcSymbols.json names the PLC's counter of units entering (Status.UnitEntered,
+        /// with Status.UnitEnteredIsCounter true).
+        /// </summary>
+        public static bool PlcCountsUnitsEntering;
 
         /// <summary>True when PlcSymbols.json names the PLC's DryRun custom log (CustomLog.Logs.DryRun).</summary>
         public static bool PlcSendsDryRunLog;
+
+        // Fixed values for now, until the PLC's DryRun log gives them. Blank = left empty in the log.
+
+        /// <summary>fixture_id of every unit (App.config DryRunFixtureId).</summary>
+        public static string FixedFixtureId = "";
+
+        /// <summary>failure_code of a failed unit (App.config DryRunFailureCode). A passed unit is always "NA".</summary>
+        public static string FixedFailureCode = "";
 
         // ---------- The run ----------
 
         /// <summary>True while the dry run is on. Always off when the software starts.</summary>
         public static bool IsOn { get; private set; }
 
-        // The units inside the machine now. The first one in is the first one out.
-        private static readonly Queue<DryRunUnit> UnitsInside = new Queue<DryRunUnit>();
+        // The units inside the machine now, each under the number the PLC gave it when it entered.
+        // They may come out in any order: the PLC sends the same number when the unit is finished.
+        private static readonly Dictionary<int, DryRunUnit> UnitsInside = new Dictionary<int, DryRunUnit>();
 
         private static DateTime? _lastOutputTime;
 
@@ -65,8 +77,8 @@ namespace Nova.RemoteQualification
         /// <summary>Why the dry run cannot be switched on, in words for the operator. Null = it can.</summary>
         public static string WhyItCannotStart()
         {
-            if (!PlcReportsUnitEntered)
-                return "The PLC does not report units entering the machine (Status.UnitEntered is blank in PlcSymbols.json).";
+            if (!PlcCountsUnitsEntering)
+                return "The PLC does not count the units entering the machine (PlcSymbols.json: Status.UnitEntered must name the counter and Status.UnitEnteredIsCounter must be true).";
 
             if (!PlcSendsDryRunLog)
                 return "The PLC's DryRun log is not connected (CustomLog.Logs.DryRun is blank in PlcSymbols.json).";
@@ -97,8 +109,11 @@ namespace Nova.RemoteQualification
             }
         }
 
-        /// <summary>A unit entered the machine. UUID.dll must be called now: its input time is the time of the call.</summary>
-        public static void UnitEntered(int hiveState, int previousHiveState)
+        /// <summary>
+        /// A unit entered the machine; number is the PLC's counter (Scanning_Dry.i).
+        /// UUID.dll must be called now: its input time is the time of the call.
+        /// </summary>
+        public static void UnitEntered(int number, int hiveState, int previousHiveState)
         {
             lock (OneAtATime)
             {
@@ -115,13 +130,16 @@ namespace Nova.RemoteQualification
                     LogProblem("UUID.dll gave no serial number, so this unit will not be in the log: " + ex.Message);
                 }
 
-                // Also added when it failed (null), so the units behind it keep their own numbers.
-                UnitsInside.Enqueue(unit);
+                // A number seen before (the PLC was restarted and counts from 1 again) is replaced.
+                UnitsInside[number] = unit;
             }
         }
 
-        /// <summary>A unit is finished. Gives its numbers and times, or null when it cannot be reported.</summary>
-        public static DryRunUnit UnitFinished()
+        /// <summary>
+        /// A unit is finished. Its barcode ends with the number it got when it entered ("Trai1 : 7").
+        /// Gives its serial number and times, or null when it cannot be reported.
+        /// </summary>
+        public static DryRunUnit UnitFinished(string barcode)
         {
             DateTime now = DateTime.Now;
 
@@ -130,16 +148,17 @@ namespace Nova.RemoteQualification
                 if (!IsOn)
                     return null;
 
-                if (UnitsInside.Count == 0)
-                {
-                    LogProblem("A unit finished, but the PLC never reported that it entered. It is not in the log.");
-                    return null;
-                }
-
                 DateTime? outputTimeBefore = _lastOutputTime;
                 _lastOutputTime = now;
 
-                DryRunUnit unit = UnitsInside.Dequeue();
+                int number = NumberIn(barcode);
+                if (!UnitsInside.TryGetValue(number, out DryRunUnit unit))
+                {
+                    LogProblem("The unit with barcode \"" + barcode + "\" finished, but no unit with that number entered. It is not in the log.");
+                    return null;
+                }
+                    
+                UnitsInside.Remove(number);
                 if (unit == null)
                     return null;   // UUID.dll failed for it; already logged
 
@@ -171,6 +190,14 @@ namespace Nova.RemoteQualification
                     return null;
                 }
             }
+        }
+
+        /// <summary>"Trai1 : 7" gives 7: the number after the last colon. -1 when there is none.</summary>
+        private static int NumberIn(string barcode)
+        {
+            string text = barcode ?? "";
+            string end = text.Substring(text.LastIndexOf(':') + 1);
+            return int.TryParse(end, out int number) ? number : -1;
         }
 
         private static double Seconds(DateTime from, DateTime to)

@@ -843,11 +843,11 @@ namespace Nova.Hive
                 + ". Check the file paths on the PD-15 hash key page.");
         }
 
-        private void OnPlcUnitEntered(object sender, EventArgs e)
+        private void OnPlcUnitEntered(object sender, int number)
         {
             // First the state (idle to running), then the dry run, which uses it.
             UnitEntered();
-            DryRun.UnitEntered(_machine.CurrentState, _previousState);
+            DryRun.UnitEntered(number, _machine.CurrentState, _previousState);
         }
 
         private void OnMachineStateSent(object sender, HiveStateChange change)

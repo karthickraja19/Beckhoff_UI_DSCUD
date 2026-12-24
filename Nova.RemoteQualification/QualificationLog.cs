@@ -28,19 +28,20 @@ namespace Nova.RemoteQualification
         public static int Sequence;
 
         // ---------- The keys ICT wants on every line. One missing key = rejected. ----------
+        // They are written in this order (the order of the sample log); any other key comes after them.
 
         private static readonly string[] UnitKeys = { "unit_sn", "pass", "input_time", "output_time" };
-        private static readonly string[] UnitSerialsKeys = { "station_id", "machine_type", "mac_addr", "failure_code" };
+        private static readonly string[] UnitSerialsKeys = { "station_id", "mac_addr", "machine_type", "failure_code" };
         private static readonly string[] UnitDataKeys =
         {
-            "hive_state", "unit_ct", "output_ct", "limits_version", "sequence", "sw_version", "ver_dig", "fixture_id", "head_id",
+            "hive_state", "output_ct", "unit_ct", "sw_version", "limits_version", "fixture_id", "head_id", "sequence", "ver_dig",
         };
 
         private static readonly string[] StateKeys = { "machine_state", "state_change_time" };
         private static readonly string[] StateDataKeys =
         {
-            "machine_type", "sw_version", "previous_state", "sequence", "degraded_status", "degraded_sequence",
-            "MS_SHA1", "unique_machine_state_id", "u_id",
+            "machine_type", "degraded_status", "degraded_sequence", "u_id", "previous_state", "sequence", "sw_version",
+            "unique_machine_state_id", "MS_SHA1",
         };
 
         private static readonly string[] ErrorKeys = { "message", "code", "severity", "occurrence_time", "resolved_time" };
@@ -54,9 +55,9 @@ namespace Nova.RemoteQualification
         {
             Save(HourFile("Machine Data", outputTime), hiveMessage, line =>
             {
-                AddMissingKeys(line, UnitKeys);
-                AddMissingKeys(Part(line, "serials"), UnitSerialsKeys);
-                AddMissingKeys(Part(line, "data"), UnitDataKeys);
+                PutInOrder(line, UnitKeys);
+                PutInOrder(Part(line, "serials"), UnitSerialsKeys);
+                PutInOrder(Part(line, "data"), UnitDataKeys);
             });
         }
 
@@ -65,8 +66,8 @@ namespace Nova.RemoteQualification
             string file = Path.Combine("Machine State", changeTime.ToString("yyyyMMdd") + ".txt");
             Save(file, hiveMessage, line =>
             {
-                AddMissingKeys(line, StateKeys);
-                AddMissingKeys(Part(line, "data"), StateDataKeys);
+                PutInOrder(line, StateKeys);
+                PutInOrder(Part(line, "data"), StateDataKeys);
             });
         }
 
@@ -75,8 +76,8 @@ namespace Nova.RemoteQualification
             Save(HourFile("Machine Error", resolvedTime), hiveMessage, line =>
             {
                 Part(line, "data")["hive_state"] = hiveState;
-                AddMissingKeys(line, ErrorKeys);
-                AddMissingKeys(Part(line, "data"), ErrorDataKeys);
+                PutInOrder(line, ErrorKeys);
+                PutInOrder(Part(line, "data"), ErrorDataKeys);
             });
         }
 
@@ -115,13 +116,18 @@ namespace Nova.RemoteQualification
             return Path.Combine(folder, time.ToString("yyyyMMdd"), "hour_" + time.ToString("HH") + ".txt");
         }
 
-        /// <summary>A key the machine has no value for is written as "" - ICT wants to see the key.</summary>
-        private static void AddMissingKeys(JObject part, string[] keys)
+        /// <summary>
+        /// Puts these keys first, in this order. A key the machine has no value for is written
+        /// as "" - ICT wants to see the key.
+        /// </summary>
+        private static void PutInOrder(JObject part, string[] keys)
         {
-            foreach (string key in keys)
+            // Last key first: each one is put in front of the ones before it.
+            foreach (string key in keys.Reverse())
             {
-                if (part[key] == null)
-                    part[key] = "";
+                JToken value = part[key] ?? "";
+                part.Remove(key);
+                part.AddFirst(new JProperty(key, value));
             }
         }
 

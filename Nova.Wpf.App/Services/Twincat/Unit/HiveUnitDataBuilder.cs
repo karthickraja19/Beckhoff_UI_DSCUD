@@ -190,8 +190,13 @@ namespace Nova.Wpf.App.Services.Twincat
 
             AddMachineKeys(unit);
             unit.Serials["mac_addr"] = dryRun.MacAddress;
-            if (pass)
-                unit.Serials["failure_code"] = "NA";
+
+            // Fixed values from App.config for now: the DryRun log has no field for these two.
+            string failureCode = pass ? "NA" : Nova.RemoteQualification.DryRun.FixedFailureCode;
+            if (failureCode != "")
+                unit.Serials["failure_code"] = failureCode;
+            if (Nova.RemoteQualification.DryRun.FixedFixtureId != "")
+                unit.Data["fixture_id"] = Nova.RemoteQualification.DryRun.FixedFixtureId;
 
             AddParameters(unit);
             AddConsumables(unit);

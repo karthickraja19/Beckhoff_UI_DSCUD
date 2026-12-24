@@ -953,7 +953,9 @@ namespace Nova.Wpf.App
                 QualificationLog.Folder = hiveSettings.LogFolder;
                 QualificationLog.Sequence = hiveSettings.Sequence;
                 DryRun.SiCode = SettingOrDefault("HiveDryRunSiCode", "");
-                DryRun.PlcReportsUnitEntered = PlcSymbolMap.Has(plcMap.Status.UnitEntered);
+                DryRun.FixedFixtureId = SettingOrDefault("DryRunFixtureId", "").Trim();
+                DryRun.FixedFailureCode = SettingOrDefault("DryRunFailureCode", "").Trim();
+                DryRun.PlcCountsUnitsEntering = PlcSymbolMap.Has(plcMap.Status.UnitEntered) && plcMap.Status.UnitEnteredIsCounter;
                 DryRun.PlcSendsDryRunLog = plcMap.CustomLog.Logs != null
                     && plcMap.CustomLog.Logs.Any(l => string.Equals(l.Key, "DryRun", StringComparison.OrdinalIgnoreCase) && PlcSymbolMap.Has(l.Value));
                 return hiveSettings;

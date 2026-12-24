@@ -16,7 +16,7 @@ namespace Nova.Wpf.App.Services.Twincat
     /// </remarks>
     public sealed class ProductionLogRecorder
     {
-        public const string LogKey = "Production";
+        public const string LogKey = "DryRun";
 
         private readonly IProductionRecorder _recorder;
 
@@ -28,20 +28,20 @@ namespace Nova.Wpf.App.Services.Twincat
         /// <summary>Matches <see cref="PlcCustomLogBridge"/>'s row handler: other logs are ignored.</summary>
         public void OnRow(string key, object model)
         {
-            if (!string.Equals(key, LogKey, StringComparison.OrdinalIgnoreCase) || !(model is ProductionLogModel row))
+            if (!string.Equals(key, LogKey, StringComparison.OrdinalIgnoreCase) || !(model is DryRunLogModel row))
                 return;
 
-            string serial = (row.ProductCode ?? string.Empty).Trim();
+            string serial = (row.Barcode ?? string.Empty).Trim();
             double cycle = Math.Max(0, row.CycleTime);
 
             _recorder.RecordAsync(new ProductionUnitRecord
             {
                 ProductCode = serial,
-                IsPass = row.ProductionStatus,
+                IsPass = true,
                 CycleTimeSeconds = cycle,
                 ProductionTime = DateTime.Now.AddSeconds(-cycle),
-                Iteration = row.Iteration > 0 ? row.Iteration : 1,
-                TossingCount = row.Tossing ? 1 : 0,
+                Iteration = 1,
+                TossingCount = 0,
             }).GetAwaiter().GetResult();
         }
     }

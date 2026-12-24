@@ -30,8 +30,11 @@ namespace Nova.Hive
         private short _lastCount;
         private bool _lastBool;
 
-        /// <summary>Raised on a worker thread, once for each unit that entered.</summary>
-        public event EventHandler UnitEntered;
+        /// <summary>
+        /// Raised on a worker thread, once for each unit that entered, with the counter's value
+        /// (the unit's number). A BOOL has no number: it gives 0.
+        /// </summary>
+        public event EventHandler<int> UnitEntered;
 
         /// <param name="isCounter">True when the symbol is an INT counter; false for a BOOL pulse.</param>
         public PlcUnitReader(PlcSubscriptions subscriptions, string symbol, bool isCounter)
@@ -89,6 +92,7 @@ namespace Nova.Hive
         private void Report(bool initial)
         {
             bool entered;
+            int number = 0;
 
             if (_isCounter)
             {
@@ -104,6 +108,7 @@ namespace Nova.Hive
                     entered = _hasValue && !initial && value != _lastCount;
                     _hasValue = true;
                     _lastCount = value;
+                    number = value;
                 }
             }
             else
@@ -128,15 +133,15 @@ namespace Nova.Hive
 
             lock (_sync)
             {
-                _delivery = _delivery.ContinueWith(_ => Deliver(), TaskScheduler.Default);
+                _delivery = _delivery.ContinueWith(_ => Deliver(number), TaskScheduler.Default);
             }
         }
 
-        private void Deliver()
+        private void Deliver(int number)
         {
             try
             {
-                UnitEntered?.Invoke(this, EventArgs.Empty);
+                UnitEntered?.Invoke(this, number);
             }
             catch (Exception ex)
             {

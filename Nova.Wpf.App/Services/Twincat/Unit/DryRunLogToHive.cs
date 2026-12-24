@@ -1,5 +1,4 @@
 using System;
-using System.Linq;
 using Nova.Hive;
 using Nova.RemoteQualification;
 
@@ -14,16 +13,16 @@ namespace Nova.Wpf.App.Services.Twincat
     {
         public static void RowReceived(DryRunLogModel row, HiveUnitDataBuilder builder, HiveService hive)
         {
-            DryRunUnit unit = DryRun.UnitFinished();
+            DryRunUnit unit = DryRun.UnitFinished(row.Barcode);
             if (unit == null)
                 return;
 
             string result = (row.Result ?? "").Trim().ToUpperInvariant();
             bool pass = result == "OK" || result == "PASS";
 
-            // "Station 1" -> 1
-            string digits = new string((row.Station ?? "").Where(char.IsDigit).ToArray());
-            int? station = int.TryParse(digits, out int number) ? number : (int?)null;
+            // The PLC writes Station_A or Station_B: 1 or 2 in the log.
+            string name = (row.Station ?? "").Trim().ToUpperInvariant();
+            int? station = name == "STATION_A" ? 1 : name == "STATION_B" ? 2 : (int?)null;
 
             hive.SendUnit(builder.BuildDryRunUnit(unit, pass, station));
         }
