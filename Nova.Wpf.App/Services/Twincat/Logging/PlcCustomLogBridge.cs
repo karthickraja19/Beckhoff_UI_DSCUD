@@ -23,6 +23,10 @@ namespace Nova.Wpf.App.Services.Twincat
     /// Rows overwritten before they were taken (the HMI was away for more than a queue) are
     /// counted by the PLC (<c>nLost</c>) and reported here. A row whose size does not match the
     /// model is dropped with a message: it would otherwise block the queue for good.
+    ///
+    /// A row that cannot be saved in the database is not acknowledged: it stays in the PLC and is
+    /// tried again on the next pass. Once the queue is half full the oldest such row goes to the
+    /// CSV only, so the PLC does not overwrite rows the HMI has not read.
     /// </remarks>
     public sealed class PlcCustomLogBridge : IDisposable
     {
@@ -37,20 +41,23 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly List<Binding> _bindings = new List<Binding>();
         private readonly object _sync = new object();
         private readonly Action<string, object> _rowHandler;
+        private readonly Action<string, object> _rowReceived;
         private Timer _sweep;
         private volatile bool _started;
 
         /// <param name="logs">The custom logs by key (<c>CustomLogs.All</c>).</param>
         /// <param name="symbols">The PLC block (the <c>FB_CustomLog</c> instance) of each log, by the same key. A log with none is not fed from the PLC.</param>
-        /// <param name="rowHandler">Called with the log's key and the typed model of every row taken from the PLC, e.g. to save it in the database. It runs
-        /// on a worker thread, before the CSV row is written, and may block; an exception is reported and does not stop the CSV row.</param>
+        /// <param name="rowHandler">Called with the log's key and the typed model of every row taken from the PLC, to save it in the database. It runs
+        /// on a worker thread, before the CSV row is written; when it throws, the row stays in the PLC and is tried again, until the queue is half full.</param>
+        /// <param name="rowReceived">Called once per row, when it is first read and before it is saved, also when the row then waits for the database.</param>
         public PlcCustomLogBridge(TwincatPlcConnection plc, PlcSubscriptions subscriptions,
             IReadOnlyDictionary<string, ICustomLog> logs, IDictionary<string, string> symbols,
-            Action<string, object> rowHandler = null)
+            Action<string, object> rowHandler = null, Action<string, object> rowReceived = null)
         {
             _plc = plc ?? throw new ArgumentNullException(nameof(plc));
             _subscriptions = subscriptions ?? throw new ArgumentNullException(nameof(subscriptions));
             _rowHandler = rowHandler;
+            _rowReceived = rowReceived;
 
             foreach (KeyValuePair<string, string> entry in symbols ?? new Dictionary<string, string>())
             {
@@ -206,8 +213,8 @@ namespace Nova.Wpf.App.Services.Twincat
                     {
                         if (unchecked(writeNow - row.Key) > (uint)binding.Slots)
                             Report(binding, "overwritten", "a row of the " + binding.Key + " log was overwritten in the PLC while the HMI was reading it.");
-                        else
-                            Write(binding, row.Value);
+                        else if (!Write(binding, row.Key, row.Value, unchecked(writeNow - row.Key) <= (uint)binding.Slots / 2))
+                            break;
 
                         ack = unchecked(row.Key + 1);
                         taken++;
@@ -238,13 +245,15 @@ namespace Nova.Wpf.App.Services.Twincat
             }
         }
 
-        /// <summary>One row: its bytes back into the model, then <c>customLog.Log(model)</c>.</summary>
-        private void Write(Binding binding, byte[] data)
+        /// <summary>One row: its bytes back into the model, then the handler and <c>customLog.Log(model)</c>.</summary>
+        /// <param name="mayWait">The PLC's queue has room, so a row the database does not take can wait there.</param>
+        /// <returns>False when the row stays in the PLC to be tried again.</returns>
+        private bool Write(Binding binding, uint number, byte[] data, bool mayWait)
         {
             if (data == null)
             {
                 Report(binding, "size", "a row of the " + binding.Key + " log was empty or bigger than the PLC queue holds, and was dropped.");
-                return;
+                return true;
             }
 
             int expected = Marshal.SizeOf(binding.Log.ModelType);
@@ -252,7 +261,7 @@ namespace Nova.Wpf.App.Services.Twincat
             {
                 Report(binding, "size", "the PLC's " + binding.Key + " struct is " + data.Length + " bytes but " + binding.Log.ModelType.Name
                     + " is " + expected + ": the members or their order differ. The rows are dropped until they match.");
-                return;
+                return true;
             }
 
             GCHandle pin = GCHandle.Alloc(data, GCHandleType.Pinned);
@@ -260,7 +269,22 @@ namespace Nova.Wpf.App.Services.Twincat
             {
                 object model = Marshal.PtrToStructure(pin.AddrOfPinnedObject(), binding.Log.ModelType);
 
-                // The handler (the database) does not depend on the CSV target being usable.
+                if (_rowReceived != null && binding.Waiting != number)
+                {
+                    try
+                    {
+                        _rowReceived(binding.Key, model);
+                    }
+                    catch (Exception ex)
+                    {
+                        Report(binding, "received", "a row of the " + binding.Key + " log could not be passed on: " + ex.Message);
+                    }
+                }
+
+                binding.Waiting = null;
+
+                // The handler (the database) does not depend on the CSV target being usable. It comes
+                // first, so a row taken again has no CSV line yet.
                 if (_rowHandler != null)
                 {
                     try
@@ -272,7 +296,14 @@ namespace Nova.Wpf.App.Services.Twincat
                         while (ex.InnerException != null)
                             ex = ex.InnerException;
 
-                        Report(binding, "handler", "a row of the " + binding.Key + " log could not be saved: " + ex.Message);
+                        if (mayWait)
+                        {
+                            binding.Waiting = number;
+                            Report(binding, "handler", "rows of the " + binding.Key + " log cannot be saved in the database; they wait in the PLC and are tried again: " + ex.Message);
+                            return false;
+                        }
+
+                        Report(binding, "csvonly", "the database still does not take the " + binding.Key + " log, so its rows now go to the CSV only: " + ex.Message);
                     }
                 }
 
@@ -280,10 +311,13 @@ namespace Nova.Wpf.App.Services.Twincat
                     Report(binding, "notready", "the " + binding.Key + " log is not ready (see the earlier error about its NLog target), so its CSV rows are dropped.");
                 else
                     binding.Log.LogModel(model);
+
+                return true;
             }
             catch (Exception ex)
             {
                 Report(binding, "convert", "a row of the " + binding.Key + " log could not be converted: " + ex.Message);
+                return true;
             }
             finally
             {
@@ -310,6 +344,9 @@ namespace Nova.Wpf.App.Services.Twincat
             public readonly object Sync = new object();
             public readonly Dictionary<string, string> LastReported = new Dictionary<string, string>();
             public int Queued;
+
+            /// <summary>The row left in the PLC to be saved again: already given to rowReceived.</summary>
+            public uint? Waiting;
             public int Slots;
             public uint MaxBytes;
 

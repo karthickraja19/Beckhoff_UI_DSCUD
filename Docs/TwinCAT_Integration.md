@@ -420,6 +420,7 @@ The PLC holds only the last unit and the last weighing; the HMI keeps the histor
 | What | Where | Kept |
 |---|---|---|
 | Finished units | TEAL_Master `[ProductionData]` | `RetentionDaysForProductionData` |
+| Custom logs | TEAL_Master `[CustomLog_{key}]` | `RetentionDaysForCustomLogData` |
 | Alarms | TEAL_Master `[Alarms]` | `RetentionDaysForAlarmData` |
 | Glue weighings | `{LogFilePath}\MachineData\GlueWeighing\GlueWeighing_yyyyMMdd.csv` | `RetentionDaysForCSV` |
 | Coordinates | `{LogFilePath}\MachineData\Coordinates\Coordinates_yyyyMMdd.csv` | `RetentionDaysForCSV` |
@@ -428,7 +429,7 @@ An event is read once, when the PLC's counter steps up. If the counter jumps by 
 one between two notifications, only the last event's values are still in the PLC: that
 one is saved (and logged), and every unit is still counted for HIVE.
 
-## 6a. Custom logs (PLC struct -> CSV row)
+## 6a. Custom logs (PLC struct -> database row and CSV row)
 
 One custom log per kind of data (production, calibration, ...). The PLC logs a whole struct;
 the HMI writes it as one row through the NLog custom logger (`Teal.Library.Log`).
@@ -445,13 +446,24 @@ HMI   PlcCustomLogBridge reads the new rows, then   // ADS notification on nWrit
   (`GVL_CustomLog`). Every `LogRow` call is a row (the method is not called `Log`: LOG is an IEC function); nothing is lost while the HMI keeps up, and the
   HMI's acknowledge (`nAckCount`) means an HMI restart neither loses nor repeats a row. The PLC
   counts rows lost because the HMI was away (`nLost`) or refused (`nRejected`).
-- **HMI.** The same data from C#: `CustomLogs.Production.Log(model)`. `CustomLog<T>` takes the CSV
+- **HMI.** The same data from C#: `CustomLogs.Log(model)`, which finds the log by the model's type and
+  writes the database and the CSV. `CustomLog<T>` takes the CSV
   columns from the model's public properties, or its public fields when it has none, in
   declaration order; `Date_Time` is added by the logger.
 - **Model = PLC struct.** `ProductionLogModel` mirrors `ST_ProductionLog`: same members, same order
   (STRING(n) = `ByValTStr` n + 1, BOOL = `U1`, INT/DINT/LINT = short/int/long, REAL/LREAL =
   float/double, TIME = uint ms, DT = uint s; flat). If the sizes differ the bridge drops the row
   and says so in the running log.
+
+- **Database.** `CustomLogDatabase.Save` picks the table from the model: `ProductionLogModel` goes to
+  `[ProductionData]`, every other model to its log's own table `[CustomLog_{key}]`: `Id`, `LogTime` (when
+  the row was saved), then one column per model field, with the field's name. The HMI only inserts: the
+  tables are made by hand, `Master.DB.Scripts\CustomLogTables.sql`. A NaN is NULL.
+- **Database down, or a table or column missing.** The running log says why, and the rows wait in the
+  PLC's queue and are tried again every 5 s. Once 8 of its 16 places are taken the oldest goes to the
+  CSV only, so no row is lost altogether; it is not put in the database later.
+- **Kept** for `RetentionDaysForCustomLogData` days (App.config, 100): older rows of every
+  `[CustomLog_...]` table are deleted daily at 23:30 (`DeleteCustomLogDataJob`).
 
 ### A new kind of data (for example calibration)
 
@@ -461,6 +473,7 @@ HMI   PlcCustomLogBridge reads the new rows, then   // ADS notification on nWrit
    in `CustomLogs` and its line in `CustomLogs.All`.
 3. `Data\PlcSymbols.json`: `"CustomLog": { "Logs": { "Calibration": "MAIN.calibrationlog" } }`.
 4. NLog.config: a target and a rule (below).
+5. The log's table in TEAL_Master: `Master.DB.Scripts\CustomLogTables.sql` says how. No C# is needed.
 
 ### NLog.config for a custom log
 

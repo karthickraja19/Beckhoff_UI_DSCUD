@@ -27,6 +27,7 @@ namespace Master.Repository
             AlarmLog = new AlarmLogRepository(dataAccess);
             Production = new ProductionRepository(dataAccess);
             ProductionRecorder = new ProductionRecorder(dataAccess);
+            CustomLogs = new CustomLogRepository(connectionString);
             Reports = new ReportRepository(dataAccess);
             AlarmHistory = new AlarmHistoryRepository(dataAccess);
             DataAccess = dataAccess;
@@ -43,6 +44,9 @@ namespace Master.Repository
 
         /// <summary>Saves each finished unit into [ProductionData].</summary>
         public IProductionRecorder ProductionRecorder { get; }
+
+        /// <summary>Saves the custom log rows, each log in its own [CustomLog_...] table.</summary>
+        public ICustomLogRepository CustomLogs { get; }
 
         /// <summary>Machine Status / Machine Health report tabs (SP_GetMachineStatusReport / SP_GetMachineHealthReport).</summary>
         public IReportRepository Reports { get; }

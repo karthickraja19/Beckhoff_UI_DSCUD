@@ -135,8 +135,9 @@
   "CustomLog": {
     // key = the key in CustomLogs.All, value = the FB_CustomLog instance. "" = not fed from the PLC.
     "Logs": {
-      "Production": "MAIN.prodlog",  // ST_ProductionLog  <->  ProductionLogModel
-      "StaticDynamic": "MAIN.sdlog"  // ST_SDLog          <->  StaticDynamicLogModel: one row per vision command
+      "Production": "MAIN.customlog.Logger[1]",  // ST_ProductionLog  <->  ProductionLogModel
+      "DryRun": "MAIN.customlog.Logger[4]",  // ST_Dry_Run_Log  <->  DryRunLogModel (PLC: E_CustomLog.DRYRUN := 4)
+      "StaticDynamic": "MAIN.customlog.Logger[5]"  // ST_SDLog          <->  StaticDynamicLogModel: one row per vision command
     }
   },
 

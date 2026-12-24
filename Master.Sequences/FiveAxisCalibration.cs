@@ -415,7 +415,7 @@ namespace Master.Sequences
 
             Report(name + ": taking the picture");
             FiveAxisPose at = _motion.ReadPose(station, s);
-            string cmd = "Calib_9P_5X," + Num(at.X) + "," + Num(at.Y) + "," + image + "," + NinePointTrigger;
+            string cmd = "Axis_9P_5X" + Num(at.X) + "," + Num(at.Y) + "," + Num(at.Z) + "," + Num(at.B) + "," + Num(at.C) + "," + image + "," + NinePointTrigger;
             VisionCapture capture = await vision.CaptureAsync(cmd, image, token).ConfigureAwait(false);
             Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
             return capture.Points;

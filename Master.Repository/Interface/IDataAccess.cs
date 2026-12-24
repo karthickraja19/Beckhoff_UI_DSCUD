@@ -28,6 +28,9 @@ namespace Master.Repository
         List<AlarmData> GetAlarms(DateTime startTime, DateTime endTime);
         void DeleteHealthDataBefore(DateTime retentionDate);
         void DeleteProductionDataBefore(DateTime retentionDate);
+
+        /// <summary>Deletes the rows logged before the date from every [CustomLog_...] table.</summary>
+        void DeleteCustomLogDataBefore(DateTime retentionDate);
         void DeleteShiftStatusDataBefore(DateTime retentionDate);
         void DeleteAlarmDataBefore(DateTime retentionDate);
         void DeleteOEEDataBefore(DateTime retentionDate);
