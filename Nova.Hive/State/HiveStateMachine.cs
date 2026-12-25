@@ -112,6 +112,19 @@ namespace Nova.Hive
             if (CurrentState == Downtime)
                 return;
 
+            // Idle condition
+            if (state == PlcMachineState.Pause)
+            {
+                ChangeTo(Idle, time, null, null);
+
+            }
+            else if (state == PlcMachineState.AutoRunning)
+            {
+            
+                ChangeTo(Running, time, null, null);
+
+            }
+
             if (state == PlcMachineState.Alarm || state == PlcMachineState.Stop)
             {
                 // Wait a moment for the alarm that explains it: its code is what HIVE
