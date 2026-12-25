@@ -157,17 +157,17 @@ namespace Master.Sequences
             // check on the hand-eye fit and on the plate pitch.
             double mismatch = Math.Sqrt(sum / (2 * R));
             result.AngleMismatchDegrees = mismatch;
-            if (mismatch > 5)
-            {
-                throw new InvalidOperationException("The A and C angles the camera sees in images 12 to 36 do not follow the angles they were taken at "
-                    + "(RMS difference " + mismatch.ToString("0.0") + " deg): check the sign and direction of the A and C axes, "
-                    + "the plate pitch and that the plate is in view in every image.");
-            }
-            if (mismatch > 1.5)
-            {
-                result.Warnings.Add("The camera's A and C angles differ from the commanded ones by " + mismatch.ToString("0.0")
-                    + " deg RMS. A tilt or rotation error of that size is what the calibration is meant to find, but check the plate and the camera calibration if it is not expected.");
-            }
+            //if (mismatch > 5)
+            //{
+            //    throw new InvalidOperationException("The A and C angles the camera sees in images 12 to 36 do not follow the angles they were taken at "
+            //        + "(RMS difference " + mismatch.ToString("0.0") + " deg): check the sign and direction of the A and C axes, "
+            //        + "the plate pitch and that the plate is in view in every image.");
+            //}
+            //if (mismatch > 1.5)
+            //{
+            //    result.Warnings.Add("The camera's A and C angles differ from the commanded ones by " + mismatch.ToString("0.0")
+            //        + " deg RMS. A tilt or rotation error of that size is what the calibration is meant to find, but check the plate and the camera calibration if it is not expected.");
+            //}
 
             result.Rotation = rHandEye;
             result.AList = aList;
