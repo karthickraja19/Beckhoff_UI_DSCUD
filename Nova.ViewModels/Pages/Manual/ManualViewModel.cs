@@ -109,7 +109,9 @@ namespace Nova.ViewModels.Pages.Manual
                 new TabItemViewModel("Vibration", "AudioWaveform",
                     new VibrationSensorControlViewModel(thirdPartyDevices?.VibrationSensors, dialogService), "Manual.Vibration"),
                 new TabItemViewModel("Chiller", "Fan",
-                    new ChillerControlViewModel(thirdPartyDevices?.Chillers, dialogService), "Manual.Chiller")
+                    new ChillerControlViewModel(thirdPartyDevices?.Chillers, dialogService), "Manual.Chiller"),
+                new TabItemViewModel("Laser", "Crosshair",
+                    new LaserControlViewModel(thirdPartyDevices?.Lasers, dialogService), "Manual.Laser")
             };
 
             SelectedTab = Tabs[0];

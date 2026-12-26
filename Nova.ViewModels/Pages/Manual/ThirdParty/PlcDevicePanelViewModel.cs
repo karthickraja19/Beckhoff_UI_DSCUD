@@ -85,6 +85,9 @@ namespace Nova.ViewModels.Pages.Manual
 
         public bool IsText { get; }
 
+        /// <summary>A flag that must be TRUE for the value to be shown (the PLC keeps the last good one otherwise), or null.</summary>
+        public string ShownWhileKey { get; set; }
+
         /// <summary>"-" until the PLC reports it.</summary>
         [ObservableProperty]
         private string _value = "-";
@@ -314,6 +317,27 @@ namespace Nova.ViewModels.Pages.Manual
             double? min = numberOf(_minKey);
             double? max = numberOf(_maxKey);
             return min.HasValue && max.HasValue ? FormatNumber((max.Value - min.Value) / 2) : "-";
+        }
+    }
+
+    /// <summary>A maximum that must be above the minimum entered beside it.</summary>
+    public sealed class UpperLimitSetting : DeviceSetting
+    {
+        private readonly DeviceSetting _lower;
+
+        public UpperLimitSetting(string label, string key, string unit, double min, double max, int decimals, DeviceSetting lower)
+            : base(label, key, unit, min, max, decimals)
+        {
+            _lower = lower;
+        }
+
+        public override string Validate(double entered)
+        {
+            double lower;
+            if (!_lower.TryParse(out lower))
+                return null;   // the minimum box reports its own error
+
+            return Math.Round(entered, Decimals) > Math.Round(lower, _lower.Decimals) ? null : "Must be above the minimum.";
         }
     }
 
@@ -618,6 +642,12 @@ namespace Nova.ViewModels.Pages.Manual
             return new DeviceReading(label, key, unit, decimals, false);
         }
 
+        /// <summary>A number shown only while <paramref name="shownWhileKey"/> is TRUE; "-" otherwise, never an old value.</summary>
+        protected static DeviceReading NumberWhile(string shownWhileKey, string label, string key, string unit = "", int decimals = 2)
+        {
+            return new DeviceReading(label, key, unit, decimals, false) { ShownWhileKey = shownWhileKey };
+        }
+
         protected static DeviceReading Text(string label, string key)
         {
             return new DeviceReading(label, key, string.Empty, 0, true);
@@ -664,8 +694,10 @@ namespace Nova.ViewModels.Pages.Manual
 
         /// <param name="confirm">A question asked before the command is sent (e.g. "Is the pan empty?"), or null to send at once.</param>
         /// <param name="lockSeconds">When above 0, every button and setting is locked for this long once the command was sent.</param>
+        /// <param name="requiredKey">A flag that must be TRUE when the button is pressed, or null: the PLC would drop the command otherwise.</param>
+        /// <param name="requiredText">Why the command is not sent while that flag is not TRUE.</param>
         protected void AddCommand(string label, string key, string icon, bool isPrimary = false, string confirm = null,
-            int lockSeconds = 0)
+            int lockSeconds = 0, string requiredKey = null, string requiredText = null)
         {
             if (_service == null || !_service.Has(key))
                 return;
@@ -673,11 +705,18 @@ namespace Nova.ViewModels.Pages.Manual
             var command = new DeviceCommand(label, key, icon, isPrimary);
             command.Command = new AsyncRelayCommand(async () =>
                 {
+                    if (!IsRequirementMet(label, requiredKey, requiredText))
+                        return;
+
                     if (confirm != null && _dialog != null && SelectedDeviceIndex >= 0
                         && !_dialog.Confirm(confirm, label))
                     {
                         return;
                     }
+
+                    // It may have changed while the question was open.
+                    if (!IsRequirementMet(label, requiredKey, requiredText))
+                        return;
 
                     bool sent = await SendAsync(label, service => service.PulseAsync(SelectedDeviceIndex, key));
                     if (sent && lockSeconds > 0)
@@ -685,6 +724,16 @@ namespace Nova.ViewModels.Pages.Manual
                 },
                 () => CanOperate);
             Commands.Add(command);
+        }
+
+        private bool IsRequirementMet(string label, string requiredKey, string requiredText)
+        {
+            bool met;
+            if (requiredKey == null || (_service.TryGetFlag(SelectedDeviceIndex, requiredKey, out met) && met))
+                return true;
+
+            SetAction(label + " was not sent: " + requiredText + ".", true);
+            return false;
         }
 
         /// <summary>
@@ -882,7 +931,9 @@ namespace Nova.ViewModels.Pages.Manual
                 indicator.State = live && _service.TryGetFlag(device, indicator.Key, out flag) ? flag : (bool?)null;
 
             foreach (DeviceReading reading in ReadingGroups.SelectMany(g => g.Items))
-                reading.Value = live ? Format(device, reading.Key, reading.IsText, reading.Decimals, reading.Unit) : "-";
+                reading.Value = live && (reading.ShownWhileKey == null || (_service.TryGetFlag(device, reading.ShownWhileKey, out flag) && flag))
+                    ? Format(device, reading.Key, reading.IsText, reading.Decimals, reading.Unit)
+                    : "-";
 
             foreach (DeviceSetting setting in SettingGroups.SelectMany(g => g.Items))
             {

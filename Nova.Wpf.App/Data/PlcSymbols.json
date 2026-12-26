@@ -1224,6 +1224,138 @@
           "Type": "BOOL"
         }
       }
+    },
+    "Laser": {
+      // Keyence IL distance lasers on the DL-EC1A (EtherCAT): FB_LaserMapping.laser_data[n] of
+      // MAIN.lasercall (laser_data is the data; laser[n] is the function block).
+      // PLC TODO: MAIN must declare lasercall : FB_LaserMapping and call it every cycle.
+      // PLC TODO: FB_LaserSD takes hmicmd.breset but does nothing with it, so there is no Reset
+      // button. Once it does, add:  "Reset": { "Symbol": "hmicmd.breset", "Type": "BOOL" }
+      "Instances": [
+        {
+          "Name": "Laser 1",
+          "Path": "MAIN.lasercall.laser_data[1]"
+        },
+        {
+          "Name": "Laser 2",
+          "Path": "MAIN.lasercall.laser_data[2]"
+        },
+        {
+          "Name": "Laser 3",
+          "Path": "MAIN.lasercall.laser_data[3]"
+        },
+        {
+          "Name": "Laser 4",
+          "Path": "MAIN.lasercall.laser_data[4]"
+        }
+      ],
+      "PulseMilliseconds": 200,
+      "Members": {
+        "Zero": {
+          "Symbol": "hmicmd.bzero",
+          "Type": "BOOL"
+        },
+        "ClearZero": {
+          "Symbol": "hmicmd.bclearzero",
+          "Type": "BOOL"
+        },
+        "MinLimit": {
+          "Symbol": "par.fminlimit",
+          "Type": "REAL"
+        },
+        "MaxLimit": {
+          "Symbol": "par.fmaxlimit",
+          "Type": "REAL"
+        },
+        "ZeroOffset": {
+          "Symbol": "par.fzerooffset",
+          "Type": "REAL"
+        },
+        "Distance": {
+          "Symbol": "status.fcurrentvalue",
+          "Type": "REAL"
+        },
+        "RawDistance": {
+          "Symbol": "status.fdistance",
+          "Type": "REAL"
+        },
+        "Valid": {
+          "Symbol": "status.bvalid",
+          "Type": "BOOL"
+        },
+        "Pass": {
+          "Symbol": "status.bpass",
+          "Type": "BOOL"
+        },
+        "Fail": {
+          "Symbol": "status.bfail",
+          "Type": "BOOL"
+        },
+        "Connected": {
+          "Symbol": "status.bconnect",
+          "Type": "BOOL"
+        },
+        "ZeroActive": {
+          "Symbol": "status.bzeroactive",
+          "Type": "BOOL"
+        },
+        "Error": {
+          "Symbol": "status.berror",
+          "Type": "BOOL"
+        },
+        "AlarmText": {
+          "Symbol": "status.salarmtext",
+          "Type": "STRING(120)"
+        },
+        "Ready": {
+          "Symbol": "out.bready",
+          "Type": "BOOL"
+        },
+        "CommError": {
+          "Symbol": "alarm.bcommerror",
+          "Type": "BOOL"
+        },
+        "AmplifierError": {
+          "Symbol": "alarm.bamperror",
+          "Type": "BOOL"
+        },
+        "Invalid": {
+          "Symbol": "alarm.binvalid",
+          "Type": "BOOL"
+        },
+        "UnderRange": {
+          "Symbol": "alarm.bunderrange",
+          "Type": "BOOL"
+        },
+        "OverRange": {
+          "Symbol": "alarm.boverrange",
+          "Type": "BOOL"
+        },
+        "LimitError": {
+          "Symbol": "alarm.blimiterror",
+          "Type": "BOOL"
+        },
+        "Warning": {
+          "Symbol": "ecatcmd.bwarning",
+          "Type": "BOOL"
+        },
+        "SystemError": {
+          "Symbol": "ecatcmd.bsyserror",
+          "Type": "BOOL"
+        },
+        "SystemErrorCode": {
+          "Symbol": "ecatcmd.nsyserrorcode",
+          "Type": "UINT"
+        },
+        "AmplifierId": {
+          "Symbol": "config.nid",
+          "Type": "USINT"
+        },
+        "Scale": {
+          "Symbol": "config.fscale",
+          "Type": "REAL"
+        }
+      }
     }
   },
 

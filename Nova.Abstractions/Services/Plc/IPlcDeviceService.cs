@@ -67,5 +67,7 @@ namespace Nova.Abstractions.Services
         IPlcDeviceService VibrationSensors { get; }
 
         IPlcDeviceService Chillers { get; }
+
+        IPlcDeviceService Lasers { get; }
     }
 }

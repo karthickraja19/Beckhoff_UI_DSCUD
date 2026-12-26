@@ -380,7 +380,7 @@ table. `PlcSymbolCheck` looks every member up for every channel.
   wait for done / aborted / error to clear, the parameters, `bExecute` TRUE, wait for
   `stAxisCmdStatus[axis]`'s done / aborted / error, `bExecute` FALSE. Reference set / clear need MDI mode.
 
-## 5a. Third-party devices (Manual > Dispenser, Weighing, Vibration)
+## 5a. Third-party devices (Manual > Dispenser, Weighing, Vibration, Chiller, Laser)
 
 Each device is one PLC data block (`Instances[].Path`); `Members` maps every key the tab
 uses to a member of the block, with its PLC type and scale. A key left out is simply not
@@ -393,6 +393,7 @@ switches and buttons, settings with "new value / in use", and the live values.
 | Weighing scale (LY-60005003, RS-232) | `MAIN.weighing.weighingdata[1]` | Min / max weight; Weigh, Read once, Tare, Stop, Reset | Weight, stable / unstable, pass / fail, weighing done, last reply, alarm texts |
 | Vibration sensor (QM30VT3, Modbus RS-485) | `MAIN.vibrationcall.vibsen_data[1..4]` | Monitoring switch, Read, health limits, Reset; a pop-up (`VibrationWarningMonitor`, whatever page is on screen) when `VibrationWarning`, `OverJerk`, `TemperatureWarning` or `OverTemperature` goes TRUE | Vibration, temperature, warnings and over-limits, sensor settings read back, link and error id |
 | Chiller (Delta DTK, Modbus RS-485) | `MAIN.chillercall.chiller_data[1..2]` | ON, OFF (confirmation), Reset error (clears the write-refused error); minimum / maximum temperature and tolerance | Temperature, set temperature, ready / running / temperature reached / in range, sensor code, alarm text and error id (red banner), the PLC's own alarms (communication, sensor, write refused, not reached in time, out of range) |
+| Laser (Keyence IL on a DL-EC1A, EtherCAT) | `MAIN.lasercall.laser_data[1..4]` | Minimum / maximum limit (for the distance after zero), Zero and Clear zero (both with a confirmation) | Distance after zero and from the laser (only while the value is valid), zero offset, ready / pass / fail, invalid, under / over range, communication / amplifier / system error, alarm text (red banner), limits not set (yellow banner) |
 
 Found in the PLC projects, to be fixed there:
 
@@ -408,6 +409,16 @@ Found in the PLC projects, to be fixed there:
 6. The vibration config read runs only while `hmicmd.breadconfig` is TRUE, so the map
    holds that button for 2 s (`PulseMilliseconds`).
 7. The scale's baud rate and parity (port 3, 9600 8N1) are set in the EL6022 terminal, not in a PLC variable, so the Weighing tab's "Serial port" card stays hidden until the block gets two STRING status members and the map names them (`ThirdPartyDevices.Weighing`: `BaudRateText`, `ParityText`).
+8. The laser blocks (`FB_LaserMapping`, `FB_LaserSD`) are not in the D-SCUD PLC backups up to 2026-12-16. MAIN needs
+   `lasercall : FB_LaserMapping;` and `lasercall();`, and the DL-EC1A's inputs linked to it. The machine has 4 amplifiers, the PLC code 3:
+   add `laser4 := 4` to `E_Laser`, set `num_laser` to 4 and add its config block.
+9. `FB_LaserSD` declares both `bvalid` and `bValid`; IEC 61131 names ignore case, so this is one
+   variable declared twice and does not build. Delete the `bValid : BOOL;` line.
+10. `FB_LaserSD` clears `hmicmd.breset` but does nothing with it, so the map leaves `Reset` out and the
+   tab has no Reset button. Its errors end by themselves.
+11. The laser's `par` (limits and zero offset) is not persistent: after a PLC restart both limits are 0,
+   so every part fails, and the zero is gone, until they are set again.
+12. `FB_LaserSD` drops a Zero sent while the value is not valid; the tab refuses it then and says why.
 
 The paths are those of the standalone projects (`rs485_final_30102026`,
 `DISPENSER_WEIGHING_RS232_final`). Until the blocks are merged into the D-SCUD PLC, the
