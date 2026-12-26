@@ -33,6 +33,12 @@ namespace Nova.RemoteQualification
         /// </summary>
         public static string DummyValuesFile = "";
 
+        /// <summary>
+        /// The blob file of a dry run unit (App.config DryRunBlobFile). {unit_sn} and {time} are
+        /// filled in for each unit. Only the file name goes into the log. Blank = no blob.
+        /// </summary>
+        public static string BlobFile = "";
+
         // ---------- The keys ICT wants on every line. One missing key = rejected. ----------
         // They are written in this order (the order of the sample log); any other key comes after them.
 
@@ -62,7 +68,10 @@ namespace Nova.RemoteQualification
             Save(HourFile("Machine Data", outputTime), hiveMessage, line =>
             {
                 if (DryRun.IsOn)
+                {
                     AddDummyValues(line);
+                    AddBlobName(line, outputTime);
+                }
 
                 PutInOrder(line, UnitKeys);
                 PutInOrder(Part(line, "serials"), UnitSerialsKeys);
@@ -130,6 +139,20 @@ namespace Nova.RemoteQualification
                         part[dummy.Name] = dummy.Value.DeepClone();
                 }
             }
+        }
+
+        /// <summary>Writes the blob file name, when the unit has no real blob. The file itself is not opened or sent.</summary>
+        private static void AddBlobName(JObject line, DateTime outputTime)
+        {
+            bool hasRealBlob = line["blobs"] is JArray blobs && blobs.Count > 0;
+            if (hasRealBlob || string.IsNullOrWhiteSpace(BlobFile))
+                return;
+
+            string file = BlobFile
+                .Replace("{unit_sn}", (string)line["unit_sn"])
+                .Replace("{time}", outputTime.ToString("yyyyMMddHHmmss"));
+
+            line["blobs"] = new JArray(new JObject { ["file_name"] = Path.GetFileName(file) });
         }
 
         // ---------- How a line is written ----------

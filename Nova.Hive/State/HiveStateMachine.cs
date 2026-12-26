@@ -112,6 +112,19 @@ namespace Nova.Hive
             if (CurrentState == Downtime)
                 return;
 
+            // Idle condition
+            if (state == PlcMachineState.Pause)
+            {
+                ChangeTo(Idle, time, null, null);
+
+            }
+            else if (state == PlcMachineState.AutoRunning)
+            {
+            
+                ChangeTo(Running, time, null, null);
+
+            }
+
             if (state == PlcMachineState.Alarm || state == PlcMachineState.Stop)
             {
                 // Wait a moment for the alarm that explains it: its code is what HIVE
@@ -197,11 +210,11 @@ namespace Nova.Hive
             // While the PLC is in auto the machine is processing, so the 90 seconds only
             // start once it leaves auto - unless the PLC reports units (FollowsUnits), then
             // it is the units themselves that keep HIVE Running.
-            if (_machineState == PlcMachineState.AutoRunning && !FollowsUnits)
-                _lastUnitTime = now;
+            //if (_machineState == PlcMachineState.AutoRunning && !FollowsUnits)
+            //    _lastUnitTime = now;
 
-            if (CurrentState == Running && now - _lastUnitTime >= IdleAfter)
-                ChangeTo(Idle, now, null, null);
+            //if (CurrentState == Running && now - _lastUnitTime >= IdleAfter)
+            //    ChangeTo(Idle, now, null, null);
         }
 
         /// <summary>
