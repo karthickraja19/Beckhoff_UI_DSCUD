@@ -459,6 +459,15 @@ namespace Nova.ViewModels.Pages.Recipe
                 return;
             }
 
+            // An axis released for a swap is in no channel and shows 0: that is not a position to teach.
+            List<string> missing = mapped.Where(item => GetAxis(item.Servo).ReadStatus()?.HasPosition != true).Select(item => item.Name).ToList();
+            if (missing.Count > 0)
+            {
+                _dialogService.ShowError("The PLC reports no position for " + string.Join(", ", missing) + " of " + SelectedChannel
+                    + " (released from the channel, or the PLC is not reachable). Nothing was taught.", "CNC");
+                return;
+            }
+
             IsEditing = true;
             foreach (CncAxisItem item in mapped)
                 row[item.Name] = FormatPosition(item.LivePosition);

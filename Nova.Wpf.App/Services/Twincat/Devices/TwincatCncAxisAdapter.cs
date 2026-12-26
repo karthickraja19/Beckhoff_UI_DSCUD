@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Nova.Abstractions.Hardware;
 using Nova.Abstractions.Services;
 using Nova.Alarm;
+using Nova.Wpf.App.Services.Twincat.HmiDisplay;
 using Nova.Wpf.App.Services.Twincat.Mapping;
 using Teal.Library.Log;
 
@@ -13,9 +14,9 @@ namespace Nova.Wpf.App.Services.Twincat
 {
     /// <summary>
     /// One axis of a CNC channel, behind <see cref="IAxis"/> so the Setting page's CNC tab can
-    /// jog it and teach from its position. Its status is read from the PLC's CNC channel
-    /// interface (ST_ChannelData), its commands go to the axis's own block (FB_CncSD) through
-    /// <see cref="ICncChannelService"/>; every variable name comes from the symbol map, section Cnc.
+    /// jog it and teach from its position. Its status and its commands are those of the axis's own
+    /// block (FB_CncSD), which follows an axis swap between the channels; the commands go through
+    /// <see cref="ICncChannelService"/>. Every variable name comes from the symbol map, section Cnc.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -35,13 +36,8 @@ namespace Nova.Wpf.App.Services.Twincat
         private readonly CncSymbols _cnc;
         private readonly ICncChannelService _channels;
         private readonly int _hmiChannel;
-        private readonly int _plcChannel;
         private readonly int _axisIndex;
-        private readonly string _position;
-        private readonly string _enabled;
-        private readonly string _homed;
-        private readonly string _moving;
-        private readonly string _error;
+        private readonly string _display;
         private readonly List<KeyValuePair<string, Type>> _watched = new List<KeyValuePair<string, Type>>();
 
         public TwincatCncAxisAdapter(
@@ -53,15 +49,21 @@ namespace Nova.Wpf.App.Services.Twincat
             _cnc = cnc ?? throw new ArgumentNullException(nameof(cnc));
             _channels = channels ?? throw new ArgumentNullException(nameof(channels));
             _hmiChannel = hmiChannel;
-            _plcChannel = plcChannel;
             _axisIndex = axisIndex;
             ComponentId = IdOf(hmiChannel, axisName);
 
-            _position = Member(cnc.Members.AxisActualPosition, typeof(float));
-            _enabled = Member(cnc.Members.AxisEnabled, typeof(bool));
-            _homed = Member(cnc.Members.AxisHomed, typeof(bool));
-            _moving = Member(cnc.Members.AxisMoving, typeof(bool));
-            _error = Member(cnc.Members.AxisError, typeof(bool));
+            _display = cnc.AxisBlockPath(cnc.AxisBlock.Status, plcChannel, axisIndex);
+            if (_display.Length > 0)
+                _watched.Add(new KeyValuePair<string, Type>(_display, typeof(CNC_SD_HMI_DISPLAY)));
+
+            // "Control loop on" is not in the block. It is reported in the channel the drive belongs to by
+            // configuration, at the same place: a swap never changes an axis's place in the channel.
+            foreach (int channel in cnc.Channels.Values.Where(c => c != null && c.PlcChannel >= 1).Select(c => c.PlcChannel).Distinct())
+            {
+                string enabled = cnc.PathOf(channel, cnc.Members.AxisEnabled, axisIndex);
+                if (enabled.Length > 0)
+                    _watched.Add(new KeyValuePair<string, Type>(enabled, typeof(bool)));
+            }
         }
 
         /// <summary>The id a channel's axis names as its "Servo" in Data\CncRecipe.json.</summary>
@@ -70,25 +72,24 @@ namespace Nova.Wpf.App.Services.Twincat
             return "CNC" + hmiChannel + "_" + axisName;
         }
 
-        private string Member(string member, Type type)
+        /// <summary>The block's status; false while it has not arrived or the axis is in no channel (released).</summary>
+        private bool TryReadDisplay(out CNC_SD_HMI_DISPLAY display)
         {
-            string symbol = _cnc.PathOf(_plcChannel, member, _axisIndex);
-            if (symbol.Length > 0)
-                _watched.Add(new KeyValuePair<string, Type>(symbol, type));
-
-            return symbol;
-        }
-
-        private string Channel(string member)
-        {
-            return _cnc.PathOf(_plcChannel, member);
+            return _subscriptions.TryGet(_display, out display) && display.bAXIS_EXISTS && display.nHLI_AXIS_IDX >= 0;
         }
 
         public string ComponentId { get; }
 
         public IReadOnlyList<string> WatchedSymbols => _watched.Select(w => w.Key).ToList();
 
-        public bool IsHomed => _homed.Length > 0 && _subscriptions.Get(_homed, false);
+        public bool IsHomed
+        {
+            get
+            {
+                CNC_SD_HMI_DISPLAY display;
+                return TryReadDisplay(out display) && display.bAXIS_REFERENCED;
+            }
+        }
 
         public bool SupportsPositioning => false;
 
@@ -99,14 +100,19 @@ namespace Nova.Wpf.App.Services.Twincat
 
         public AxisStatusSnapshot ReadStatus()
         {
-            float position;
+            CNC_SD_HMI_DISPLAY display;
+            if (!TryReadDisplay(out display))
+                return new AxisStatusSnapshot { ComponentId = ComponentId, HasPosition = false };
+
+            int driveChannel = display.nHLI_AXIS_IDX / ST_PLC_To_UI.AxisCount + 1;
+            int place = display.nHLI_AXIS_IDX % ST_PLC_To_UI.AxisCount + 1;
             return new AxisStatusSnapshot
             {
                 ComponentId = ComponentId,
-                ActualPosition = _position.Length > 0 && _subscriptions.TryGet(_position, out position) ? position : 0d,
-                IsEnabled = _enabled.Length > 0 && _subscriptions.Get(_enabled, false),
-                IsInError = _error.Length > 0 && _subscriptions.Get(_error, false),
-                IsHomed = IsHomed,
+                ActualPosition = display.lAXIS_CUR_POS,
+                IsEnabled = _subscriptions.Get(_cnc.PathOf(driveChannel, _cnc.Members.AxisEnabled, place), false),
+                IsInError = display.bAXIS_ERROR,
+                IsHomed = display.bAXIS_REFERENCED,
             };
         }
 

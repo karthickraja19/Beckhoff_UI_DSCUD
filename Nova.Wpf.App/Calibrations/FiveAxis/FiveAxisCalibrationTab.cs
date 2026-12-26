@@ -147,7 +147,7 @@ namespace Nova.Wpf.App.Calibrations
         private const string LegacyRotationFileName = "FiveAxisRotation.json";
         private const string SettingsFileName = "FiveAxisSettings.json";
 
-        /// <summary>Stations 1 to 4: 1 and 2 move station 1's axes, 3 and 4 station 2's (FiveAxisCalibration.MotionStation).</summary>
+        /// <summary>Stations 1 to 4: 1 and 3 move station 1's axes, 2 and 4 station 2's (FiveAxisCalibration.MotionStation).</summary>
         private const int StationCount = 4;
 
         /// <summary>Translation table: point1 .. point11 (the SOP's images 1 to 11).</summary>

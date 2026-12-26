@@ -12,6 +12,9 @@ namespace Nova.Abstractions.Hardware
         /// <summary>Actual position in user units (mm).</summary>
         public double ActualPosition { get; set; }
 
+        /// <summary>False when the device has no position now (a CNC axis released from its channel); it must not be taught then.</summary>
+        public bool HasPosition { get; set; } = true;
+
         /// <summary>Actual speed in user units per second (mm/s).</summary>
         public double ActualSpeed { get; set; }
 

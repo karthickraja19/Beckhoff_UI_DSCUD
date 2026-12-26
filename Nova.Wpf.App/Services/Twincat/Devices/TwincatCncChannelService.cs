@@ -146,6 +146,10 @@ namespace Nova.Wpf.App.Services.Twincat
             string symbol = StatusSymbol(channel);
             var symbols = new List<KeyValuePair<string, Type>> { new KeyValuePair<string, Type>(symbol, typeof(ST_PLC_To_UI)) };
             symbols.AddRange(AxisStatusSymbols(PlcChannel(channel)));
+
+            // The other channels too: an axis swapped in from one is still reported there (TryGetDrive).
+            foreach (int other in _plcChannels.Keys.Where(c => c != channel))
+                symbols.Add(new KeyValuePair<string, Type>(StatusSymbol(other), typeof(ST_PLC_To_UI)));
             return _subscriptions.Follow(symbols);
         }
 
@@ -169,7 +173,11 @@ namespace Nova.Wpf.App.Services.Twincat
         {
             int channel;
             if (symbol != null && _channelOfStatus.TryGetValue(symbol, out channel))
+            {
                 StatusChanged?.Invoke(this, channel);
+                foreach (int other in Channels.Where(c => c != channel && HasAxisOf(c, _plcChannels[channel])))
+                    StatusChanged?.Invoke(this, other);
+            }
 
             // Request TRUE and Auto reported: the request has been taken, so it goes FALSE again.
             // This is the ADS thread; Write does the PLC call on a worker thread.
@@ -181,6 +189,56 @@ namespace Nova.Wpf.App.Services.Twincat
             }
         }
 
+        /// <summary>
+        /// The PlcToUi entry of the drive that is behind an axis block now. PlcToUi's drive values stay with
+        /// the channel the drive belongs to by configuration (gpAxIndexOffset: drives 0..6 = channel 1,
+        /// 7..13 = channel 2), also after an axis swap; the block says which drive it has.
+        /// False while that channel's status has not arrived.
+        /// </summary>
+        private bool TryGetDrive(CNC_SD_HMI_DISPLAY block, int plcChannel, ST_PLC_To_UI own, out ST_AxisStatusData drive)
+        {
+            drive = default(ST_AxisStatusData);
+            if (block.nHLI_AXIS_IDX < 0)
+                return false;
+
+            int driveChannel = DriveChannel(block);
+            int place = block.nHLI_AXIS_IDX % ST_PLC_To_UI.AxisCount;
+            ST_PLC_To_UI status = own;
+            if (driveChannel != plcChannel && !_subscriptions.TryGet(_cnc.PathOf(driveChannel, _cnc.Members.Status), out status))
+                return false;
+            if (status.stAxisCmdStatus == null || place >= status.stAxisCmdStatus.Length)
+                return false;
+
+            drive = status.stAxisCmdStatus[place];
+            return true;
+        }
+
+        /// <summary>The PLC channel the block's drive belongs to by configuration.</summary>
+        private static int DriveChannel(CNC_SD_HMI_DISPLAY block)
+        {
+            return block.nHLI_AXIS_IDX / ST_PLC_To_UI.AxisCount + 1;
+        }
+
+        /// <summary>True while the channel has an axis swapped in from <paramref name="plcChannel"/>.</summary>
+        private bool HasAxisOf(int channel, int plcChannel)
+        {
+            for (int axis = 1; axis <= ST_PLC_To_UI.AxisCount; axis++)
+            {
+                CNC_SD_HMI_DISPLAY block;
+                if (_subscriptions.TryGet(_cnc.AxisBlockPath(_cnc.AxisBlock.Status, _plcChannels[channel], axis), out block)
+                    && block.bAXIS_EXISTS && block.nHLI_AXIS_IDX >= 0 && DriveChannel(block) == plcChannel)
+                    return true;
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// Each axis from its own block (FB_CncSD), which follows an axis swap. From PlcToUi come only the program
+        /// (PCS) positions and the command answers, which belong to the place in the channel, and what the block
+        /// does not have (control loop on, commanded values, state), read where the block's drive is.
+        /// An axis in no channel (released) has HasBlock false and zeros.
+        /// </summary>
         private CncChannelStatus Convert(int channel, ST_PLC_To_UI raw)
         {
             var mcodes = new Dictionary<int, bool>();
@@ -199,7 +257,11 @@ namespace Nova.Wpf.App.Services.Twincat
                 ST_AxisStatusData a = raw.stAxisCmdStatus != null && i < raw.stAxisCmdStatus.Length ? raw.stAxisCmdStatus[i] : default(ST_AxisStatusData);
                 string name;
                 CNC_SD_HMI_DISPLAY block;
-                bool hasBlock = _subscriptions.TryGet(_cnc.AxisBlockPath(_cnc.AxisBlock.Status, plcChannel, i + 1), out block) && block.bAXIS_EXISTS;
+                ST_AxisStatusData drive = default(ST_AxisStatusData);
+                bool hasBlock = _subscriptions.TryGet(_cnc.AxisBlockPath(_cnc.AxisBlock.Status, plcChannel, i + 1), out block) && block.bAXIS_EXISTS
+                    && TryGetDrive(block, plcChannel, raw, out drive);
+                if (!hasBlock)
+                    block = default(CNC_SD_HMI_DISPLAY);
                 axes.Add(new CncAxisStatus
                 {
                     HasBlock = hasBlock,
@@ -209,23 +271,23 @@ namespace Nova.Wpf.App.Services.Twincat
                     AlarmActive = hasBlock && _subscriptions.Get(_cnc.AxisBlockPath(_cnc.AxisBlock.AlarmActive, plcChannel, i + 1), false),
                     Index = i + 1,
                     Name = names.TryGetValue(i + 1, out name) ? name : "Axis " + (i + 1),
-                    CommandVelocity = a.rCmdVelo,
-                    ActualVelocity = a.rActVelo,
+                    CommandVelocity = drive.rCmdVelo,
+                    ActualVelocity = block.lAXIS_CUR_VELOCITY,
                     CommandPositionPcs = a.rCmdPosPCS,
                     ActualPositionPcs = a.rActPosPCS,
                     TargetPositionPcs = a.rTargetPosPCS,
                     DistanceToGoPcs = a.rDisToGoPosPCS,
-                    CommandPositionAcs = a.rCmdPosACS,
-                    ActualPositionAcs = a.rActPosACS,
-                    TargetPositionAcs = a.rTargetPosACS,
-                    State = a.nState,
-                    HomingDone = a.bHomingDone,
-                    FollowingError = a.rPosLag,
-                    InPositionWindow = a.bInPosWindow,
-                    InPosition = a.bInPos,
-                    Moving = a.bMoving,
-                    Enabled = a.bEnabled,
-                    Error = a.bError,
+                    CommandPositionAcs = drive.rCmdPosACS,
+                    ActualPositionAcs = block.lAXIS_CUR_POS,
+                    TargetPositionAcs = block.lAXIS_TARGET_POS,
+                    State = drive.nState,
+                    HomingDone = block.bAXIS_REFERENCED,
+                    FollowingError = block.lAXIS_FOLLOW_ERR,
+                    InPositionWindow = drive.bInPosWindow,
+                    InPosition = block.bAXIS_IN_POS,
+                    Moving = block.bAXIS_RUNNING,
+                    Enabled = drive.bEnabled,
+                    Error = block.bAXIS_ERROR,
                     Absolute = Convert(a.stAbsCmdStatus),
                     Relative = Convert(a.stRelCmdStatus),
                     ReferenceDone = a.bReferenceDone,

@@ -237,17 +237,17 @@ namespace Master.Sequences
         // ==================================================================
 
         /// <summary>
-        /// The machine station (= CNC channel) whose axes a station on the screen moves: 1 and 2 = station 1, 3 and 4 = station 2.
-        /// Two of the four are run with the Y axes swapped. The swap is done by hand before Start; it is not checked here.
+        /// The machine station (= CNC channel) whose axes a station on the screen moves: 1 and 3 = station 1, 2 and 4 = station 2.
+        /// Two of the four are run with axes swapped between the channels. The swap is done by hand before Start; it is not checked here.
         /// </summary>
         private static int MotionStation(int station)
         {
             switch (station)
             {
                 case 1:
-                case 2:
-                    return 1;
                 case 3:
+                    return 1;
+                case 2:
                 case 4:
                     return 2;
                 default:
@@ -257,7 +257,7 @@ namespace Master.Sequences
 
         private async Task<FiveAxisResult> Sequence(FiveAxisTeach teach, FiveAxisSettings s, CancellationToken token)
         {
-            // The station whose axes move: 1 for stations 1 and 2, 2 for stations 3 and 4.
+            // The station whose axes move: 1 for stations 1 and 3, 2 for stations 2 and 4.
             int station = MotionStation(teach.Station);
 
             // Step 1.1: the plate's dot positions, mm (P1 = (-3d, -3d) .. P49 = (+3d, +3d), Z = 0).
@@ -592,7 +592,7 @@ namespace Master.Sequences
 
     /// <summary>
     /// The moves of the five axes: a pose is axes enabled, the station's CNC channel in Auto mode, then one absolute
-    /// move per axis. Carried out in Nova.Wpf.App by TwincatFiveAxisMotion (ICncChannelService.MoveAxisAsync),
+    /// move per axis. Carried out in Nova.Wpf.App by TwincatFiveAxisMotion (ICncChannelService.MoveAxisToAsync),
     /// with the machine in Manual: this project cannot use Nova.Wpf.App itself, so it only lists here what it needs.
     /// </summary>
     public interface IFiveAxisMotion

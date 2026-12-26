@@ -121,17 +121,15 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
   with its own Start / Stop, no pause; SOP "Kinematic calibration SOP", the 36 image version). It is independent of every other
   calibration: it does not read the PLC's teach tables (`GVL_CalTeach` has no
   `aFiveAxis`; `Calibration.Teach.FiveAxis` is blank), and Camera Needle / Needle Module no longer look at it. The 5 axis
-  tables (translation point1..11 with X / Y / Z, rotation point12..36, stations 1 and 2) are HMI-only files (`FiveAxisTranslation.csv`,
+  tables (translation point1..11 with X / Y / Z, rotation point12..36, stations 1 to 4: 1 and 3 move channel 1, 2 and 4 channel 2) are HMI-only files (`FiveAxisTranslation.csv`,
   `FiveAxisRotation.csv`) and are not written to the PLC. A0 = 0 and C0 = 0 unless `FiveAxisSettings.json` sets
   them (TO CONFIRM: older notes say A0 = the mean A of the rotation table and C0 = its first row's C). Z0 is point5's Z of the translation table; point10 and point11 are Z0 + 1 mm and Z0 - 1 mm (the SOP's new Z images), and Start refuses otherwise.
   - **Moves** (`TwincatFiveAxisMotion`): every pose is the five axes enabled one by one (their FB_CncSD blocks, section 4b), the station's channel put in Auto mode, then
-    five single-axis absolute moves one after the other, X, Y, Z, B, C (`ICncChannelService.MoveAxisAsync`:
-    `stAxisCmd[axis].stAbsCmd` with `AxisVelocity` / `AxisAcceleration` / `AxisDeceleration` / `AxisJerk`), each waited on
-    done / aborted / error and checked within `InPositionTolerance` (0 = 0.05) of its target on the PCS position. Refused unless
-    the PLC reports the machine in MANUAL (switch manual mode on in the Calibration section). Stop cancels the run, releases every
-    jog and pulses `bCycleStop` and `bReset`. PLC TODO: the PLCopen move has no halt the HMI can command - clearing `bExecute` does
-    not brake it (`NinePoint_Calibration.ReleaseAxes` says the same), so a Stop during a pose may let that axis finish its move;
-    the E-stop is the hard stop. Until 2026-12-05 the calibration had its own MDI / Auto move, then a `G90 G01` block through
+    five single-axis absolute moves one after the other, X, Y, Z, B, C (`ICncChannelService.MoveAxisToAsync`: the axis's
+    FB_CncSD block with `AxisVelocity` / `AxisAcceleration` / `AxisDeceleration`, section 4b), each waited on until the axis
+    rests at its target and checked within `InPositionTolerance` (0 = 0.05) on the ACS position. Refused unless
+    the PLC reports the machine in MANUAL (switch manual mode on in the Calibration section). Stop cancels the run, sends
+    `bSTOP` to the moving axis, releases every jog and pulses `bCycleStop` and `bReset`; the E-stop is the hard stop. Until 2026-12-05 the calibration had its own MDI / Auto move, then a `G90 G01` block through
     `MoveInAutoAsync` - both replaced.
     **To confirm**: the channel's axis names. `DSCUD3_1.tsproj` names them X, Y, Z, B, C, X2, Z2, but the older
     `D:\TwincatStandardDSCUD-master\BeckhoffSTD\CNC\Seq_NC_Program.nc` writes `Y1=`, `B1=`, `C1=` (and `X100 Y100 B90` in its test lines).
@@ -376,9 +374,16 @@ table. `PlcSymbolCheck` looks every member up for every channel.
   A relative move is an absolute one from the live position.
 - **Stop** sends `bSTOP` to the channel's seven axes and pulses `bCycleStop`; **Clear Error** pulses `bReset`,
   then the selected axis's `bCLEAR_ERROR` (an axis alarm needs the machine RESET).
-- **The 5 axis calibration's moves** stay on `stAxisCmd[axis].stAbsCmd` (`MoveAxisAsync`): `bExecute` FALSE,
-  wait for done / aborted / error to clear, the parameters, `bExecute` TRUE, wait for
-  `stAxisCmdStatus[axis]`'s done / aborted / error, `bExecute` FALSE. Reference set / clear need MDI mode.
+- **The 5 axis calibration's moves** use the same block move (`MoveAxisToAsync`) since 2026-12-26; nothing calls
+  `stAxisCmd[axis].stAbsCmd` (`MoveAxisAsync`) any more. Reference set / clear need MDI mode.
+- **Axis swap** (`PRG_Axis_Release` / `PRG_Axis_Call`, since 2026-12-26): FB_CncSD looks up the drive that is in
+  its channel place now, so its commands and `HMI_DISPLAY` follow a swap. `F_ReadAxisData` (the ACS position,
+  velocity and drive flags of `stAxisCmdStatus`) and `FB_PLCOpenFunctions` (`stAbsCmd`) use the fixed
+  `gpAxIndexOffset` and stay with the channel's original drive. The HMI therefore takes an axis's status from
+  `HMI_DISPLAY`; what that lacks (`bEnabled`, commanded values, state) it reads from the `PlcToUi` entry of the
+  drive named by `nHLI_AXIS_IDX` (0..6 = channel 1, 7..13 = channel 2). A released axis is in no channel: it
+  shows zeros, cannot be moved and is not taught. `gpAxIndexOffset` is worked out at the first PLC scan, so the
+  PLC must not be restarted while an axis is released.
 
 ## 5a. Third-party devices (Manual > Dispenser, Weighing, Vibration, Chiller, Laser)
 

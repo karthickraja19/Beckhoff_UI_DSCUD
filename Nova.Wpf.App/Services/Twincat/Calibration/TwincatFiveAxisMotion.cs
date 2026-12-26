@@ -13,15 +13,17 @@ using Teal.Library.Log;
 namespace Nova.Wpf.App.Services.Twincat
 {
     /// <summary>
-    /// <see cref="IFiveAxisMotion"/> through the CNC channel's single-axis absolute move
-    /// (<see cref="ICncChannelService.MoveAxisAsync"/>, the CNC tab's Axes move): a pose is axes
+    /// <see cref="IFiveAxisMotion"/> through each axis's own block, FB_CncSD
+    /// (<see cref="ICncChannelService.MoveAxisToAsync"/>, the same move as the CNC tab's): a pose is axes
     /// enabled, channel in Auto mode, then X, Y, Z, B and C each moved to its position with the
-    /// settings' velocity, acceleration, deceleration and jerk. The PLC must report the machine in MANUAL.
+    /// settings' velocity, acceleration and deceleration. The PLC must report the machine in MANUAL.
     /// </summary>
     /// <remarks>
-    /// The targets and the in-position check use the axes' PCS positions, as the pose read before the
-    /// run does. FiveAxisSettings.AxisX ... AxisC name the HMI axes (Cnc.AxisIndex).
-    /// Stop pulses the channel's cycle stop (and reset).
+    /// The block finds the axis that is in the channel now, so a pose moves the swapped axis after an axis
+    /// swap. The channel's stAbsCmd (MoveAxisAsync) does not: it always moves the channel's original drive.
+    /// The targets, the pose read back and the in-position check are the axes' ACS positions, as the block's are.
+    /// FiveAxisSettings.AxisX ... AxisC name the HMI axes (Cnc.AxisIndex). The block takes no jerk (AxisJerk is
+    /// not used). A cancelled or failed move stops its axis; Stop also pulses the channel's cycle stop (and reset).
     /// </remarks>
     public sealed class TwincatFiveAxisMotion : IFiveAxisMotion
     {
@@ -51,7 +53,7 @@ namespace Nova.Wpf.App.Services.Twincat
             int channel = Channel(station);
             using (_channels.FollowStatus(channel))
             {
-                CncChannelStatus status = WaitForStatus(channel);
+                CncChannelStatus status = WaitForStatus(channel, settings.AxisX, settings.AxisY, settings.AxisZ, settings.AxisB, settings.AxisC);
                 return new FiveAxisPose
                 {
                     X = Position(status, settings.AxisX),
@@ -63,18 +65,18 @@ namespace Nova.Wpf.App.Services.Twincat
             }
         }
 
-        /// <summary>One axis's actual position now (program coordinates).</summary>
+        /// <summary>One axis's actual position now (ACS).</summary>
         private double ReadAxis(int channel, string axisName)
         {
             using (_channels.FollowStatus(channel))
             {
-                return Position(WaitForStatus(channel), axisName);
+                return Position(WaitForStatus(channel, axisName), axisName);
             }
         }
 
         /// <summary>
         /// One pose = five single-axis absolute moves, one after the other (X, Y, Z, B, C):
-        ///   1. axes enabled, 2. channel in Auto mode, 3. each axis: position, velocity, acceleration, deceleration, jerk.
+        ///   1. axes enabled, 2. channel in Auto mode, 3. each axis: position, velocity, acceleration, deceleration.
         /// To change the order the axes move in, change the order of the five MoveAxis lines.
         /// </summary>
         public async Task MoveAsync(int station, FiveAxisPose target, FiveAxisSettings s, CancellationToken token)
@@ -111,7 +113,7 @@ namespace Nova.Wpf.App.Services.Twincat
             Logger.WriteLog(LogType.RunningLog, "CNC", "FiveAxis", "Channel " + channel + ": moved to " + target + ".", string.Empty);
         }
 
-        /// <summary>One axis to its absolute position (MC_MoveAbsolute of the channel's axis); throws when the PLC aborts it, reports an error or the axis ends off target.</summary>
+        /// <summary>One axis to its absolute position through its block; throws when the PLC refuses or ends it, or the axis ends off target.</summary>
         private async Task MoveAxis(int channel, string axisName, double position, FiveAxisSettings s, TimeSpan timeout, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
@@ -123,17 +125,11 @@ namespace Nova.Wpf.App.Services.Twincat
                 Velocity = s.AxisVelocity,
                 Acceleration = s.AxisAcceleration,
                 Deceleration = s.AxisDeceleration,
-                Jerk = s.AxisJerk,
             };
 
-            CncCommandStatus result = await _channels.MoveAxisAsync(channel, axis, move, timeout, token).ConfigureAwait(false);
+            await _channels.MoveAxisToAsync(channel, axis, false, move, timeout, token).ConfigureAwait(false);
 
-            if (result.Error)
-                throw new InvalidOperationException("axis " + axisName + " of CNC channel " + channel + " reported error " + result.ErrorId + " moving to " + position);
-            if (result.Aborted)
-                throw new InvalidOperationException("the move of axis " + axisName + " of CNC channel " + channel + " to " + position + " was aborted");
-
-            // Done is the PLC's word; the position is the proof.
+            // The move ends within the CNC tab's window; the settings may ask for a smaller one.
             double tolerance = s.InPositionTolerance > 0 ? s.InPositionTolerance : DefaultTolerance;
             double actual = ReadAxis(channel, axisName);
             if (Math.Abs(actual - position) > tolerance)
@@ -171,15 +167,21 @@ namespace Nova.Wpf.App.Services.Twincat
             return station;
         }
 
-        private CncChannelStatus WaitForStatus(int channel)
+        /// <summary>The channel's status, once the PLC has reported the named axes in it.</summary>
+        private CncChannelStatus WaitForStatus(int channel, params string[] axisNames)
         {
             DateTime deadline = DateTime.UtcNow + StatusTimeout;
             while (true)
             {
                 CncChannelStatus status = _channels.ReadStatus(channel);
-                if (status != null)
+                string missing = status == null ? null
+                    : axisNames.FirstOrDefault(name => !status.Axes.Any(a => a.Index == AxisIndex(name) && a.HasBlock));
+                if (status != null && missing == null)
                     return status;
 
+                if (DateTime.UtcNow > deadline && missing != null)
+                    throw new TimeoutException("the PLC reports no axis " + missing + " in CNC channel " + channel
+                        + ": it was released for a swap and not called back, or the CNC is not running");
                 if (DateTime.UtcNow > deadline)
                     throw new TimeoutException("no status from CNC channel " + channel + ": the PLC is not reachable, not in Run, or "
                         + "Cnc.Members.Status is not the channel's ST_PLC_To_UI (see the error log)");
@@ -212,13 +214,13 @@ namespace Nova.Wpf.App.Services.Twincat
             throw new InvalidOperationException("The CNC axis '" + axisName + "' has no number (neither a name in Cnc.AxisIndex nor a G-code name in Cnc.GCodeAxis, Data\\" + PlcSymbolMap.FileName + ").");
         }
 
-        /// <summary>The axis's actual position in program coordinates, as the Move's targets are.</summary>
+        /// <summary>The axis's actual position (ACS), as the Move's targets are.</summary>
         private double Position(CncChannelStatus status, string axisName)
         {
             int index = AxisIndex(axisName);
             if (index > status.Axes.Count)
                 throw new InvalidOperationException("The CNC axis '" + axisName + "' (number " + index + ") is not in the channel's status.");
-            return status.Axes[index - 1].ActualPositionPcs;
+            return status.Axes[index - 1].ActualPositionAcs;
         }
     }
 }

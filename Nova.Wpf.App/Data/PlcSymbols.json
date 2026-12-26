@@ -327,8 +327,8 @@
       "FeedOverride": "UiToPlc.nFeedOverride",
       "MCodeAck": "UiToPlc.MCodeAck[{index}]",
       "VeVariable": "UiToPlc.stVEVar[{index}]",
-      // The 5 axis calibration's moves. PLC TODO: FB_PLCOpenAxisControl passes rDeAccelration as
-      // Acceleration and rAccelration as Deceleration.
+      // Not used by the HMI since 2026-12-26: after an axis swap it still moves the channel's original
+      // drive. Every single-axis move goes through AxisBlock (FB_CncSD).
       "AxisAbsCommand": "UiToPlc.stAxisCmd[{axis}].stAbsCmd",
       "AxisSetReference": "UiToPlc.stAxisCmd[{axis}].bSetReference",
       "AxisClearReference": "UiToPlc.stAxisCmd[{axis}].bClearReference",
