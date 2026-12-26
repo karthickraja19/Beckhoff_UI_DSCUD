@@ -93,6 +93,8 @@ namespace Master.Sequences
             if (_motion == null || !_motion.IsAvailable)
                 throw new InvalidOperationException(_motion == null ? "No five axis motion is wired." : _motion.UnavailableReason);
 
+            int motionStation = MotionStation(teach.Station);
+
             CancellationToken token;
             lock (_gate)
             {
@@ -101,7 +103,7 @@ namespace Master.Sequences
 
                 _cts = new CancellationTokenSource();
                 token = _cts.Token;
-                _station = teach.Station;
+                _station = motionStation;
                 IsRunning = true;
                 IsDone = false;
                 IsError = false;
@@ -222,7 +224,8 @@ namespace Master.Sequences
         // ==================================================================
         //  THE SEQUENCE
         // ==================================================================
-        //  teach.Station       1 or 2, the station picked on the screen
+        //  teach.Station       1 to 4, the station picked on the screen (its tables and its result file);
+        //                      MotionStation gives the station whose axes move
         //  teach.Translation   point1 .. point11   X, Y, Z         gantry positions of images 1 to 11
         //  teach.Rotation      point12 .. point36  X, Y, Z, A, C   poses of images 12 to 36
         //  s                   plate pitch, image size, vision address, feed ... (FiveAxisSettings.json)
@@ -233,9 +236,29 @@ namespace Master.Sequences
         //  CaptureForRotate). Moves are one absolute move per axis through the CNC channel (_motion).
         // ==================================================================
 
+        /// <summary>
+        /// The machine station (= CNC channel) whose axes a station on the screen moves: 1 and 2 = station 1, 3 and 4 = station 2.
+        /// Two of the four are run with the Y axes swapped. The swap is done by hand before Start; it is not checked here.
+        /// </summary>
+        private static int MotionStation(int station)
+        {
+            switch (station)
+            {
+                case 1:
+                case 2:
+                    return 1;
+                case 3:
+                case 4:
+                    return 2;
+                default:
+                    throw new InvalidOperationException("The 5 axis calibration has stations 1 to 4 only, not " + station + ".");
+            }
+        }
+
         private async Task<FiveAxisResult> Sequence(FiveAxisTeach teach, FiveAxisSettings s, CancellationToken token)
         {
-            int station = teach.Station;
+            // The station whose axes move: 1 for stations 1 and 2, 2 for stations 3 and 4.
+            int station = MotionStation(teach.Station);
 
             // Step 1.1: the plate's dot positions, mm (P1 = (-3d, -3d) .. P49 = (+3d, +3d), Z = 0).
             double[][] plate = PlateDots(s.PlateSpacingMm);
@@ -245,15 +268,15 @@ namespace Master.Sequences
             // Z0 is no longer read from the machine: every translation point has its own Z (point5 is the
             // reference image, so its Z is Z0).
             if (teach.Translation == null || teach.Translation.Count < TranslationImages || teach.Rotation == null || teach.Rotation.Count < RotationImages)
-                throw new InvalidOperationException("Station " + station + " needs " + TranslationImages + " translation points and " + RotationImages + " rotation points.");
+                throw new InvalidOperationException("Station " + teach.Station + " needs " + TranslationImages + " translation points and " + RotationImages + " rotation points.");
             double a0 = s.A0 ?? 0;
             double c0 = s.C0 ?? 0;
             double z0 = teach.Translation[4].Z;
-            Log("Station " + station + ": reference Z0 " + z0.ToString("0.###") + ", A0 " + a0.ToString("0.###") + ", C0 " + c0.ToString("0.###") + ".");
+            Log("Station " + teach.Station + " (axes of station " + station + "): reference Z0 " + z0.ToString("0.###") + ", A0 " + a0.ToString("0.###") + ", C0 " + c0.ToString("0.###") + ".");
 
             double zUp = teach.Translation[9].Z, zDown = teach.Translation[10].Z;
             if (Math.Abs(zUp - z0) < 0.1 || Math.Abs(zDown - z0) < 0.1 || (zUp - z0) * (zDown - z0) >= 0)
-                throw new InvalidOperationException("Station " + station + ": point10 must be Z0 + 1 mm and point11 Z0 - 1 mm (Z0 = point5's Z, now "
+                throw new InvalidOperationException("Station " + teach.Station + ": point10 must be Z0 + 1 mm and point11 Z0 - 1 mm (Z0 = point5's Z, now "
                     + z0.ToString("0.###") + "; point10 is " + zUp.ToString("0.###") + ", point11 " + zDown.ToString("0.###") + ").");
 
             var views = new List<double[][]>();                  // the dots' pixels of every image
@@ -318,7 +341,7 @@ namespace Master.Sequences
 
                 result = new FiveAxisResult
                 {
-                    Station = station,
+                    Station = teach.Station,
                     Z0 = z0,
                     A0 = a0,
                     C0 = c0,

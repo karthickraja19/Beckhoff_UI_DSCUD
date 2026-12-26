@@ -45,7 +45,7 @@ namespace Nova.Wpf.App.Calibrations
     //  It stands on its own: it does not use the PLC's teach tables (GVL_CalTeach) or any other
     //  calibration tab, and they do not use it.
     //
-    //  Each station (1 and 2) has two tables:
+    //  Each station (1 to 4) has two tables:
     //    Translation: point1 .. point11,  X / Y / Z  (point1 .. point9 move X / Y; point10 and point11 are Z0 + 1 mm and Z0 - 1 mm)
     //    Rotation:    point12 .. point36, A / C / X / Y / Z
     //
@@ -147,8 +147,8 @@ namespace Nova.Wpf.App.Calibrations
         private const string LegacyRotationFileName = "FiveAxisRotation.json";
         private const string SettingsFileName = "FiveAxisSettings.json";
 
-        /// <summary>The 5 axis calibration has stations 1 and 2 only.</summary>
-        private const int StationCount = 2;
+        /// <summary>Stations 1 to 4: 1 and 2 move station 1's axes, 3 and 4 station 2's (FiveAxisCalibration.MotionStation).</summary>
+        private const int StationCount = 4;
 
         /// <summary>Translation table: point1 .. point11 (the SOP's images 1 to 11).</summary>
         private const int TranslationRowCount = 11;
@@ -219,7 +219,7 @@ namespace Nova.Wpf.App.Calibrations
 
         public string Heading => Title;
 
-        /// <summary>Stations 1 and 2, each with both tables. The Station box picks which one is on screen.</summary>
+        /// <summary>Stations 1 to 4, each with both tables. The Station box picks which one is on screen.</summary>
         public ObservableCollection<FiveAxisStationOnScreen> Stations { get; } = new ObservableCollection<FiveAxisStationOnScreen>();
 
         private FiveAxisStationOnScreen _selectedStation;
@@ -396,7 +396,7 @@ namespace Nova.Wpf.App.Calibrations
 
 
         // ==================================================================
-        //  SAVE button  (both tables, both stations)
+        //  SAVE button  (both tables, all stations)
         // ==================================================================
 
         private void SaveButtonPressed()
@@ -541,7 +541,7 @@ namespace Nova.Wpf.App.Calibrations
                 FiveAxisTranslationFileStation translation = ReadTranslationFile().FirstOrDefault(s => s.Station == station);
                 FiveAxisRotationFileStation rotation = ReadRotationFile().FirstOrDefault(s => s.Station == station);
                 if (translation == null || rotation == null)
-                    throw new InvalidOperationException("The 5 axis calibration has stations 1 and 2 only, not " + station + ".");
+                    throw new InvalidOperationException("The 5 axis calibration has stations 1 to 4 only, not " + station + ".");
 
                 // Plate spacing, image size, vision address, feed, axis names ... The sequence refuses
                 // to start when the plate spacing or the image size is still 0.
@@ -727,7 +727,7 @@ namespace Nova.Wpf.App.Calibrations
             SelectedStation = Stations.FirstOrDefault(s => s.Station == stationBefore) ?? Stations.FirstOrDefault();
         }
 
-        /// <summary>Exactly stations 1 and 2, each with exactly point1 .. point11. Missing rows (and a missing Z column) are zeros.</summary>
+        /// <summary>Exactly stations 1 to 4, each with exactly point1 .. point11. Missing rows (and a missing Z column) are zeros.</summary>
         private List<FiveAxisTranslationFileStation> ReadTranslationFile()
         {
             List<FiveAxisTranslationFileStation> inFile = ReadTranslationStations();
@@ -755,7 +755,7 @@ namespace Nova.Wpf.App.Calibrations
             return stations;
         }
 
-        /// <summary>Exactly stations 1 and 2, each with exactly point12 .. point36. Missing rows are zeros.</summary>
+        /// <summary>Exactly stations 1 to 4, each with exactly point12 .. point36. Missing rows are zeros.</summary>
         private List<FiveAxisRotationFileStation> ReadRotationFile()
         {
             List<FiveAxisRotationFileStation> inFile = ReadRotationStations();
