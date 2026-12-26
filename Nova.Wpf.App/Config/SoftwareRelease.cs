@@ -19,17 +19,17 @@ namespace Nova.Core.Config
     /// </remarks>
     public static class SoftwareRelease
     {
-        public const string Vendor = "TET";
+        public const string Vendor = "TEL";
 
         public const int MainVersion = 1;
         public const int VisionVersion = 0;
         public const int LaserVersion = 0;
         public const int RobotVersion = 0;
 
-        public const string ReleaseDate = "260921";
+        public const string ReleaseDate = "261225";
 
         /// <summary>VAL until the release is qualified; POR, BKP or RTF after.</summary>
-        public const string Type = "VAL";
+        public const string Type = "DRY";
 
         public static string Version =>
             Vendor + "_" + MainVersion + "." + VisionVersion + "." + LaserVersion + "." + RobotVersion

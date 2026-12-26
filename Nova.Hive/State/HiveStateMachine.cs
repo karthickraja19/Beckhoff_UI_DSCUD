@@ -210,11 +210,11 @@ namespace Nova.Hive
             // While the PLC is in auto the machine is processing, so the 90 seconds only
             // start once it leaves auto - unless the PLC reports units (FollowsUnits), then
             // it is the units themselves that keep HIVE Running.
-            if (_machineState == PlcMachineState.AutoRunning && !FollowsUnits)
-                _lastUnitTime = now;
+            //if (_machineState == PlcMachineState.AutoRunning && !FollowsUnits)
+            //    _lastUnitTime = now;
 
-            if (CurrentState == Running && now - _lastUnitTime >= IdleAfter)
-                ChangeTo(Idle, now, null, null);
+            //if (CurrentState == Running && now - _lastUnitTime >= IdleAfter)
+            //    ChangeTo(Idle, now, null, null);
         }
 
         /// <summary>
