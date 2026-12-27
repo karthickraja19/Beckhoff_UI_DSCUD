@@ -121,17 +121,15 @@ Cancel / Save, a station's **Taught** flag and the PLC manager's Start / Abort /
   with its own Start / Stop, no pause; SOP "Kinematic calibration SOP", the 36 image version). It is independent of every other
   calibration: it does not read the PLC's teach tables (`GVL_CalTeach` has no
   `aFiveAxis`; `Calibration.Teach.FiveAxis` is blank), and Camera Needle / Needle Module no longer look at it. The 5 axis
-  tables (translation point1..11 with X / Y / Z, rotation point12..36, stations 1 and 2) are HMI-only files (`FiveAxisTranslation.csv`,
+  tables (translation point1..11 with X / Y / Z, rotation point12..36, stations 1 to 4: 1 and 3 move channel 1, 2 and 4 channel 2) are HMI-only files (`FiveAxisTranslation.csv`,
   `FiveAxisRotation.csv`) and are not written to the PLC. A0 = 0 and C0 = 0 unless `FiveAxisSettings.json` sets
   them (TO CONFIRM: older notes say A0 = the mean A of the rotation table and C0 = its first row's C). Z0 is point5's Z of the translation table; point10 and point11 are Z0 + 1 mm and Z0 - 1 mm (the SOP's new Z images), and Start refuses otherwise.
   - **Moves** (`TwincatFiveAxisMotion`): every pose is the five axes enabled one by one (their FB_CncSD blocks, section 4b), the station's channel put in Auto mode, then
-    five single-axis absolute moves one after the other, X, Y, Z, B, C (`ICncChannelService.MoveAxisAsync`:
-    `stAxisCmd[axis].stAbsCmd` with `AxisVelocity` / `AxisAcceleration` / `AxisDeceleration` / `AxisJerk`), each waited on
-    done / aborted / error and checked within `InPositionTolerance` (0 = 0.05) of its target on the PCS position. Refused unless
-    the PLC reports the machine in MANUAL (switch manual mode on in the Calibration section). Stop cancels the run, releases every
-    jog and pulses `bCycleStop` and `bReset`. PLC TODO: the PLCopen move has no halt the HMI can command - clearing `bExecute` does
-    not brake it (`NinePoint_Calibration.ReleaseAxes` says the same), so a Stop during a pose may let that axis finish its move;
-    the E-stop is the hard stop. Until 2026-12-05 the calibration had its own MDI / Auto move, then a `G90 G01` block through
+    five single-axis absolute moves one after the other, X, Y, Z, B, C (`ICncChannelService.MoveAxisToAsync`: the axis's
+    FB_CncSD block with `AxisVelocity` / `AxisAcceleration` / `AxisDeceleration`, section 4b), each waited on until the axis
+    rests at its target and checked within `InPositionTolerance` (0 = 0.05) on the ACS position. Refused unless
+    the PLC reports the machine in MANUAL (switch manual mode on in the Calibration section). Stop cancels the run, sends
+    `bSTOP` to the moving axis, releases every jog and pulses `bCycleStop` and `bReset`; the E-stop is the hard stop. Until 2026-12-05 the calibration had its own MDI / Auto move, then a `G90 G01` block through
     `MoveInAutoAsync` - both replaced.
     **To confirm**: the channel's axis names. `DSCUD3_1.tsproj` names them X, Y, Z, B, C, X2, Z2, but the older
     `D:\TwincatStandardDSCUD-master\BeckhoffSTD\CNC\Seq_NC_Program.nc` writes `Y1=`, `B1=`, `C1=` (and `X100 Y100 B90` in its test lines).
@@ -376,11 +374,18 @@ table. `PlcSymbolCheck` looks every member up for every channel.
   A relative move is an absolute one from the live position.
 - **Stop** sends `bSTOP` to the channel's seven axes and pulses `bCycleStop`; **Clear Error** pulses `bReset`,
   then the selected axis's `bCLEAR_ERROR` (an axis alarm needs the machine RESET).
-- **The 5 axis calibration's moves** stay on `stAxisCmd[axis].stAbsCmd` (`MoveAxisAsync`): `bExecute` FALSE,
-  wait for done / aborted / error to clear, the parameters, `bExecute` TRUE, wait for
-  `stAxisCmdStatus[axis]`'s done / aborted / error, `bExecute` FALSE. Reference set / clear need MDI mode.
+- **The 5 axis calibration's moves** use the same block move (`MoveAxisToAsync`) since 2026-12-26; nothing calls
+  `stAxisCmd[axis].stAbsCmd` (`MoveAxisAsync`) any more. Reference set / clear need MDI mode.
+- **Axis swap** (`PRG_Axis_Release` / `PRG_Axis_Call`, since 2026-12-26): FB_CncSD looks up the drive that is in
+  its channel place now, so its commands and `HMI_DISPLAY` follow a swap. `F_ReadAxisData` (the ACS position,
+  velocity and drive flags of `stAxisCmdStatus`) and `FB_PLCOpenFunctions` (`stAbsCmd`) use the fixed
+  `gpAxIndexOffset` and stay with the channel's original drive. The HMI therefore takes an axis's status from
+  `HMI_DISPLAY`; what that lacks (`bEnabled`, commanded values, state) it reads from the `PlcToUi` entry of the
+  drive named by `nHLI_AXIS_IDX` (0..6 = channel 1, 7..13 = channel 2). A released axis is in no channel: it
+  shows zeros, cannot be moved and is not taught. `gpAxIndexOffset` is worked out at the first PLC scan, so the
+  PLC must not be restarted while an axis is released.
 
-## 5a. Third-party devices (Manual > Dispenser, Weighing, Vibration)
+## 5a. Third-party devices (Manual > Dispenser, Weighing, Vibration, Chiller, Laser)
 
 Each device is one PLC data block (`Instances[].Path`); `Members` maps every key the tab
 uses to a member of the block, with its PLC type and scale. A key left out is simply not
@@ -393,6 +398,7 @@ switches and buttons, settings with "new value / in use", and the live values.
 | Weighing scale (LY-60005003, RS-232) | `MAIN.weighing.weighingdata[1]` | Min / max weight; Weigh, Read once, Tare, Stop, Reset | Weight, stable / unstable, pass / fail, weighing done, last reply, alarm texts |
 | Vibration sensor (QM30VT3, Modbus RS-485) | `MAIN.vibrationcall.vibsen_data[1..4]` | Monitoring switch, Read, health limits, Reset; a pop-up (`VibrationWarningMonitor`, whatever page is on screen) when `VibrationWarning`, `OverJerk`, `TemperatureWarning` or `OverTemperature` goes TRUE | Vibration, temperature, warnings and over-limits, sensor settings read back, link and error id |
 | Chiller (Delta DTK, Modbus RS-485) | `MAIN.chillercall.chiller_data[1..2]` | ON, OFF (confirmation), Reset error (clears the write-refused error); minimum / maximum temperature and tolerance | Temperature, set temperature, ready / running / temperature reached / in range, sensor code, alarm text and error id (red banner), the PLC's own alarms (communication, sensor, write refused, not reached in time, out of range) |
+| Laser (Keyence IL on a DL-EC1A, EtherCAT) | `MAIN.lasercall.laser_data[1..4]` | Minimum / maximum limit (for the distance after zero), Zero and Clear zero (both with a confirmation) | Distance after zero and from the laser (only while the value is valid), zero offset, ready / pass / fail, invalid, under / over range, communication / amplifier / system error, alarm text (red banner), limits not set (yellow banner) |
 
 Found in the PLC projects, to be fixed there:
 
@@ -408,6 +414,16 @@ Found in the PLC projects, to be fixed there:
 6. The vibration config read runs only while `hmicmd.breadconfig` is TRUE, so the map
    holds that button for 2 s (`PulseMilliseconds`).
 7. The scale's baud rate and parity (port 3, 9600 8N1) are set in the EL6022 terminal, not in a PLC variable, so the Weighing tab's "Serial port" card stays hidden until the block gets two STRING status members and the map names them (`ThirdPartyDevices.Weighing`: `BaudRateText`, `ParityText`).
+8. The laser blocks (`FB_LaserMapping`, `FB_LaserSD`) are not in the D-SCUD PLC backups up to 2026-12-16. MAIN needs
+   `lasercall : FB_LaserMapping;` and `lasercall();`, and the DL-EC1A's inputs linked to it. The machine has 4 amplifiers, the PLC code 3:
+   add `laser4 := 4` to `E_Laser`, set `num_laser` to 4 and add its config block.
+9. `FB_LaserSD` declares both `bvalid` and `bValid`; IEC 61131 names ignore case, so this is one
+   variable declared twice and does not build. Delete the `bValid : BOOL;` line.
+10. `FB_LaserSD` clears `hmicmd.breset` but does nothing with it, so the map leaves `Reset` out and the
+   tab has no Reset button. Its errors end by themselves.
+11. The laser's `par` (limits and zero offset) is not persistent: after a PLC restart both limits are 0,
+   so every part fails, and the zero is gone, until they are set again.
+12. `FB_LaserSD` drops a Zero sent while the value is not valid; the tab refuses it then and says why.
 
 The paths are those of the standalone projects (`rs485_final_30102026`,
 `DISPENSER_WEIGHING_RS232_final`). Until the blocks are merged into the D-SCUD PLC, the

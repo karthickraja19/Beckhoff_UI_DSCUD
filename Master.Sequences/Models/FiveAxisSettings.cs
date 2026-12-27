@@ -41,9 +41,9 @@ namespace Master.Sequences.Models
         /// <summary>Null = 0 (TO CONFIRM: older notes said the C of the rotation table's first row).</summary>
         public double? C0 { get; set; }
 
-        // ---- Motion: every pose is five single-axis absolute moves (ICncChannelService.MoveAxisAsync, the
+        // ---- Motion: every pose is five single-axis absolute moves (ICncChannelService.MoveAxisToAsync, the
         // Setting > CNC tab's Axes move), one axis after the other, with the machine in Manual: axes enabled
-        // and the channel in Auto mode first. Velocity, acceleration, deceleration and jerk are in the same
+        // and the channel in Auto mode first. Velocity, acceleration and deceleration are in the same
         // units as the boxes of the CNC tab's Axes view.
 
         /// <summary>Velocity of every axis move. Required (above 0): there is no safe default for the machine's units.</summary>
@@ -55,7 +55,7 @@ namespace Master.Sequences.Models
         /// <summary>0 = the axis's own default.</summary>
         public double AxisDeceleration { get; set; }
 
-        /// <summary>0 = the axis's own default.</summary>
+        /// <summary>Not used since the moves go through FB_CncSD, which takes no jerk from the HMI. Kept so that older files still read.</summary>
         public double AxisJerk { get; set; }
 
         /// <summary>Wait after a move before the camera is triggered, ms.</summary>

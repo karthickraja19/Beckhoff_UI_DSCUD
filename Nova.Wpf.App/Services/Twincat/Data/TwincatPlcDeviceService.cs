@@ -336,7 +336,7 @@ namespace Nova.Wpf.App.Services.Twincat
         }
     }
 
-    /// <summary>The three kinds of third-party device, each on its own section of the map.</summary>
+    /// <summary>The kinds of third-party device, each on its own section of the map.</summary>
     public sealed class TwincatThirdPartyDevices : IThirdPartyDevices
     {
         public TwincatThirdPartyDevices(TwincatPlcConnection plc, PlcSubscriptions subscriptions, ThirdPartyDeviceSymbols map)
@@ -346,6 +346,7 @@ namespace Nova.Wpf.App.Services.Twincat
             WeighingScales = new TwincatPlcDeviceService(plc, subscriptions, map.Weighing, "weighing scale");
             VibrationSensors = new TwincatPlcDeviceService(plc, subscriptions, map.Vibration, "vibration sensor");
             Chillers = new TwincatPlcDeviceService(plc, subscriptions, map.Chiller, "chiller");
+            Lasers = new TwincatPlcDeviceService(plc, subscriptions, map.Laser, "laser");
         }
 
         public IPlcDeviceService Dispensers { get; }
@@ -355,6 +356,8 @@ namespace Nova.Wpf.App.Services.Twincat
         public IPlcDeviceService VibrationSensors { get; }
 
         public IPlcDeviceService Chillers { get; }
+
+        public IPlcDeviceService Lasers { get; }
     }
 
     /// <summary>A PLC STRING(n) read through a notification: n characters and the closing zero byte.</summary>

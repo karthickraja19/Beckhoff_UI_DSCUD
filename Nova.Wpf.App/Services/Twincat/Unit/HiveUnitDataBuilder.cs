@@ -177,6 +177,7 @@ namespace Nova.Wpf.App.Services.Twincat
         {
             var unit = new HiveUnitData
             {
+                IsDryRun = true,
                 UnitSn = dryRun.SerialNumber,
                 Pass = pass,
                 InputTime = dryRun.InputTime,

@@ -1,0 +1,52 @@
+// DUMMY VALUES for the 24-hour dry run (Remote Qualification log only).
+// Used only when App.config DryRunDummyValues is "true", and only for a key the machine gives no
+// value for. Dispense - AB parameters (DFM slide 17), front and rear gantry. The numbers are the
+// examples of DFM slide 18 (the NG results are 0 = OK): change them to values inside your spec limits.
+// Text goes in "serials", numbers (and fixture_id) in "data".
+{
+  "serials": {
+    "front_glue_sn": "DUMMY-GLUE-SN-FRONT",
+    "front_valve_sn": "DUMMY-VALVE-FRONT_210513",
+    "front_valve_manufacturing_date": "210513",
+    "front_last_weigh_time": "2022-02-01T12:59:10.230+0800",
+    "rear_glue_sn": "DUMMY-GLUE-SN-REAR",
+    "rear_valve_sn": "DUMMY-VALVE-REAR_210513",
+    "rear_valve_manufacturing_date": "210513",
+    "rear_last_weigh_time": "2022-02-01T12:59:10.230+0800"
+  },
+  "data": {
+    "front_first_vision_tossing_NG": 0,
+    "front_other_vision_tossing_NG": 0,
+    "front_recheck_result_NG": 0,
+    "front_valve_unit_count": 1234,
+    "front_valve_cycles": 546,
+    "front_total_dispense_time": 43,
+    "front_purge_idx": 55,
+    "front_last_glue_weight": 4.2,
+    "front_w": 0.2,
+    "front_b": 0.2,
+    "front_R2": 0.2,
+    "front_A_glue_pressure": 0.2,
+    "front_B_glue_pressure": 0.2,
+    "front_mix_ratio": 10.0,
+    "front_condenser_temperature": 2.3,
+    "front_firing_pin_frequency": 100,
+    "rear_first_vision_tossing_NG": 0,
+    "rear_other_vision_tossing_NG": 0,
+    "rear_recheck_result_NG": 0,
+    "rear_valve_unit_count": 1234,
+    "rear_valve_cycles": 546,
+    "rear_total_dispense_time": 43,
+    "rear_purge_idx": 55,
+    "rear_last_glue_weight": 4.2,
+    "rear_w": 0.2,
+    "rear_b": 0.2,
+    "rear_R2": 0.2,
+    "rear_A_glue_pressure": 0.2,
+    "rear_B_glue_pressure": 0.2,
+    "rear_mix_ratio": 10.0,
+    "rear_condenser_temperature": 2.3,
+    "rear_firing_pin_frequency": 100,
+    "fixture_id": "TEST_FIXTURE"
+  }
+}

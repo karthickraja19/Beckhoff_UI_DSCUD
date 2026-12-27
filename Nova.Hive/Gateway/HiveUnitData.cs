@@ -32,6 +32,12 @@ namespace Nova.Hive
         /// </summary>
         public bool IsAudit { get; set; }
 
+        /// <summary>
+        /// True for a unit of the 24-hour dry run. HIVE not confirming it does not put the
+        /// machine into downtime: the run may have none.
+        /// </summary>
+        public bool IsDryRun { get; set; }
+
         public bool Pass { get; set; }
 
         /// <summary>The unit entered the machine (or its first operation started).</summary>

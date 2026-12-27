@@ -485,4 +485,98 @@ namespace Nova.ViewModels.Pages.Manual
             Complete();
         }
     }
+
+    /// <summary>
+    /// Manual &gt; Laser: the distance lasers (Keyence IL on a DL-EC1A, EtherCAT), the PLC's
+    /// MAIN.lasercall.laser_data[n]. The PLC reads them all the time, subtracts the zero offset
+    /// and judges the result against the minimum / maximum limit (FB_LaserSD).
+    /// </summary>
+    public sealed class LaserControlViewModel : PlcDevicePanelViewModel
+    {
+        public override string SelectorCaption => "Select laser";
+
+        /// <summary>What the laser's PLC block reports (FB_LaserSD, "Alarm" region). Keep it in step with that block.</summary>
+        private static readonly string ErrorReference =
+            "What the laser can report" + Environment.NewLine
+            + "No EtherCAT - the DL-EC1A is not in OP: check its power and network cable" + Environment.NewLine
+            + "Amplifier / DL-EC1A error - check the amplifier's display; the system error code on this tab is the DL-EC1A's own" + Environment.NewLine
+            + "No valid value - no part under the laser, or its surface is too dark or too shiny" + Environment.NewLine
+            + "Part too close - below the measuring range" + Environment.NewLine
+            + "Part too far - above the measuring range" + Environment.NewLine
+            + "Limits not set - the maximum limit is not above the minimum limit, so no part can pass" + Environment.NewLine
+            + Environment.NewLine
+            + "There is nothing to reset: each error goes away by itself once its cause is fixed.";
+
+        public LaserControlViewModel(IPlcDeviceService service, IDialogService dialog = null)
+            : base(service, dialog)
+        {
+            ConnectedKey = "Connected";
+
+            // The red warning banner: the PLC says what is wrong in status.salarmtext, and the
+            // DL-EC1A's error code when there is one.
+            AlarmActiveKey = "Error";
+            AlarmCodeKey = "SystemErrorCode";
+            AlarmTextKey = "AlarmText";
+
+            // The PLC does not count this one as an error (status.berror stays FALSE).
+            AddAlarmCondition("LimitError", "Limits not set: the maximum limit must be above the minimum limit, or no part can pass.",
+                isCaution: true);
+
+            AddIndicator("Ready", "Ready");
+            AddIndicator("Pass", "Pass");
+            AddIndicator("Fail", "Fail", onIsBad: true);
+            AddIndicator("Zero active", "ZeroActive");
+            AddIndicator("Invalid", "Invalid", onIsBad: true);
+            AddIndicator("Under range", "UnderRange", onIsBad: true);
+            AddIndicator("Over range", "OverRange", onIsBad: true);
+            AddIndicator("Limits not set", "LimitError", onIsCaution: true);
+            AddIndicator("Warning", "Warning", onIsCaution: true);
+            AddIndicator("Communication error", "CommError", onIsBad: true);
+            AddIndicator("Amplifier error", "AmplifierError", onIsBad: true);
+            AddIndicator("System error", "SystemError", onIsBad: true);
+
+            // The PLC drops a Zero pressed while there is no valid value, so it is refused here with the reason.
+            AddCommand("Zero", "Zero", "CircleDashed", isPrimary: true,
+                confirm: "Set the present distance as zero?\n\nThe master part must be in place under the laser. "
+                         + "The limits are checked against the distance from this zero.",
+                requiredKey: "Valid", requiredText: "the laser has no valid value now");
+            AddCommand("Clear zero", "ClearZero", "Undo2",
+                confirm: "Remove the zero offset?\n\nThe limits are then checked against the distance the amplifier shows.");
+            // Not offered until the symbol map names it: the PLC's block does nothing with its reset yet.
+            AddCommand("Reset", "Reset", "RotateCcw");
+
+            AddDetailsButton("Error details", "Info", "Laser error details", ErrorReference);
+
+            // The limits are for the distance after zero: about -20 to 20 mm with a zero set, 55 to 75 mm
+            // (the IL-S065's measuring range) without one. The range allows both.
+            const double lowest = -20;
+            const double highest = 75;
+            DeviceSetting minimum = Limit("Minimum limit", "MinLimit", "mm", lowest, highest, 3,
+                note: "Pass when the distance after zero is at or above this.");
+            AddSettings("Range limits", null, null, true,
+                minimum,
+                new UpperLimitSetting("Maximum limit", "MaxLimit", "mm", lowest, highest, 3, minimum)
+                {
+                    Placeholder = minimum.Placeholder,
+                    StartsEmpty = true,
+                    Note = "Pass when the distance after zero is at or below this. It must be above the minimum limit.",
+                });
+
+            AddGroupNote("Range limits", "With a zero set, enter the limits around 0, for example -0.1 and 0.1 mm. Without one, enter "
+                + "the distance from the laser: the IL-S065 measures 55 to 75 mm. Reset sets both limits to 0, so every part fails "
+                + "until limits are written again. The PLC's sequence may set its own limits over these.");
+
+            AddReadings("Live",
+                NumberWhile("Valid", "Distance after zero", "Distance", "mm", 3),
+                NumberWhile("Valid", "Distance from the laser", "RawDistance", "mm", 3),
+                Number("Zero offset", "ZeroOffset", "mm", 3));
+
+            AddReadings("Amplifier",
+                Number("Amplifier ID on the DL-EC1A", "AmplifierId", "", 0),
+                Number("Scale (mm per count)", "Scale", "", 4),
+                Number("System error code", "SystemErrorCode", "", 0));
+
+            Complete();
+        }
+    }
 }
