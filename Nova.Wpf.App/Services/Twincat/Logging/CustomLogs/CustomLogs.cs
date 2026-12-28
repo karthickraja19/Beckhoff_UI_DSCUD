@@ -1,3 +1,4 @@
+using Nova.Wpf.App.Services.Twincat.Logging.CustomLogs.Servo_Loops;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -35,6 +36,26 @@ namespace Nova.Wpf.App.Services.Twincat
 
         public static readonly CustomLog<DryRunLogModel> DryRun =
             new CustomLog<DryRunLogModel>("DryRunLogger", "DryRuntarget");
+        public static readonly CustomLog<Servo_LoopModelX1> Servo_LoopX1 =
+            new CustomLog<Servo_LoopModelX1>("Servo_LoopLoggerX1", "Servo_LooptargetX1");
+        public static readonly CustomLog<Servo_LoopModelX2> Servo_LoopX2 =
+            new CustomLog<Servo_LoopModelX2>("Servo_LoopLoggerX2", "Servo_LooptargetX2");
+        public static readonly CustomLog<Servo_LoopModelY1> Servo_LoopY1 =
+            new CustomLog<Servo_LoopModelY1>("Servo_LoopLoggerY1", "Servo_LooptargetY1");
+        public static readonly CustomLog<Servo_LoopModelY2> Servo_LoopY2 =
+            new CustomLog<Servo_LoopModelY2>("Servo_LoopLoggerY2", "Servo_LooptargetY2");
+        public static readonly CustomLog<Servo_LoopModelZ1> Servo_LoopZ1 =
+            new CustomLog<Servo_LoopModelZ1>("Servo_LoopLoggerZ1", "Servo_LooptargetZ1");
+        public static readonly CustomLog<Servo_LoopModelZ2> Servo_LoopZ2 =
+            new CustomLog<Servo_LoopModelZ2>("Servo_LoopLoggerZ2", "Servo_LooptargetZ2");
+        public static readonly CustomLog<Servo_LoopModelB1> Servo_LoopB1 =
+            new CustomLog<Servo_LoopModelB1>("Servo_LoopLoggerB1", "Servo_LooptargetB1");
+        public static readonly CustomLog<Servo_LoopModelB2> Servo_LoopB2 =
+            new CustomLog<Servo_LoopModelB2>("Servo_LoopLoggerB2", "Servo_LooptargetB2");
+        public static readonly CustomLog<Servo_LoopModelC1> Servo_LoopC1 =
+            new CustomLog<Servo_LoopModelC1>("Servo_LoopLoggerC1", "Servo_LooptargetC1");
+        public static readonly CustomLog<Servo_LoopModelC2> Servo_LoopC2 =
+            new CustomLog<Servo_LoopModelC2>("Servo_LoopLoggerC2", "Servo_LooptargetC2");
 
         /// <summary>The logs by the key PlcSymbols.json "CustomLog.Logs" uses for the PLC block that feeds them.</summary>
         public static IReadOnlyDictionary<string, ICustomLog> All { get; } =
@@ -44,6 +65,16 @@ namespace Nova.Wpf.App.Services.Twincat
                 { "StaticDynamic", StaticDynamic },
                 { "Fun_CNC_ABS",Fun_CNC_ABS },
                 { "DryRun" , DryRun},
+                { "Servo_LoopX1" , Servo_LoopX1},
+                { "Servo_LoopX2" , Servo_LoopX2},
+                { "Servo_LoopY1" , Servo_LoopY1},
+                { "Servo_LoopY2" , Servo_LoopY2},
+                { "Servo_LoopZ1" , Servo_LoopZ1},
+                { "Servo_LoopZ2" , Servo_LoopZ2},
+                { "Servo_LoopB1" , Servo_LoopB1},
+                { "Servo_LoopB2" , Servo_LoopB2},
+                { "Servo_LoopC1" , Servo_LoopC1},
+                { "Servo_LoopC2" , Servo_LoopC2},
             };
 
         /// <summary>Where <see cref="Log{T}"/> saves its rows, set once at startup; null without a database.</summary>

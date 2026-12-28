@@ -3,6 +3,7 @@ using Nova.Abstractions.Hardware;
 using Nova.Abstractions.Services;
 using OpenCvSharp.Flann;
 using System;
+using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
@@ -304,9 +305,9 @@ namespace Master.Sequences
                     }
                     else
                     {
-                        views.Add(await CaptureForTrans(station, i + 1, pose, vision, s, token).ConfigureAwait(false));
+                        views.Add(await CaptureForTrans(station, i + 1, pose, vision, s, teach.Station, token).ConfigureAwait(false));
                     }
-                   
+
                 }
 
                 // Step 1.3: A (+/-20 deg) and C (-180 to +180 deg), X / Y / Z compensating to keep the plate in view: images 12 to 36.
@@ -324,7 +325,7 @@ namespace Master.Sequences
                     }
                     else
                     {
-                        views.Add(await CaptureForRotate(station, TranslationImages + 1 + m, pose, vision, s, token).ConfigureAwait(false));
+                        views.Add(await CaptureForRotate(station, TranslationImages + 1 + m, pose, vision, s,teach.Station, token).ConfigureAwait(false));
                     }
                     
                 }
@@ -378,7 +379,7 @@ namespace Master.Sequences
                     }
                     else
                     {
-                        dots = await CaptureForVerification(station, TranslationImages + 1 + m, pose, vision, s, token, label).ConfigureAwait(false);
+                        dots = await CaptureForVerification(station, TranslationImages + 1 + m, pose, vision, s, teach.Station, token, label).ConfigureAwait(false);
                     }
                     
                     double[] rvec, tvec;
@@ -429,7 +430,7 @@ namespace Master.Sequences
         private async Task<double[][]> CaptureForTrans(
 
 
-            int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, CancellationToken token, string label = null)
+            int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s,int actualStation, CancellationToken token, string label = null)
         {
             string name = label ?? "Image " + image + "/" + TotalImages;
 
@@ -438,7 +439,7 @@ namespace Master.Sequences
 
             Report(name + ": taking the picture");
             FiveAxisPose at = _motion.ReadPose(station, s);
-            string cmd = "Axis_9P_5X" + Num(at.X) + "," + Num(at.Y) + "," + Num(at.Z) + "," + Num(at.B) + "," + Num(at.C) + "," + image + "," + NinePointTrigger;
+            string cmd = "Axis_9P_5X," + Num(at.X) + "," + Num(at.Y) + "," + Num(at.Z) + "," + Num(at.B) + "," + Num(at.C) + "," + image + "," + NinePointTrigger+ ","+ actualStation;
             VisionCapture capture = await vision.CaptureAsync(cmd, image, token).ConfigureAwait(false);
             Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
             return capture.Points;
@@ -446,7 +447,7 @@ namespace Master.Sequences
 
         /// <summary>Images 12 to 36: moves to the pose, then "Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger" (Position = the image less 11, 1 to 25).</summary>
         private async Task<double[][]> CaptureForRotate(
-            int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, CancellationToken token, string label = null)
+            int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s,int actualStation, CancellationToken token, string label = null)
         {
             string name = label ?? "Image " + image + "/" + TotalImages;
 
@@ -457,7 +458,7 @@ namespace Master.Sequences
             FiveAxisPose at = _motion.ReadPose(station, s);
             int position = image - TranslationImages;
             // ServoA is the camera's rotation angle: the rotary axis the SOP calls A, which is the B axis here.
-            string cmd = "Calib_Rotate_5X," + Num(at.X) + "," + Num(at.Y) + "," +Num(at.Z) +"," + Num(at.B) + "," + Num(at.C) + "," + position + "," + RotationTrigger;
+            string cmd = "Axis_R_5X," + Num(at.X) + "," + Num(at.Y) + "," +Num(at.Z) +"," + Num(at.B) + "," + Num(at.C) + "," + position + "," + RotationTrigger + "," + actualStation;
             VisionCapture capture = await vision.CaptureAsync(cmd, position, token).ConfigureAwait(false);
             Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
             return capture.Points;
@@ -466,7 +467,7 @@ namespace Master.Sequences
 
         /// <summary>Images 12 to 36: moves to the pose, then "Calib_Rotate_5X,ServoX,ServoY,ServoA,Position,Trigger" (Position = the image less 11, 1 to 25).</summary>
         private async Task<double[][]> CaptureForVerification(
-            int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, CancellationToken token, string label = null)
+            int station, int image, FiveAxisPose pose, FiveAxisVision vision, FiveAxisSettings s, int actualStation, CancellationToken token, string label = null)
         {
             string name = label ?? "Image " + image + "/" + TotalImages;
 
@@ -477,7 +478,7 @@ namespace Master.Sequences
             FiveAxisPose at = _motion.ReadPose(station, s);
             int position = image - TranslationImages;
             // ServoA is the camera's rotation angle: the rotary axis the SOP calls A, which is the B axis here.
-            string cmd = "Calib_Rotate_5X," + Num(at.X) + "," + Num(at.Y) + "," + Num(at.Z) + "," + Num(at.B) + "," + Num(at.C) + "," + position + "," + VerificationTrigger;
+            string cmd = "Axis_R_5X_verification," + Num(at.X) + "," + Num(at.Y) + "," + Num(at.Z) + "," + Num(at.B) + "," + Num(at.C) + "," + position + "," + VerificationTrigger + "," + actualStation;
             VisionCapture capture = await vision.CaptureAsync(cmd, position, token).ConfigureAwait(false);
             Log(name + " at " + pose + ": " + capture.Points.Length + " points.");
             return capture.Points;
