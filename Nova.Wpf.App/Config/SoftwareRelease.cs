@@ -26,7 +26,7 @@ namespace Nova.Core.Config
         public const int LaserVersion = 0;
         public const int RobotVersion = 0;
 
-        public const string ReleaseDate = "261225";
+        public const string ReleaseDate = "261227";
 
         /// <summary>VAL until the release is qualified; POR, BKP or RTF after.</summary>
         public const string Type = "DRY";
