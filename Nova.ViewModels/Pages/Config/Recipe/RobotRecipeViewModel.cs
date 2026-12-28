@@ -89,6 +89,13 @@ namespace Nova.ViewModels.Pages.Recipe
         [RelayCommand]
         private async Task Save()
         {
+            if (Rows.Count == 0)
+            {
+                _dialogService.ShowError("The recipe table is empty: there is nothing to save.", "Recipe");
+                IsEditing = false;
+                return;
+            }
+
             if (Rows.Any(r => r.HasErrors))
             {
                 _dialogService.ShowError("Please correct invalid values before saving.", "Recipe");
@@ -139,6 +146,23 @@ namespace Nova.ViewModels.Pages.Recipe
 
             IsEditing = false;
             LoadData();
+        }
+
+        /// <summary>The recipe file was replaced (RMS): drops an edit and reads it again.</summary>
+        public void ReloadRecipe()
+        {
+            IsEditing = false;
+            try
+            {
+                LoadData();
+            }
+            catch (Exception ex)
+            {
+                // Emptied, so the old values cannot be saved over the new file.
+                Rows.Clear();
+                SelectedRow = null;
+                _dialogService.ShowError("The new robot recipe could not be shown: " + ex.Message, "Recipe");
+            }
         }
     }
 }

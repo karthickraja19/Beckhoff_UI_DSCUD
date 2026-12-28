@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -134,8 +135,10 @@ namespace Nova.ViewModels.Pages.Recipe
             // The axes of the CNC channels themselves (CNC1_X1, ...), jogged through their channel.
             ICncAxisProvider cncAxes = null,
             // Beckhoff's CNC HMI, started from the button on this tab; without it the button is disabled.
-            ICncHmiLauncher cncHmi = null)
-            : this(null, recipeService, dialogService, axisService, axisMonitor, plcRecipeService, orchestrator, cncAxes, cncHmi)
+            ICncHmiLauncher cncHmi = null,
+            // RMS replaces the recipe files while this view keeps what it read.
+            IRmsSyncService rms = null)
+            : this(null, recipeService, dialogService, axisService, axisMonitor, plcRecipeService, orchestrator, cncAxes, cncHmi, rms)
         {
         }
 
@@ -148,7 +151,8 @@ namespace Nova.ViewModels.Pages.Recipe
             IPlcRecipeService plcRecipeService,
             IMachineOrchestrator orchestrator,
             ICncAxisProvider cncAxes,
-            ICncHmiLauncher cncHmi)
+            ICncHmiLauncher cncHmi,
+            IRmsSyncService rms)
         {
             _stage = stage;
             _cncHmi = cncHmi;
@@ -192,6 +196,19 @@ namespace Nova.ViewModels.Pages.Recipe
             axisMonitor.AxisStatusUpdated += OnAxisStatusUpdated;
 
             LoadChannels();
+
+            if (rms != null)
+            {
+                SynchronizationContext ui = SynchronizationContext.Current;
+                rms.RecipeInstalled += (sender, e) =>
+                {
+                    // Raised on RMS's thread; the table is the UI thread's.
+                    if (ui == null)
+                        ReloadRecipe();
+                    else
+                        ui.Post(_ => ReloadRecipe(), null);
+                };
+            }
         }
 
         // ---- Beckhoff CNC HMI -------------------------------------------------
@@ -276,6 +293,13 @@ namespace Nova.ViewModels.Pages.Recipe
             if (!IsEditing)
                 return;
 
+            IsEditing = false;
+            LoadChannels();
+        }
+
+        /// <summary>The recipe file was replaced (RMS): drops an edit and reads it again.</summary>
+        public void ReloadRecipe()
+        {
             IsEditing = false;
             LoadChannels();
         }

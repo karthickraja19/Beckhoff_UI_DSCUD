@@ -145,6 +145,11 @@ namespace Nova.Hive
 
         public AccessCheckResult Operator { get; private set; }
 
+        /// <summary>Verified integer access level (1-3), or null when no granted access check was made.</summary>
+        public int? OperatorAccessLevel => Operator != null && Operator.Granted && Operator.Level != AccessLevel.None
+            ? (int)Operator.Level
+            : (int?)null;
+
         public string SelectedGantry
         {
             get { return _gantryBox != null ? _gantryBox.SelectedItem as string : null; }
@@ -355,7 +360,7 @@ namespace Nova.Hive
         {
             OperatorId = badge;
             Operator = result;
-            _operatorBox.Text = result != null ? badge + "  " + result.Name : badge;
+            _operatorBox.Text = result != null ? result.Name : MaskBadge(badge);
             ShowMessage(message, false);
 
             TextBox next = _boxes.Values.FirstOrDefault(b => string.IsNullOrEmpty(b.Text));
@@ -363,6 +368,17 @@ namespace Nova.Hive
                 next.Focus();
 
             UpdateOk();
+        }
+
+        private static string MaskBadge(string badge)
+        {
+            if (string.IsNullOrWhiteSpace(badge))
+                return string.Empty;
+
+            string trimmed = badge.Trim();
+            return trimmed.Length <= 4
+                ? new string('*', trimmed.Length)
+                : new string('*', trimmed.Length - 4) + trimmed.Substring(trimmed.Length - 4);
         }
 
         private void SnBox_PreviewKeyDown(ProcedureField field, KeyEventArgs e)

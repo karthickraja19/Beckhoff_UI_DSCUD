@@ -18,6 +18,7 @@ namespace Nova.Hive
         private readonly IAccessControlService _access;
         private readonly PlannedDowntimeProcedures _procedures;
         private readonly IAppSession _session;
+        private readonly IManualDowntimeReasonProvider _manualReasons;
         private readonly Dispatcher _uiThread;
 
         public event EventHandler<HiveState> StateChanged;
@@ -28,13 +29,16 @@ namespace Nova.Hive
         /// </param>
         /// <param name="procedures">The planned-downtime procedures (PD-02, 04, 08, 11-15); null applies every reason directly.</param>
         /// <param name="session">Who is signed in: PD-14 and PD-15 are offered to Level 3 only.</param>
+        /// <param name="manualReasons">Optional hierarchical manual downtime selector; falls back to Others (O99OOOO-01) when absent/empty.</param>
         public HiveStatePrompt(HiveService hive, IAccessControlService access = null,
-            PlannedDowntimeProcedures procedures = null, IAppSession session = null)
+            PlannedDowntimeProcedures procedures = null, IAppSession session = null,
+            IManualDowntimeReasonProvider manualReasons = null)
         {
             _hive = hive;
             _access = access;
             _procedures = procedures;
             _session = session;
+            _manualReasons = manualReasons;
             _uiThread = Application.Current.Dispatcher;
 
             _hive.StateChanged += OnHiveStateChanged;
@@ -74,11 +78,16 @@ namespace Nova.Hive
 
             List<PlannedDowntimeOption> planned = PlannedOptions();
 
+            bool hasManualCatalog = _manualReasons != null && (_manualReasons.SupportsSixStepWizard || _manualReasons.HasHierarchy);
+            string manualBlocked = !hasManualCatalog
+                ? "Manual downtime DFM reason tables are unavailable."
+                : _hive.CheckManualChange(HiveStateMachine.Downtime, ManualDowntimeProbe());
+
             var options = new HiveStateDialog(
                 "Now: " + DescribeCurrent(),
                 _hive.CheckManualChange(HiveStateMachine.Running),
                 PlannedBlocked(planned),
-                _hive.CheckManualChange(HiveStateMachine.Downtime, ManualDowntime()))
+                manualBlocked)
             {
                 Owner = Application.Current.MainWindow,
             };
@@ -95,7 +104,11 @@ namespace Nova.Hive
                     break;
 
                 case HiveStateChoice.ManualDowntime:
-                    AskForBadgeAndApply(HiveStateMachine.Downtime, "Manual downtime", ManualDowntime());
+                    HiveError manualError = SelectManualDowntimeReason();
+                    if (manualError == null)
+                        return;
+
+                    AskForBadgeAndApply(HiveStateMachine.Downtime, "Manual downtime", manualError);
                     break;
 
                 case HiveStateChoice.PlannedDowntime:
@@ -112,12 +125,12 @@ namespace Nova.Hive
             if (_hive.CurrentState == HiveStateMachine.Downtime || _hive.IsSuspended)
                 return;
 
-            // Any operator may stop the machine, so this badge is not checked for a level.
-            var badge = new OperatorDialog("Processing Downtime") { Owner = Application.Current.MainWindow };
+            // Any valid operator (Level 1+) may stop the machine; _access resolves the integer level for u_id.
+            var badge = new OperatorDialog("Processing Downtime", _access, AccessLevel.Level1) { Owner = Application.Current.MainWindow };
             if (badge.ShowDialog() != true)
                 return;
 
-            _hive.StopPressed(badge.OperatorId, StopButtonDowntime());
+            _hive.StopPressed(badge.OperatorId, StopButtonDowntime(), badge.OperatorAccessLevel);
         }
 
         public void Dispose()
@@ -213,7 +226,7 @@ namespace Nova.Hive
                 if (outcome == null)
                     return;
 
-                string refused = _hive.ChangeStateManually(HiveStateMachine.Downtime, outcome.OperatorId, outcome.Error);
+                string refused = _hive.ChangeStateManually(HiveStateMachine.Downtime, outcome.OperatorId, outcome.Error, outcome.OperatorAccessLevel);
                 if (refused != null)
                 {
                     MessageBox.Show(Application.Current.MainWindow, HiveText.T("The HIVE state was not changed. " + refused),
@@ -306,7 +319,7 @@ namespace Nova.Hive
 
             // The state may have changed while the dialogs were open - an alarm, say -
             // and the rules are checked again against the state as it is now.
-            string refused = _hive.ChangeStateManually(state, badge.OperatorId, error);
+            string refused = _hive.ChangeStateManually(state, badge.OperatorId, error, badge.OperatorAccessLevel);
             if (refused != null)
             {
                 MessageBox.Show(Application.Current.MainWindow, HiveText.T("The HIVE state was not changed. " + refused),
@@ -314,13 +327,48 @@ namespace Nova.Hive
             }
         }
 
-        /// <summary>
-        /// Downtime the operator chose without a planned reason. The DFM has no code of
-        /// its own for it, so it goes out as Others until AME confirms one.
-        /// </summary>
-        private static HiveError ManualDowntime()
+        private HiveError SelectManualDowntimeReason()
         {
-            return HiveErrorCodes.Others("Manual downtime selected by the operator");
+            if (_manualReasons == null || (!_manualReasons.SupportsSixStepWizard && !_manualReasons.HasHierarchy))
+            {
+                MessageBox.Show(Application.Current.MainWindow,
+                    HiveText.T("Manual downtime error tables are not configured. State was not changed."),
+                    "HIVE", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return null;
+            }
+
+            var dialog = new ManualDowntimeDialog(_manualReasons) { Owner = Application.Current.MainWindow };
+            if (dialog.ShowDialog() != true)
+                return null;
+
+            if (dialog.GeneratedError != null)
+                return dialog.GeneratedError;
+
+            HiveError built = _manualReasons.ToHiveError(dialog.SelectedReason, dialog.Details);
+            if (built == null)
+            {
+                MessageBox.Show(Application.Current.MainWindow,
+                    HiveText.T("Manual downtime code generation failed. State was not changed."),
+                    "HIVE", MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+
+            return built;
+        }
+
+        /// <summary>
+        /// Non-PD probe object used solely to test whether Manual Downtime is allowed from the
+        /// current HIVE state before opening the 6-step code generator. Never sent to HIVE.
+        /// </summary>
+        private static HiveError ManualDowntimeProbe()
+        {
+            return new HiveError
+            {
+                Code = "UNPLANNED",
+                Message = "Manual Downtime",
+                Detail = string.Empty,
+                Severity = "error",
+                StopsMachine = true,
+            };
         }
 
         private static HiveError StopButtonDowntime()

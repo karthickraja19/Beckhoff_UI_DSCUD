@@ -429,6 +429,49 @@ namespace Nova.ViewModels.Pages.Recipe
             LoadModule(SelectedGantryModule);
         }
 
+        /// <summary>
+        /// The recipe files were replaced (RMS): drops an edit and reads them again, the
+        /// gantries of Gantry.json too. When they cannot be read the table is emptied, so the
+        /// old values cannot be saved over the new file.
+        /// </summary>
+        public void ReloadRecipe()
+        {
+            IsEditing = false;
+            string module = SelectedGantryModule;
+
+            try
+            {
+                List<string> modules = _recipeService.GetGantryModules().ToList();
+                _moduleDefinitions.Clear();   // each is read again when it is next needed
+                if (!modules.SequenceEqual(GantryModules))
+                {
+                    GantryModules.Clear();
+                    foreach (string name in modules)
+                        GantryModules.Add(name);
+                }
+
+                string next = modules.FirstOrDefault(name => string.Equals(name, module, StringComparison.OrdinalIgnoreCase))
+                    ?? modules.FirstOrDefault();
+
+                // The same gantry again still has to be read, which the setter would skip.
+                if (string.Equals(next, SelectedGantryModule, StringComparison.Ordinal))
+                {
+                    LoadModule(next);
+                    RemapModuleAxes(next);
+                }
+                else
+                {
+                    SelectedGantryModule = next;
+                }
+            }
+            catch (Exception ex)
+            {
+                Rows.Clear();
+                SelectedRow = null;
+                _dialogService.ShowError("The new gantry recipe could not be shown: " + ex.Message, "Recipe");
+            }
+        }
+
         [RelayCommand]
         private async Task Move()
         {

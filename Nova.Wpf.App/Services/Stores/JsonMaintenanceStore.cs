@@ -137,7 +137,12 @@ namespace Nova.Core.Services
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path));
-                File.WriteAllText(_path, JsonConvert.SerializeObject(stored, Formatting.Indented), Encoding.UTF8);
+                string temporary = _path + ".tmp";
+                File.WriteAllText(temporary, JsonConvert.SerializeObject(stored, Formatting.Indented), Encoding.UTF8);
+                if (File.Exists(_path))
+                    File.Replace(temporary, _path, null);
+                else
+                    File.Move(temporary, _path);
                 return true;
             }
             catch (Exception ex)

@@ -42,6 +42,7 @@ Rename or implement a PLC variable and only this file changes.
 | `RunMode` | both | Config > Device Settings mode | `TwincatMachineModeLink` |
 | `Bypass` | both | Bypass switches, maintenance stations | `TwincatMachineModeLink` |
 | `Alarms` | PLC to HMI | Alarm list | `Nova.Alarm\PlcAlarmReader` |
+| `Sequences` | PLC to HMI | HIVE machine state by sequence (DFM v5.6 pp.12-13). PLC TODO: confirm modules 11 / 12 and `Maintenance_Station_1` / `_2` are gantry 1 / 2; give the L/UL modules' numbers and a manual-workaround BOOL | `HiveSequenceTracker`, `PlcSequenceFlags` (BOOL) |
 | `SequenceLog` | PLC to HMI | Running Log | `PlcSequenceLog` (`ST_SeqLog`) |
 | `CustomLog` | PLC to HMI | One CSV row per struct the PLC logs (production, calibration, ...) | `PlcCustomLogBridge` (`FB_CustomLog`) |
 | `Recipe` | HMI to PLC | Gantry and CNC positions | `TwincatRecipeService` |

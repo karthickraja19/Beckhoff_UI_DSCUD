@@ -431,7 +431,7 @@ namespace Nova.ViewModels.Pages.Audio
         [ObservableProperty]
         [NotifyPropertyChangedFor(nameof(IsGeneralTab), nameof(IsManualTab), nameof(IsCncTab), nameof(IsAccessControlTab), nameof(IsValveModelTab),
             nameof(IsHiveControlTab), nameof(IsPictureQtyTab), nameof(IsHashKeyTab), nameof(IsPdataMappingTab), nameof(IsLocalizationTab), nameof(IsConfigDescriptionTab),
-            nameof(IsEarlyWarningTab), nameof(IsMaintenanceTab), nameof(IsDoorLockTab), nameof(IsLogTab))]
+            nameof(IsEarlyWarningTab), nameof(IsMaintenanceTab), nameof(IsDoorLockTab), nameof(IsLogTab), nameof(IsChecklistTab), nameof(IsRmsTab))]
         private string _selectedTab = GeneralTab;
 
         public bool IsGeneralTab => SelectedTab == GeneralTab;
@@ -449,6 +449,8 @@ namespace Nova.ViewModels.Pages.Audio
         public bool IsMaintenanceTab => Maintenance != null && SelectedTab == Maintenance.Title;
         public bool IsDoorLockTab => DoorLock != null && SelectedTab == DoorLock.Title;
         public bool IsLogTab => Log != null && SelectedTab == Log.Title;
+        public bool IsChecklistTab => Checklist != null && SelectedTab == Checklist.Title;
+        public bool IsRmsTab => Rms != null && SelectedTab == Rms.Title;
 
         /// <summary>The manual-operation GUI.</summary>
         public ManualTabViewModel Manual { get; }
@@ -474,6 +476,12 @@ namespace Nova.ViewModels.Pages.Audio
 
         /// <summary>Lock / unlock for each door; works in any machine mode and holds no manual mode.</summary>
         public DoorLockTabViewModel DoorLock { get; }
+
+        /// <summary>Activity D: separate Maintenance Checker schedule, validation, and MES upload tab.</summary>
+        public MaintenanceChecklistTabViewModel Checklist { get; }
+
+        /// <summary>DFM v5.6 pp.46-49 and the RMS SOP: the recipe download from RMS; null without it.</summary>
+        public RmsTabViewModel Rms { get; }
 
         /// <summary>The English, Chinese and Vietnamese wording of every string on screen.</summary>
         public LocalizationEditorTabViewModel Localization { get; }
@@ -585,6 +593,8 @@ namespace Nova.ViewModels.Pages.Audio
             if (title == Maintenance.Title) return Maintenance;
             if (title == DoorLock.Title) return DoorLock;
             if (title == Log.Title) return Log;
+            if (Checklist != null && title == Checklist.Title) return Checklist;
+            if (Rms != null && title == Rms.Title) return Rms;
             return null;
         }
 
@@ -605,6 +615,10 @@ namespace Nova.ViewModels.Pages.Audio
             Maintenance.Level = AccessLevel;
             DoorLock.Level = AccessLevel;
             Log.Level = AccessLevel;
+            if (Checklist != null)
+                Checklist.Level = AccessLevel;
+            if (Rms != null)
+                Rms.Level = AccessLevel;
         }
 
         /// <summary>
@@ -635,6 +649,11 @@ namespace Nova.ViewModels.Pages.Audio
             // S11.3: "Level 2 / Level 3 user logs in, click to activate this page".
             if (CanEdit && Maintenance.IsAvailable)
                 wanted.Add(Maintenance.Title);
+            if (CanEdit && Checklist != null && Checklist.IsAvailable)
+                wanted.Add(Checklist.Title);
+            // RMS SOP: Level 3 sets it; Level 2 can see what is installed.
+            if (CanEdit && Rms != null && Rms.IsAvailable)
+                wanted.Add(Rms.Title);
             // S17: the test box and the switch; the switch itself asks for the CM's card.
             if (CanEdit && EarlyWarning.IsPresent)
                 wanted.Add(EarlyWarning.Title);
@@ -702,7 +721,11 @@ namespace Nova.ViewModels.Pages.Audio
             // The CNC tab beside Manual: the PLC's CNC channel interface and the channels' positions.
             CncTabViewModel cnc = null,
             // The Door Lock tab: the lock output of each door, written in any machine mode.
-            IDigitalIOService io = null)
+            IDigitalIOService io = null,
+            IMaintenanceChecklistService checklistService = null,
+            IMaintenanceChecklistStore checklistStore = null,
+            IMaintenanceChecklistTransport checklistTransport = null,
+            RmsTabViewModel rms = null)
             : base(session, AccessBypass.ConfigAndSettings)
         {
             _profile = profile;
@@ -726,6 +749,8 @@ namespace Nova.ViewModels.Pages.Audio
             DoorLock = new DoorLockTabViewModel(io, dialog, session, accessLog);
             Maintenance = new MaintenanceTabViewModel(maintenance, mes, hive, csvExport, dialog, session, accessLog, profile,
                 () => accessAdmin != null && accessAdmin.Settings != null ? accessAdmin.Settings.ProjectCode : string.Empty);
+            Rms = rms;
+            Checklist = new MaintenanceChecklistTabViewModel(checklistService, checklistStore, dialog, session, accessLog, checklistTransport, hive, badges);
 
             if (_hive != null)
                 _hive.Changed += OnHiveChanged;
@@ -935,6 +960,10 @@ namespace Nova.ViewModels.Pages.Audio
             {
                 Manual.Dispose();
                 Maintenance.Dispose();
+                if (Checklist != null)
+                    Checklist.Dispose();
+                if (Rms != null)
+                    Rms.Dispose();
             }
 
             base.Dispose(disposing);

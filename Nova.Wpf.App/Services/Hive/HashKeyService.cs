@@ -207,13 +207,17 @@ namespace Nova.Core.Services
                     return reading;
                 }
 
+                bool useSha2 = IsSha2Key(key);
+                int expectedLength = useSha2 ? 64 : 40;
+                string cacheKey = (useSha2 ? "SHA256|" : "SHA1|") + path;
+
                 var info = new FileInfo(path);
                 string stamp = info.LastWriteTimeUtc.Ticks + "|" + info.Length;
 
                 lock (_gate)
                 {
                     CachedHash cached;
-                    if (_cache.TryGetValue(path, out cached) && cached.Stamp == stamp)
+                    if (_cache.TryGetValue(cacheKey, out cached) && cached.Stamp == stamp)
                     {
                         reading.Value = cached.Value;
                         return reading;
@@ -221,26 +225,26 @@ namespace Nova.Core.Services
                 }
 
                 string value;
-                using (var sha = SHA1.Create())
+                using (HashAlgorithm hasher = useSha2 ? (HashAlgorithm)SHA256.Create() : SHA1.Create())
                 using (FileStream stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
                 {
-                    byte[] bytes = sha.ComputeHash(stream);
+                    byte[] bytes = hasher.ComputeHash(stream);
                     var builder = new StringBuilder(bytes.Length * 2);
                     foreach (byte b in bytes)
                         builder.Append(b.ToString("X2"));
                     value = builder.ToString();
                 }
 
-                // Slide 91: a hash key that is not 40 hexadecimal characters is an error.
-                if (value.Length != 40)
+                // DFM p.15 & slide 91: SHA-1 keys must be 40 hex chars; SHA-2 (SHA-256, e.g. VL2_SHA2) must be 64 hex chars.
+                if (value.Length != expectedLength)
                 {
-                    reading.Error = "The hash key is not 40 hexadecimal characters.";
+                    reading.Error = "The hash key is not " + expectedLength + " hexadecimal characters.";
                     return reading;
                 }
 
                 lock (_gate)
                 {
-                    _cache[path] = new CachedHash { Stamp = stamp, Value = value };
+                    _cache[cacheKey] = new CachedHash { Stamp = stamp, Value = value };
                 }
 
                 reading.Value = value;
@@ -251,6 +255,16 @@ namespace Nova.Core.Services
             }
 
             return reading;
+        }
+
+        private static bool IsSha2Key(string key)
+        {
+            if (string.IsNullOrWhiteSpace(key))
+                return false;
+
+            string normalized = key.Trim();
+            return normalized.EndsWith("_SHA2", StringComparison.OrdinalIgnoreCase)
+                || normalized.EndsWith("_SHA256", StringComparison.OrdinalIgnoreCase);
         }
 
         private Dictionary<string, string> ReadPaths(IDictionary<string, string> defaults)
@@ -282,7 +296,7 @@ namespace Nova.Core.Services
             return paths;
         }
 
-        /// <summary>The keys of slide 12, in its order.</summary>
+        /// <summary>The keys of Audio SW DFM v5.6 page 15, in its order.</summary>
         private static IReadOnlyList<HashKeyDefinition> BuildDefinitions()
         {
             var keys = new List<HashKeyDefinition>
@@ -295,13 +309,17 @@ namespace Nova.Core.Services
                 new HashKeyDefinition("PLC_SHA1", "PLC Program"),
                 new HashKeyDefinition("CD_SHA1", "Main SW Access Control"),
                 new HashKeyDefinition("CD2_SHA1", "Vision SW Access Control"),
+                new HashKeyDefinition("CD3_SHA1", "Machine Main Global File"),
             };
 
-            for (int i = 3; i <= 30; i++)
+            for (int i = 6; i <= 30; i++)
                 keys.Add(new HashKeyDefinition("CD" + i + "_SHA1", "Glue Path Files"));
             for (int i = 31; i <= 40; i++)
                 keys.Add(new HashKeyDefinition("CD" + i + "_SHA1", "Robot/Gantry Speeds/Acceleration"));
-            for (int i = 1; i <= 20; i++)
+
+            keys.Add(new HashKeyDefinition("VL1_SHA1", "Vision Fix Value"));
+            keys.Add(new HashKeyDefinition("VL2_SHA2", "Vision AI Tool"));
+            for (int i = 3; i <= 20; i++)
                 keys.Add(new HashKeyDefinition("VL" + i + "_SHA1", "Vision Positioning/Recheck Template"));
             for (int i = 1; i <= 20; i++)
                 keys.Add(new HashKeyDefinition("VR" + i + "_SHA1", "Vision/AOI Recheck Template"));

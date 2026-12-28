@@ -3484,4 +3484,79 @@ Phải được CM/BUD phê duyệt trước. Tiếp theo, người phê duyệt
   <data name="Txt_StationID" xml:space="preserve">
     <value>Mã trạm</value>
   </data>
+  <data name="Txt_HashKeyMismatch" xml:space="preserve">
+    <value>Mã băm không khớp</value>
+  </data>
+  <data name="Txt_DryRun" xml:space="preserve">
+    <value>Chạy khô</value>
+  </data>
+  <data name="Txt_ORBITImageCleanup" xml:space="preserve">
+    <value>Dọn dẹp hình ảnh ORBIT</value>
+  </data>
+  <data name="Txt_ORBITGripperReplacement" xml:space="preserve">
+    <value>Thay tay kẹp ORBIT</value>
+  </data>
+  <data name="Txt_ORBITHolderReplacement" xml:space="preserve">
+    <value>Thay giá đỡ ORBIT</value>
+  </data>
+  <data name="Txt_ORBITLensCleanCheck" xml:space="preserve">
+    <value>Kiểm tra vệ sinh ống kính ORBIT</value>
+  </data>
+  <data name="Txt_RmsTitle" xml:space="preserve">
+    <value>Hệ thống quản lý công thức (RMS)</value>
+  </data>
+  <data name="Txt_RmsEnable" xml:space="preserve">
+    <value>Bật tải công thức từ RMS</value>
+  </data>
+  <data name="Txt_RmsAddress" xml:space="preserve">
+    <value>Địa chỉ RMS:</value>
+  </data>
+  <data name="Txt_RmsStationId" xml:space="preserve">
+    <value>Mã trạm:</value>
+  </data>
+  <data name="Txt_RmsFirmware" xml:space="preserve">
+    <value>Phiên bản firmware cục bộ:</value>
+  </data>
+  <data name="Txt_RmsRecipeFolder" xml:space="preserve">
+    <value>Thư mục công thức:</value>
+  </data>
+  <data name="Txt_RmsBackupFolder" xml:space="preserve">
+    <value>Thư mục sao lưu:</value>
+  </data>
+  <data name="Txt_RmsRunWithout" xml:space="preserve">
+    <value>Khi không kết nối được RMS, chạy với công thức cục bộ (nếu không, START bị giữ đến khi có kết nối lại)</value>
+  </data>
+  <data name="Txt_RmsInstalled" xml:space="preserve">
+    <value>Tệp Global đã cài đặt</value>
+  </data>
+  <data name="Txt_RmsVersion" xml:space="preserve">
+    <value>Phiên bản:</value>
+  </data>
+  <data name="Txt_RmsHash" xml:space="preserve">
+    <value>Mã băm:</value>
+  </data>
+  <data name="Txt_RmsLastSync" xml:space="preserve">
+    <value>Lần đồng bộ cuối:</value>
+  </data>
+  <data name="Txt_RmsLog" xml:space="preserve">
+    <value>Nhật ký cài đặt</value>
+  </data>
+  <data name="Txt_RmsOpenLog" xml:space="preserve">
+    <value>Mở thư mục nhật ký</value>
+  </data>
+  <data name="Txt_RmsSyncNow" xml:space="preserve">
+    <value>Đồng bộ ngay</value>
+  </data>
+  <data name="Txt_RmsOffline" xml:space="preserve">
+    <value>Địa chỉ RMS bất thường, không thể kết nối. Chưa thực hiện thao tác nào. START bị giữ đến khi mạng MES hoạt động lại.</value>
+  </data>
+  <data name="Txt_RmsHashMismatch" xml:space="preserve">
+    <value>Mã băm không khớp. Tệp RMS {0} bị hỏng khi tải và đã bị xóa. Tiếp tục sản xuất với tệp Global trước đó.</value>
+  </data>
+  <data name="Txt_RmsIncompatible" xml:space="preserve">
+    <value>Phiên bản không tương thích. RMS cần phiên bản {0}, firmware cục bộ là {1}. Không tải xuống. Hãy cập nhật phần mềm cùng tệp Global.</value>
+  </data>
+  <data name="Txt_RmsUrlError" xml:space="preserve">
+    <value>URL RMS trả về lỗi: {0}. Không tải xuống. Kiểm tra mã trạm và RMS.</value>
+  </data>
 </root>

@@ -133,7 +133,7 @@ namespace Nova.Hive
 
                 if (acknowledged)
                 {
-                    _hive.AlarmAcknowledged(error, _popup.ErrorDetail, _popup.RepairActionCode, _popup.OperatorId);
+                    _hive.AlarmAcknowledged(error, _popup.ErrorDetail, _popup.RepairActionCode, _popup.OperatorId, _popup.OperatorAccessLevel, alarm);
                 }
             }
             catch (Exception ex)

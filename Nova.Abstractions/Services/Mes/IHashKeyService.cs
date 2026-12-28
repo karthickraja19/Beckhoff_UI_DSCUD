@@ -27,10 +27,10 @@ namespace Nova.Abstractions.Services
 
         public string FilePath { get; set; }
 
-        /// <summary>40 upper-case hex characters; null when it could not be read.</summary>
+        /// <summary>Upper-case hex characters (40 for SHA-1, 64 for SHA-2/SHA-256 such as VL2_SHA2); null when it could not be read.</summary>
         public string Value { get; set; }
 
-        /// <summary>Why <see cref="Value"/> is missing: no such file, no such folder, not 40 hex characters.</summary>
+        /// <summary>Why <see cref="Value"/> is missing: no such file, no such folder, or unexpected hex length.</summary>
         public string Error { get; set; }
 
         public bool IsConfigured

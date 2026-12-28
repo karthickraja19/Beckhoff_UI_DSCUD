@@ -47,6 +47,9 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         public SequenceLogSymbols SequenceLog { get; set; } = new SequenceLogSymbols();
 
+        /// <summary>The machine's sub-sequences (DFM v5.6 p.13), by serial and parallel digit, e.g. "21".</summary>
+        public Dictionary<string, SequenceSymbols> Sequences { get; set; }
+
         /// <summary>The PLC's custom logs (FB_CustomLog): one row per log call, written by the HMI as CSV.</summary>
         public CustomLogSymbols CustomLog { get; set; } = new CustomLogSymbols();
 
@@ -142,6 +145,8 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             Bypass = Bypass ?? new BypassSymbols();
             Alarms = Alarms ?? new AlarmSymbols();
             SequenceLog = SequenceLog ?? new SequenceLogSymbols();
+            Sequences = new Dictionary<string, SequenceSymbols>(
+                Sequences ?? new Dictionary<string, SequenceSymbols>(), StringComparer.OrdinalIgnoreCase);
             CustomLog = CustomLog ?? new CustomLogSymbols();
             CustomLog.Logs = new Dictionary<string, string>(
                 CustomLog.Logs ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
@@ -211,6 +216,11 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             add("Alarms.List", Alarms.List);
             foreach (string entry in SequenceLog.Entries ?? new List<string>())
                 add("SequenceLog.Entries", entry);
+            foreach (var sequence in Sequences)
+            {
+                add("Sequences." + sequence.Key + ".Disabled", sequence.Value?.Disabled);
+                add("Sequences." + sequence.Key + ".Workaround", sequence.Value?.Workaround);
+            }
             foreach (var log in CustomLog.Logs ?? new Dictionary<string, string>())
                 add("CustomLog.Logs." + log.Key, Has(log.Value) ? log.Value.Trim() + ".nWriteCount" : null);
 
@@ -464,6 +474,19 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
     {
         /// <summary>One ST_SeqLog per module: what that module's sequence last reported.</summary>
         public List<string> Entries { get; set; } = new List<string>();
+    }
+
+    /// <summary>Where the PLC reports on one sub-sequence of the machine (DFM v5.6 pp.12-13).</summary>
+    public sealed class SequenceSymbols
+    {
+        /// <summary>The module numbers (ST_Alarms.nModuleNo) whose alarms belong to it. Empty: its alarms count as the whole machine's.</summary>
+        public List<int> Modules { get; set; } = new List<int>();
+
+        /// <summary>BOOL: taken out of production, so the machine runs without it.</summary>
+        public string Disabled { get; set; } = string.Empty;
+
+        /// <summary>BOOL: the manual workaround for it is active (units loaded by hand).</summary>
+        public string Workaround { get; set; } = string.Empty;
     }
 
     public sealed class CustomLogSymbols

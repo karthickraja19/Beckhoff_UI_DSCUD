@@ -1,4 +1,5 @@
 using System;
+using Nova.RemoteQualification;
 
 namespace Nova.Hive
 {
@@ -14,14 +15,27 @@ namespace Nova.Hive
         /// <summary>Error that caused the downtime. Only filled in for state 5.</summary>
         public HiveError Error { get; set; }
 
-        /// <summary>Badge of the operator, only when the state was changed by hand.</summary>
+        /// <summary>Badge of the operator, kept internally; never sent as HIVE u_id.</summary>
         public string OperatorId { get; set; }
+
+        /// <summary>
+        /// Verified integer access level (1, 2 or 3) of the operator who changed the state
+        /// by hand. Serialized as HIVE payload field <c>u_id</c>.
+        /// </summary>
+        public int? OperatorAccessLevel { get; set; }
 
         /// <summary>
         /// The hash keys as read when this change was sent (slide 12). Filled in by
         /// <see cref="HiveService"/>; null sends only MS_SHA1 from the settings.
         /// </summary>
         public System.Collections.Generic.IReadOnlyList<Nova.Abstractions.Services.HashKeyReading> HashKeys { get; set; }
+
+        /// <summary>Optional sequence overrides and degraded-mode fields (DFM v5.6 pp.12-14).</summary>
+        public int? SequenceNumber { get; set; }
+        public int? SequenceSerial { get; set; }
+        public int? SequenceParallel { get; set; }
+        public string DegradedStatus { get; set; }
+        public System.Collections.Generic.IReadOnlyList<string> DegradedSequences { get; set; }
 
         /// <summary>
         /// unique_machine_state_id from UMSID.dll, only while the 24-hour dry run is on (S4.1).
@@ -49,6 +63,9 @@ namespace Nova.Hive
     /// Nothing in here talks to the gateway or the screen, so the rules can be read on
     /// their own. Times are passed in rather than read from the clock, so they can be tested.
     /// </remarks>
+    /// 
+
+    //this class has rules for each state
     public sealed class HiveStateMachine
     {
         public const int Running = 1;
@@ -112,8 +129,8 @@ namespace Nova.Hive
             if (CurrentState == Downtime)
                 return;
 
-            // Idle condition
-            if (state == PlcMachineState.Pause)
+            // Idle condition. During the 24-hour dry run HIVE never goes Idle, whatever the PLC's mode (by decision).
+            if (state == PlcMachineState.Pause && !DryRun.IsOn)
             {
                 ChangeTo(Idle, time, null, null);
 
@@ -241,6 +258,9 @@ namespace Nova.Hive
                     return null;
 
                 case Downtime:
+                    if (reason == null || string.IsNullOrWhiteSpace(reason.Code) || string.IsNullOrWhiteSpace(reason.Message))
+                        return "A valid error code and error message are required to enter downtime.";
+
                     return CurrentState == Downtime ? CheckDowntimeChange(reason) : null;
 
                 default:
@@ -322,7 +342,7 @@ namespace Nova.Hive
         /// </summary>
         /// <param name="reason">The downtime reason when going to downtime, otherwise null.</param>
         /// <returns>Null when the change was made; otherwise why it was refused.</returns>
-        public string ChangeManually(int newState, string operatorId, DateTime time, HiveError reason = null)
+        public string ChangeManually(int newState, string operatorId, DateTime time, HiveError reason = null, int? operatorAccessLevel = null)
         {
             // Checked again here: the state can change while the operator is in the dialogs.
             string refused = CheckManualChange(newState, reason);
@@ -333,7 +353,7 @@ namespace Nova.Hive
                 _lastUnitTime = time;   // do not fall straight back to idle
 
             RootError = newState == Downtime ? reason : null;
-            ChangeTo(newState, time, reason, operatorId, alwaysSend: newState == Downtime);
+            ChangeTo(newState, time, reason, operatorId, alwaysSend: newState == Downtime, operatorAccessLevel: operatorAccessLevel);
             return null;
         }
 
@@ -343,17 +363,17 @@ namespace Nova.Hive
         /// open - the PLC stopped and the fallback above reported it - the downtime is
         /// sent again (5 to 5) with the badge, keeping the code that put it down.
         /// </summary>
-        public void StopPressed(HiveError error, string operatorId, DateTime time)
+        public void StopPressed(HiveError error, string operatorId, DateTime time, int? operatorAccessLevel = null)
         {
             if (CurrentState == Downtime)
             {
-                ChangeTo(Downtime, time, RootError, operatorId, alwaysSend: true);
+                ChangeTo(Downtime, time, RootError, operatorId, alwaysSend: true, operatorAccessLevel: operatorAccessLevel);
                 return;
             }
 
             _stoppedWithoutAlarmSince = null;
             RootError = error;
-            ChangeTo(Downtime, time, error, operatorId);
+            ChangeTo(Downtime, time, error, operatorId, operatorAccessLevel: operatorAccessLevel);
         }
 
         /// <summary>
@@ -361,13 +381,13 @@ namespace Nova.Hive
         /// this as a change from state 5 to state 5, carrying the badge and the wording
         /// the operator confirmed.
         /// </summary>
-        public void AlarmAcknowledged(HiveError error, string operatorId, DateTime time)
+        public void AlarmAcknowledged(HiveError error, string operatorId, DateTime time, int? operatorAccessLevel = null)
         {
             RootError = error;
-            ChangeTo(Downtime, time, error, operatorId, alwaysSend: true);
+            ChangeTo(Downtime, time, error, operatorId, alwaysSend: true, operatorAccessLevel: operatorAccessLevel);
         }
 
-        private void ChangeTo(int newState, DateTime time, HiveError error, string operatorId, bool alwaysSend = false)
+        private void ChangeTo(int newState, DateTime time, HiveError error, string operatorId, bool alwaysSend = false, int? operatorAccessLevel = null)
         {
             // No repeat payloads: HIVE only wants a message when something really changed.
             if (newState == CurrentState && !alwaysSend)
@@ -381,6 +401,7 @@ namespace Nova.Hive
                 // Error information belongs on state 5 payloads only.
                 Error = newState == Downtime ? error : null,
                 OperatorId = operatorId,
+                OperatorAccessLevel = operatorAccessLevel,
             };
 
             CurrentState = newState;
