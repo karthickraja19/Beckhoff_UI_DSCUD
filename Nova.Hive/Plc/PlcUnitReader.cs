@@ -27,7 +27,7 @@ namespace Nova.Hive
 
         private bool _started;
         private bool _hasValue;
-        private short _lastCount;
+        private int _lastCount;
         private bool _lastBool;
 
         /// <summary>
@@ -55,7 +55,7 @@ namespace Nova.Hive
             }
 
             _subscriptions.ValueChanged += OnValueChanged;
-            _subscriptions.Watch(_symbol, _isCounter ? typeof(short) : typeof(bool));
+            _subscriptions.Watch(_symbol, _isCounter ? typeof(int) : typeof(bool));
 
             // Take the value the PLC pushed first as the starting point, so a counter that
             // is already at 1234 does not count as 1234 units, or a BOOL that is already
@@ -96,7 +96,7 @@ namespace Nova.Hive
 
             if (_isCounter)
             {
-                short value;
+                int value;
                 if (!_subscriptions.TryGet(_symbol, out value))
                     return;
 
