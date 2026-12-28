@@ -372,7 +372,16 @@ table. `PlcSymbolCheck` looks every member up for every channel.
   selected, then target, velocity, acceleration, deceleration and `bABS_MOVE_CMD` are written. The block
   has no "done": the move is done when the axis rests within 0.05 of the target (ACS). An error, the
   timeout (twice the move's time plus 15 s), Stop or leaving the tab or channel sends `uHOME_CMD.bSTOP`.
-  A relative move is an absolute one from the live position.
+  A relative move is an absolute one from the live position. A move that would take longer than 20 s
+  (`tMoveTimeout` in FB_CncSD, fixed: alarm E219 and a machine RESET) is refused before it is sent. **PLC TODO:** make that
+  timeout follow the distance and velocity, then raise or drop `PlcMoveTimeoutSeconds` in `TwincatCncChannelService`.
+- **The PLC program must have `MAIN.cnccall`.** Programs from before FB_CncMapping enable every axis through `PLCAxisEnable`
+  (Beckhoff's CNC HMI), so there that HMI works and this tab does not; the tab says at once that the block is missing. In the
+  2026-12-29 program `PRG_CNCAxesHandler` uses `PLCAxisEnableAx[]` (FB_CncSD); an edge of `CNCData.bEnable` still switches the
+  axes, through FB_CncSD (`Enable_Disable_CNC`).
+- **PLC TODO, channel reset:** `MAIN` writes `UiToPlc.bReset` from the RESET button every scan while the dispensing station is
+  neither in AUTO_RUNNING nor HOMING, so the HMI's 200 ms pulse lasts about one scan. It should be OR-ed with the button, not
+  overwritten.
 - **Stop** sends `bSTOP` to the channel's seven axes and pulses `bCycleStop`; **Clear Error** pulses `bReset`,
   then the selected axis's `bCLEAR_ERROR` (an axis alarm needs the machine RESET).
 - **The 5 axis calibration's moves** use the same block move (`MoveAxisToAsync`) since 2026-12-26; nothing calls

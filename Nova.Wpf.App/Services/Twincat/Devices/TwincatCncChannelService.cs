@@ -169,6 +169,15 @@ namespace Nova.Wpf.App.Services.Twincat
             return _subscriptions.TryGet(symbol, out raw) ? Convert(channel, raw) : null;
         }
 
+        private string _lastScreenFault;
+
+        public void LogScreenFault(string where, Exception ex)
+        {
+            string fault = where + ": " + ex.GetType().Name + ": " + ex.Message;
+            if (Interlocked.Exchange(ref _lastScreenFault, fault) != fault)
+                Logger.WriteLog(LogType.Error, "CNC", "Screen", fault, ex.ToString());
+        }
+
         private void OnValueChanged(object sender, string symbol)
         {
             int channel;
@@ -344,9 +353,11 @@ namespace Nova.Wpf.App.Services.Twincat
                     return status;
 
                 token.ThrowIfCancellationRequested();
-                if (DateTime.UtcNow > deadline)
+
+                // A missing symbol is not tried again until the PLC is subscribed anew: say so at once.
+                string symbol = StatusSymbol(channel);
+                if (_subscriptions.IsMissing(symbol) || DateTime.UtcNow > deadline)
                 {
-                    string symbol = StatusSymbol(channel);
                     throw new TimeoutException(_subscriptions.IsMissing(symbol)
                         ? symbol + " could not be subscribed (see the error log: missing in the PLC or a different size than ST_PLC_To_UI)"
                         : "no status from CNC channel " + channel + " (" + (_subscriptions.NotLiveReason ?? "no value yet") + ")");
@@ -412,11 +423,13 @@ namespace Nova.Wpf.App.Services.Twincat
                     return axis;
 
                 token.ThrowIfCancellationRequested();
-                if (DateTime.UtcNow > deadline)
+
+                // As in WaitForStatus. The PLC programs from before FB_CncMapping have no axis blocks.
+                string symbol = _cnc.AxisBlockPath(_cnc.AxisBlock.Status, PlcChannel(channel), axisIndex);
+                if (_subscriptions.IsMissing(symbol) || DateTime.UtcNow > deadline)
                 {
-                    string symbol = _cnc.AxisBlockPath(_cnc.AxisBlock.Status, PlcChannel(channel), axisIndex);
                     throw new TimeoutException(_subscriptions.IsMissing(symbol)
-                        ? symbol + " could not be subscribed (see the error log: missing in the PLC or a different size than CNC_SD_HMI_DISPLAY)"
+                        ? "the PLC program running has no " + symbol + " (or it is not a CNC_SD_HMI_DISPLAY of the same size). The CNC tab needs the PLC project with FB_CncMapping (MAIN.cnccall): download that version"
                         : "the PLC's block of axis " + AxisName(axisIndex) + " (" + symbol + ") reports no axis: the CNC is not running or has no such axis");
                 }
 
@@ -576,7 +589,8 @@ namespace Nova.Wpf.App.Services.Twincat
                         throw new InvalidOperationException("CNC channel " + channel + " is in error: reset it before changing the mode");
                     if (DateTime.UtcNow > deadline)
                         throw new TimeoutException("CNC channel " + channel + " did not go to " + ModeText(mode) + " mode"
-                            + (status != null && status.CycleRunning ? " (a program is running)" : string.Empty));
+                            + (mode == CncMode.Reference ? " (the PLC does not take this request: it is commented out in FB_WriteCNCData for safety)"
+                                : status != null && status.CycleRunning ? " (a program is running)" : string.Empty));
                     Thread.Sleep(20);
                 }
             }
@@ -1024,6 +1038,22 @@ namespace Nova.Wpf.App.Services.Twincat
         /// <summary>FB_CncSD's own window around the target, mm / deg.</summary>
         private const double MoveTolerance = 0.05;
 
+        /// <summary>FB_CncSD's tMoveTimeout, seconds: a longer move ends in alarm E219, which needs the machine's RESET.</summary>
+        private const double PlcMoveTimeoutSeconds = 20d;
+
+        /// <summary>Refuses a move the PLC would stop half way with an alarm.</summary>
+        private void RefuseTooLongMove(int channel, double distance, double velocity)
+        {
+            string feedOverride = Path(channel, _cnc.Members.FeedOverride, "Cnc.Members.FeedOverride");
+            double percent = System.Convert.ToDouble(_plc.ReadSymbol(feedOverride), CultureInfo.InvariantCulture);
+            double seconds = distance / (velocity * Math.Min(100d, percent) / 100d);
+            if (seconds > PlcMoveTimeoutSeconds)
+            {
+                throw new InvalidOperationException("at this feed and " + Text(percent) + " % override the move takes about " + Math.Ceiling(seconds)
+                    + " s, and the PLC ends a move after " + PlcMoveTimeoutSeconds + " s with an alarm: use a higher feed or a shorter move");
+            }
+        }
+
         public Task<double> MoveAxisToAsync(int channel, int axisIndex, bool relative, CncAxisMove move, TimeSpan timeout, CancellationToken token = default(CancellationToken))
         {
             if (move == null)
@@ -1057,6 +1087,9 @@ namespace Nova.Wpf.App.Services.Twincat
                         string refusal = MoveRefusal(channel, status, axis);
                         if (refusal != null)
                             throw new InvalidOperationException(refusal);
+
+                        // Before the mode is changed, so that a refused move changes nothing.
+                        RefuseTooLongMove(channel, Math.Abs(relative ? move.Position : move.Position - axis.ActualPositionAcs), move.Velocity);
 
                         // The channel in Auto, as the PLC's own homing does before it moves an axis:
                         // after a jog it is still in manual mode.

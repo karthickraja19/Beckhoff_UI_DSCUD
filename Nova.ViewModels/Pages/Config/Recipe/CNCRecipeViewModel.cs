@@ -232,9 +232,16 @@ namespace Nova.ViewModels.Pages.Recipe
             if (_cncHmi == null)
                 return;
 
-            CncHmiLaunchResult result = await Task.Run(() => _cncHmi.Launch());
-            if (!result.Success)
-                _dialogService.ShowError(result.Message, "CNC HMI");
+            try
+            {
+                CncHmiLaunchResult result = await Task.Run(() => _cncHmi.Launch());
+                if (!result.Success)
+                    _dialogService.ShowError(result.Message, "CNC HMI");
+            }
+            catch (Exception ex)
+            {
+                _dialogService.ShowError("The CNC HMI could not be started: " + ex.Message, "CNC HMI");
+            }
         }
 
         partial void OnSelectedChannelChanged(string value)
@@ -400,7 +407,23 @@ namespace Nova.ViewModels.Pages.Recipe
 
             // The monitor reports an axis when its status changes, which for one standing
             // still may be never, so start from what it has now.
-            item.LivePosition = item.IsMapped ? GetAxis(item.Servo).ReadStatus()?.ActualPosition ?? 0d : 0d;
+            item.LivePosition = item.IsMapped ? ReadAxis(GetAxis(item.Servo))?.ActualPosition ?? 0d : 0d;
+        }
+
+        /// <summary>
+        /// Where the axis stands, or null when that cannot be read. Screens are filled from here on
+        /// the UI thread, where an exception would close the HMI.
+        /// </summary>
+        private static AxisStatusSnapshot ReadAxis(IAxis axis)
+        {
+            try
+            {
+                return axis?.ReadStatus();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         /// <summary>
@@ -418,12 +441,25 @@ namespace Nova.ViewModels.Pages.Recipe
                 .Where(item => item.IsMapped)
                 .Select(item => item.Servo)
                 .Distinct(StringComparer.OrdinalIgnoreCase)
-                .Select(servo => (GetAxis(servo) as ILiveStatus)?.FollowStatus())
+                .Select(servo => Follow(GetAxis(servo) as ILiveStatus))
                 .Where(following => following != null)
                 .ToList();
 
             foreach (IDisposable following in previous)
                 following.Dispose();
+        }
+
+        /// <summary>Follows one axis; one that cannot be followed shows no live position, the others do.</summary>
+        private static IDisposable Follow(ILiveStatus axis)
+        {
+            try
+            {
+                return axis?.FollowStatus();
+            }
+            catch (Exception)
+            {
+                return null;
+            }
         }
 
         /// <summary>Raised on a background thread: only sets scalar properties.</summary>
@@ -484,7 +520,7 @@ namespace Nova.ViewModels.Pages.Recipe
             }
 
             // An axis released for a swap is in no channel and shows 0: that is not a position to teach.
-            List<string> missing = mapped.Where(item => GetAxis(item.Servo).ReadStatus()?.HasPosition != true).Select(item => item.Name).ToList();
+            List<string> missing = mapped.Where(item => ReadAxis(GetAxis(item.Servo))?.HasPosition != true).Select(item => item.Name).ToList();
             if (missing.Count > 0)
             {
                 _dialogService.ShowError("The PLC reports no position for " + string.Join(", ", missing) + " of " + SelectedChannel
@@ -653,14 +689,15 @@ namespace Nova.ViewModels.Pages.Recipe
             }
 
             int releasesAtPress = _jogReleases;
-            AxisStatusSnapshot status = axis.ReadStatus();
+            AxisStatusSnapshot status = ReadAxis(axis);
             if (status == null || !status.IsEnabled)
             {
                 // A CNC axis is switched on here by jogging it - this axis only, the others stay
                 // as they are; a servo is enabled on its own tab.
                 if (!_cncAxisIds.Contains(axis.ComponentId) || !await axis.EnableAsync())
                 {
-                    _dialogService.ShowError("Servo is disabled for axis " + item.Servo + ".", "CNC");
+                    _dialogService.ShowError("Servo is disabled for axis " + item.Servo + "."
+                        + (_cncAxisIds.Contains(axis.ComponentId) ? " It could not be enabled: the reason is in the error log." : string.Empty), "CNC");
                     return;
                 }
             }

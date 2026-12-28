@@ -194,6 +194,12 @@ namespace Nova.Abstractions.Services
         /// <summary>The last status the PLC pushed, or null when there is none (not followed, not live).</summary>
         CncChannelStatus ReadStatus(int channel);
 
+        /// <summary>
+        /// Writes an exception a screen caught into the error log, with its stack, so it can be traced.
+        /// The same one again (status is shown up to ten times a second) is not written twice in a row.
+        /// </summary>
+        void LogScreenFault(string where, Exception ex);
+
         /// <summary>The channel's status changed; raised on the ADS thread with the channel number.</summary>
         event EventHandler<int> StatusChanged;
 
