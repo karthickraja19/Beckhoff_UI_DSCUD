@@ -38,6 +38,13 @@ namespace Nova.Wpf.App
     {
         private ServiceProvider _serviceProvider;
 
+        // For the calibration tabs that are plain code-behind (Calibrations\NinePoint, Calibrations\StaticDynamic):
+        // the shared PLC connection, its live values, the dialogs and the machine state. Set once in OnStartup.
+        internal static TwincatPlcConnection Plc { get; private set; }
+        internal static PlcSubscriptions PlcLive { get; private set; }
+        internal static IDialogService Dialog { get; private set; }
+        internal static IMachineOrchestrator Machine { get; private set; }
+
         /// <summary>
         /// Config problems found while composing services, shown once after the shell is
         /// up. ConfigureServices runs before the container exists, so it cannot reach
@@ -134,6 +141,11 @@ namespace Nova.Wpf.App
                 var services = new ServiceCollection();
                 ConfigureServices(services);
                 _serviceProvider = services.BuildServiceProvider();
+
+                Plc = _serviceProvider.GetRequiredService<TwincatPlcConnection>();
+                PlcLive = _serviceProvider.GetRequiredService<PlcSubscriptions>();
+                Dialog = _serviceProvider.GetRequiredService<IDialogService>();
+                Machine = _serviceProvider.GetService<IMachineOrchestrator>();
 
                 // Every {loc:Tr} and {loc:TrBinding} in XAML reads through this. Attached
                 // before the first window is built, so no screen opens in the wrong language.
@@ -434,7 +446,7 @@ namespace Nova.Wpf.App
                             && relative.EndsWith("Recipe.csv", StringComparison.OrdinalIgnoreCase))
                             continue;
 
-                        // Same for the calibration tables (NinePoint, NeedleModule, CameraNeedle, FiveAxisTranslation,
+                        // Same for the calibration tables (NeedleModule, CameraNeedle, FiveAxisTranslation,
                         // FiveAxisRotation): a machine that still has its taught Calibration\X.json keeps it as the
                         // source; the tab reads the JSON once and writes the CSV from it.
                         if (relative.StartsWith("Calibration\\", StringComparison.OrdinalIgnoreCase)
@@ -922,8 +934,9 @@ namespace Nova.Wpf.App
                 plcMap.Commands.HomingStart,
                 plcMap.Status.HomingDone));
 
-            // The Config page's Calibration section: one class per calibration, each with its own
-            // buttons, its own file in Data\Calibration and its own PLC code (Nova.Wpf.App\Calibrations).
+            // The Config page's Calibration section: one folder per calibration in
+            // Nova.Wpf.App\Calibrations. All but the 5-Axis are a view with its code-behind, so only the
+            // 5-Axis has something to register here.
             //
             // The 5 axis calibration is the one the HMI runs itself (Master.Sequences\FiveAxisCalibration)
             // on the station's CNC channel. It stands on its own: only the 5-Axis tab uses it, and it uses
@@ -937,15 +950,6 @@ namespace Nova.Wpf.App
                 sp.GetRequiredService<ICncAxisProvider>(),
                 sp.GetRequiredService<TwincatFiveAxisMotion>()));
 
-            // Calibration > 9-Point: the PLC's NinePoint_Calibration (GVL_NinePoint) and its teach table.
-            services.AddSingleton(sp => new Calibrations.NinePointCalibration(
-                plc,
-                subscriptions,
-                plcMap.Calibration,
-                dataDirectory,
-                sp.GetRequiredService<IDialogService>(),
-                sp.GetService<IMachineOrchestrator>()));
-
             // Calibration > 5-Axis: the HMI's own sequence, its two tables and its setup.
             services.AddSingleton(sp => new Calibrations.FiveAxisCalibrationTab(
                 sp.GetRequiredService<Master.Sequences.FiveAxisCalibration>(),
@@ -954,28 +958,6 @@ namespace Nova.Wpf.App
                 subscriptions,
                 dataDirectory,
                 sp.GetRequiredService<IDialogService>()));
-
-            // Calibration > Camera Needle: its teach table (GVL_CalTeach.aCameraNeedle), Edit / Save only.
-            services.AddSingleton(sp => new Calibrations.CameraNeedleCalibration(
-                plc,
-                plcMap.Calibration,
-                dataDirectory,
-                sp.GetRequiredService<IDialogService>()));
-
-            // Calibration > Needle Module: its teach table (GVL_CalTeach.aNeedleModule), Edit / Save only.
-            services.AddSingleton(sp => new Calibrations.NeedleModuleCalibration(
-                plc,
-                plcMap.Calibration,
-                dataDirectory,
-                sp.GetRequiredService<IDialogService>()));
-
-            // Calibration > Static & Dynamic: the PLC's Static_Seq / Dynamic_Seq (GVL_StaticDynamic).
-            services.AddSingleton(sp => new Calibrations.StaticDynamicCalibration(
-                plc,
-                subscriptions,
-                plcMap.Calibration,
-                sp.GetRequiredService<IDialogService>(),
-                sp.GetService<IMachineOrchestrator>()));
 
             // The Recipe page's gantry recipes, robot values and CNC positions: the PLC drives every
             // taught move from its own copy, one per gantry, and each robot with the values in its
@@ -1111,7 +1093,8 @@ namespace Nova.Wpf.App
                 else
                 {
                     _startupWarnings.Add("Process.HmiStopRequest is blank in Data\\" + PlcSymbolMap.FileName
-                        + ", so a downtime the HMI raises itself (hash key error, HIVE upload not confirmed) does not stop the machine.");
+                        + ", so a downtime the HMI raises itself (hash key error, HIVE upload not confirmed, no nozzle health left) and the "
+                        + "end of the PD-17 units or of an audit test do not stop the machine.");
                 }
 
                 return hive;
@@ -1295,28 +1278,17 @@ namespace Nova.Wpf.App
                 sp.GetRequiredService<IAccessControlService>(),
                 sp.GetRequiredService<IConsumableStore>(),
                 sp.GetRequiredService<IMesClient>(),
-                sp.GetRequiredService<HiveService>()));
+                sp.GetRequiredService<HiveService>())
+            {
+                // PD-04: a valve's internal SN comes from its controller (S3.1).
+                ReadValveSerial = ValveSerialReader(plc, plcMap),
+            });
             // S3.1: a valve with an internal SN is read back from its controller every 5 minutes
             // and compared with the recorded one. The controller's SN is the dispenser block's
             // SerialNumber member; the gantries are the dispensers in the same order.
             services.AddSingleton(sp =>
             {
-                DeviceBlockSymbols dispensers = plcMap.ThirdPartyDevices.Dispenser ?? new DeviceBlockSymbols();
-                DeviceMemberSymbol serialMember = dispensers.Member("SerialNumber");
-                List<DeviceInstanceSymbol> instances = dispensers.MappedInstances.ToList();
-
-                Func<int, string> readSerial = null;
-                if (serialMember != null && instances.Count > 0)
-                {
-                    readSerial = gantryIndex =>
-                    {
-                        if (gantryIndex < 0 || gantryIndex >= instances.Count)
-                            throw new InvalidOperationException("no dispenser is mapped for gantry " + (gantryIndex + 1));
-
-                        object value = plc.ReadSymbol(instances[gantryIndex].Path.Trim() + "." + serialMember.Symbol.Trim());
-                        return Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
-                    };
-                }
+                Func<int, string> readSerial = ValveSerialReader(plc, plcMap);
 
                 var monitor = new ValveSerialMonitor(
                     sp.GetRequiredService<HiveService>(),
@@ -1557,20 +1529,21 @@ namespace Nova.Wpf.App
         {
             var tabs = new List<TabItemViewModel>();
 
-            tabs.Add(new TabItemViewModel(Calibrations.NinePointCalibration.Title, Calibrations.NinePointCalibration.Icon,
-                sp.GetRequiredService<Calibrations.NinePointCalibration>()));
+            // All but the 5-Axis are plain code-behind: their views hold everything.
+            tabs.Add(new TabItemViewModel(Calibrations.NinePointTab.Title, Calibrations.NinePointTab.Icon,
+                new Calibrations.NinePointTab()));
 
             tabs.Add(new TabItemViewModel(Calibrations.FiveAxisCalibrationTab.Title, Calibrations.FiveAxisCalibrationTab.Icon,
                 sp.GetRequiredService<Calibrations.FiveAxisCalibrationTab>()));
 
-            tabs.Add(new TabItemViewModel(Calibrations.CameraNeedleCalibration.Title, Calibrations.CameraNeedleCalibration.Icon,
-                sp.GetRequiredService<Calibrations.CameraNeedleCalibration>()));
+            tabs.Add(new TabItemViewModel(Calibrations.CameraNeedleTab.Title, Calibrations.CameraNeedleTab.Icon,
+                new Calibrations.CameraNeedleTab()));
 
-            tabs.Add(new TabItemViewModel(Calibrations.NeedleModuleCalibration.Title, Calibrations.NeedleModuleCalibration.Icon,
-                sp.GetRequiredService<Calibrations.NeedleModuleCalibration>()));
+            tabs.Add(new TabItemViewModel(Calibrations.NeedleModuleTab.Title, Calibrations.NeedleModuleTab.Icon,
+                new Calibrations.NeedleModuleTab()));
 
-            tabs.Add(new TabItemViewModel(Calibrations.StaticDynamicCalibration.Title, Calibrations.StaticDynamicCalibration.Icon,
-                sp.GetRequiredService<Calibrations.StaticDynamicCalibration>()));
+            tabs.Add(new TabItemViewModel(Calibrations.StaticDynamicTab.Title, Calibrations.StaticDynamicTab.Icon,
+                new Calibrations.StaticDynamicTab()));
 
             return tabs;
         }
@@ -1717,6 +1690,28 @@ namespace Nova.Wpf.App
             }
 
             return sequences;
+        }
+
+        /// <summary>
+        /// Reads the SN inside a gantry's valve controller (0 = the first dispenser): the dispenser
+        /// block's SerialNumber member in the symbol map. Null when it is not mapped.
+        /// </summary>
+        private static Func<int, string> ValveSerialReader(TwincatPlcConnection plc, PlcSymbolMap plcMap)
+        {
+            DeviceBlockSymbols dispensers = plcMap.ThirdPartyDevices.Dispenser ?? new DeviceBlockSymbols();
+            DeviceMemberSymbol serialMember = dispensers.Member("SerialNumber");
+            List<DeviceInstanceSymbol> instances = dispensers.MappedInstances.ToList();
+            if (serialMember == null || instances.Count == 0)
+                return null;
+
+            return gantryIndex =>
+            {
+                if (gantryIndex < 0 || gantryIndex >= instances.Count)
+                    throw new InvalidOperationException("no dispenser is mapped for gantry " + (gantryIndex + 1));
+
+                object value = plc.ReadSymbol(instances[gantryIndex].Path.Trim() + "." + serialMember.Symbol.Trim());
+                return Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture);
+            };
         }
 
         /// <summary>

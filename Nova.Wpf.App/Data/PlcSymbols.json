@@ -172,63 +172,8 @@
   // CALIBRATION  -  Config > Calibration
   // ---------------------------------------------------------------------------------
   "Calibration": {
-    // The taught positions of every calibration (persistent in the PLC), one array per
-    // calibration, index = station. The HMI keeps them in Data\Calibration\NinePoint.json,
-    // FiveAxis.json, CameraNeedle.json and NeedleModule.json and writes a whole station
-    // record at a time on Save, then sets Save: FB_CalTeachStore (MAIN.calteach) writes the
-    // persistent data and answers with SaveDone or SaveError.
-    "Teach": {
-      "NinePoint": "GVL_CalTeach.aNinePoint",              // ST_TeachNinePoint: rX, rY, rZ (pack_mode 1, 24 bytes, no bTaught)
-      "FiveAxis": "",                                      // none: the 5 axis is the HMI's own (Data\Calibration\FiveAxis*.csv), GVL_CalTeach has no aFiveAxis
-      "CameraNeedle": "GVL_CalTeach.aCameraNeedle",        // ST_TeachCameraNeedle: bTaught, aGlue[1..9], aVision[1..9] OF (rX, rY)
-      "NeedleModule": "GVL_CalTeach.aNeedleModule",        // ST_TeachNeedleModule: bTaught, rX, rY, rZ
-      "Save": "GVL_CalTeach.bSave",
-      "SaveBusy": "GVL_CalTeach.bSaveBusy",
-      "SaveDone": "GVL_CalTeach.bSaveDone",
-      "SaveError": "GVL_CalTeach.bSaveError",
-      "SaveErrorId": "GVL_CalTeach.nSaveErrId"             // UDINT
-    },
-    // Static & Dynamic (GVL_StaticDynamic; Static_Seq / Dynamic_Seq): the camera goes to its recipe
-    // position and the PLC sends the vision command Iteration times (Dynamic also moves the camera X
-    // away and back between two commands). The PLC owns the positions, the vision commands and the
-    // custom log (CustomLog.Logs.StaticDynamic); the HMI picks Mode / Ccd / Iteration and presses
-    // Start / End / Stop (rising edges, held TRUE for 200 ms). Mode is also read by the main
-    // sequence for every unit: while it is not 0 the dispensing station skips dispensing and the CNC
-    // cycle, so the tab always shows it and "Off" gives the machine back to production. A run needs
-    // the machine in AUTO; the PLC answers in Status when it is not. Cameras = the length of the
-    // PLC's aRcpGantry / aCncAxis tables.
-    "StaticDynamic": {
-      "Cameras": 2,
-      "Mode": "GVL_StaticDynamic.nMode",                   // INT: 0 none, 1 static, 2 dynamic
-      "Ccd": "GVL_StaticDynamic.nCcd",                     // INT: 1..Cameras
-      "Iteration": "GVL_StaticDynamic.nIteration",         // INT: 1 or more
-      "Start": "GVL_StaticDynamic.bStart",
-      "End": "GVL_StaticDynamic.bEnd",
-      "Stop": "GVL_StaticDynamic.bStop",
-      "Busy": "GVL_StaticDynamic.bBusy",
-      "Done": "GVL_StaticDynamic.bDone",
-      "Error": "GVL_StaticDynamic.bError",
-      "Step": "GVL_StaticDynamic.nStep",                   // INT
-      "Count": "GVL_StaticDynamic.nCount",                 // INT
-      "Status": "GVL_StaticDynamic.sStatus",               // STRING(80)
-      "VisionX": "GVL_StaticDynamic.rVisionX",             // LREAL
-      "VisionY": "GVL_StaticDynamic.rVisionY",             // LREAL
-      "VisionZ": "GVL_StaticDynamic.rVisionZ"              // LREAL
-    },
-    // 9-Point tab (GVL_NinePoint, read by the PLC's PROGRAM NinePoint). NinePoint takes the station's
-    // Teach.NinePoint record (rX, rY, rZ), makes the nine points with its own grid path (5 mm), moves X, Y,
-    // then Z to each and triggers the vision. The HMI writes Station and pulses Start / Stop / Reset (rising
-    // edges, held TRUE for 200 ms). Start runs only while the station's module is in AUTO_RUNNING with the run
-    // mode CALIBRATION, otherwise Status.bFailed with the reason. Stop ends the run and stops X / Y / Z.
-    // Status is followed whole (ST_NinePointStatus 102 bytes).
-    "NinePoint": {
-      "Stations": 4,                                       // GVL_NinePoint.STATIONS
-      "Station": "GVL_NinePoint.nStation",                 // INT, 1..Stations
-      "Start": "GVL_NinePoint.bStart",
-      "Stop": "GVL_NinePoint.bStop",
-      "Reset": "GVL_NinePoint.bReset",
-      "Status": "GVL_NinePoint.stStatus"                   // ST_NinePointStatus
-    },
+    // The 9-Point, Camera Needle, Needle Module and Static & Dynamic tabs are not here: their PLC names are
+    // constants at the top of Calibrations\<name>\<name>View.xaml.cs.
     // PD-13 CCD Repeatability Testing (S3.4): the PLC counts CaptureCount up for every CCD
     // capture of a test and holds that capture's X / Y until the next. The HMI keeps the
     // first capture and from the second on uploads delta = max - min so far to HIVE as
@@ -384,7 +329,7 @@
     "GlueAlertLevel": "",          // INT: 0 none, then the warning level
     "GlueBuzzerMute": "",          // BOOL
     "PictureDispensingStop": "",   // BOOL held TRUE after a short picture count
-    "HmiStopRequest": "",          // BOOL held TRUE while HIVE is in a downtime the HMI raised (hash key error, HIVE upload not confirmed): the PLC finishes the unit in process and stops
+    "HmiStopRequest": "",          // BOOL held TRUE while HIVE is in a downtime the HMI raised (hash key error, HIVE upload not confirmed, no nozzle health), from the 5th PD-17 unit and after an audit test ended: the PLC finishes the unit in process and stops
     "UnitUploadNg": "",            // BOOL pulsed when HIVE failed a unit or did not confirm it (S12): the PLC diverts that unit to the NG conveyor
     "UnitUploadNgSerial": "",      // STRING written before the pulse: that unit's serial number
     "EarlyWarningLamp": "",        // BOOL held TRUE while an early-warning pop-up is open (S17): tower light red

@@ -1,13 +1,501 @@
+using System;
+using System.Collections.Generic;
+using System.Globalization;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
 using System.Windows.Controls;
+using Nova.Abstractions.Machine.Enums;
+using Teal.Library.Log;
 
 namespace Nova.Wpf.App.Calibrations
 {
-    /// <summary>The Needle Module tab's screen. All its code is in NeedleModuleCalibration.cs.</summary>
+    /// <summary>Says which tab this is: CalibrationView.xaml shows NeedleModuleView for it. It holds nothing.</summary>
+    public sealed class NeedleModuleTab
+    {
+        public const string Title = "Needle Module Calibration";
+        public const string Icon = "Crosshair";
+    }
+
+    /// <summary>
+    /// The Needle Module tab. Everything is in this file: the buttons' Click methods, the PLC names and what
+    /// is written on the screen. No view model, no PlcSymbols.json, no data file (by decision, 2026-12-29).
+    ///
+    /// The taught positions are the PLC's (GVL_CalTeach.aNeedleModule, persistent). The run is the PLC's too:
+    /// this tab only writes and reads the variables of GVL_NeedleModule. The PLC developer maps them to the
+    /// sequence; until then the tab says which of them the PLC does not have, and Start gets no answer.
+    /// </summary>
     public partial class NeedleModuleView : UserControl
     {
+        // ------------------------------------------------------------------
+        //  PLC names
+        // ------------------------------------------------------------------
+
+        // The run, HMI -> PLC
+        private const string PlcStation = "GVL_NeedleModule.nStation";          // INT 1..4, written before bStart
+        private const string PlcStart = "GVL_NeedleModule.bStart";              // BOOL, rising edge (200 ms pulse)
+        private const string PlcStop = "GVL_NeedleModule.bStop";                // BOOL, rising edge (200 ms pulse)
+        private const string PlcReset = "GVL_NeedleModule.bReset";              // BOOL, rising edge (200 ms pulse)
+
+        // The run, PLC -> HMI
+        private const string PlcBusy = "GVL_NeedleModule.bBusy";                // BOOL
+        private const string PlcDone = "GVL_NeedleModule.bDone";                // BOOL
+        private const string PlcFailed = "GVL_NeedleModule.bFailed";            // BOOL
+        private const string PlcStep = "GVL_NeedleModule.nStep";                // INT
+        private const string PlcState = "GVL_NeedleModule.sState";              // STRING(80): what it is doing
+        private const string PlcFailReason = "GVL_NeedleModule.sFailReason";    // STRING(80): why it was refused or stopped
+
+        private const string PlcRunMode = "MAIN.runmode.eMode";                 // E_RunMode
+
+        // The taught positions, and storing them in the PLC
+        private const string PlcTaught = "GVL_CalTeach.aNeedleModule[{0}].";    // one station; its members are in Members
+        private const string PlcSave = "GVL_CalTeach.bSave";                    // BOOL, the PLC clears it
+        private const string PlcSaveDone = "GVL_CalTeach.bSaveDone";
+        private const string PlcSaveError = "GVL_CalTeach.bSaveError";
+        private const string PlcSaveErrorId = "GVL_CalTeach.nSaveErrId";
+
+        private static readonly string[] Members = { "rX", "rY", "rZ" };        // LREAL, mm
+        private static readonly string[] Names = { "X", "Y", "Z" };             // the same three, for the messages
+
+        private const int Stations = 4;
+        private const short RunModeCalibration = 7;                             // E_RunMode.CALIBRATION
+        private const int PulseMilliseconds = 200;
+        private const int StartAnswerMilliseconds = 1500;
+        private const int SaveAnswerMilliseconds = 15000;
+
+        /// <summary>What the tab follows while it is on screen.</summary>
+        private static readonly Dictionary<string, Type> Followed = new Dictionary<string, Type>
+        {
+            { PlcStation, typeof(short) },
+            { PlcStart, typeof(bool) },
+            { PlcStop, typeof(bool) },
+            { PlcReset, typeof(bool) },
+            { PlcBusy, typeof(bool) },
+            { PlcDone, typeof(bool) },
+            { PlcFailed, typeof(bool) },
+            { PlcStep, typeof(short) },
+            { PlcState, typeof(PlcString80) },
+            { PlcFailReason, typeof(PlcString80) },
+            { PlcRunMode, typeof(short) }
+        };
+
+        private readonly TextBox[] _boxes;  // one per entry of Members, in the same order
+        private IDisposable _following;     // not null while the tab is on screen
+        private bool _isEditing;
+        private bool _isWorking;            // a button's work is going on
+        private bool _hasPosition;          // the boxes show what the PLC holds
+        private int _positionRequest;       // only the newest read is shown
+
         public NeedleModuleView()
         {
             InitializeComponent();
+            _boxes = new[] { XBox, YBox, ZBox };
+
+            for (int station = 1; station <= Stations; station++)
+                StationBox.Items.Add("Station " + station);
+            StationBox.SelectedIndex = 0;
+            StationBox.SelectionChanged += StationBox_SelectionChanged;
+
+            Loaded += (sender, e) => ShowOrHide();
+            Unloaded += (sender, e) => Hidden();
+            IsVisibleChanged += (sender, e) => ShowOrHide();
+        }
+
+        private int SelectedStation
+        {
+            get { return StationBox.SelectedIndex + 1; }
+        }
+
+
+        // ------------------------------------------------------------------
+        //  The tab comes on screen / goes off screen
+        // ------------------------------------------------------------------
+
+        private void ShowOrHide()
+        {
+            if (IsLoaded && IsVisible)
+                Shown();
+            else
+                Hidden();
+        }
+
+        private void Shown()
+        {
+            if (_following != null || App.PlcLive == null)
+                return;
+
+            App.PlcLive.ValueChanged += PlcValueChanged;
+            App.PlcLive.LiveChanged += PlcLiveChanged;
+            if (App.Machine != null)
+                App.Machine.OnMachineStatusChanged += MachineStatusChanged;
+
+            _following = App.PlcLive.Follow(Followed);
+
+            ShowStatus();
+            KeepLooking();
+            ReadPosition();
+        }
+
+        /// <summary>Leaving the tab throws an unsaved edit away. A run goes on in the PLC.</summary>
+        private void Hidden()
+        {
+            if (_following == null)
+                return;
+
+            App.PlcLive.ValueChanged -= PlcValueChanged;
+            App.PlcLive.LiveChanged -= PlcLiveChanged;
+            if (App.Machine != null)
+                App.Machine.OnMachineStatusChanged -= MachineStatusChanged;
+
+            _following.Dispose();
+            _following = null;
+            _isEditing = false;
+        }
+
+        /// <summary>
+        /// Nothing is reported for a variable the PLC does not have, so the first seconds the tab looks by itself.
+        /// </summary>
+        private async void KeepLooking()
+        {
+            for (int i = 0; i < 10 && _following != null; i++)
+            {
+                await Task.Delay(500);
+                if (_following != null)
+                    ShowStatus();
+            }
+        }
+
+        // These three come from other threads: only hand over to the screen's thread.
+        private void PlcValueChanged(object sender, string symbol)
+        {
+            if (symbol != null && (symbol.StartsWith("GVL_NeedleModule.", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(symbol, PlcRunMode, StringComparison.OrdinalIgnoreCase)))
+                Dispatcher.BeginInvoke(new Action(ShowStatus));
+        }
+
+        private void PlcLiveChanged(object sender, EventArgs e)
+        {
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                ShowStatus();
+                if (App.PlcLive.IsLive)
+                    ReadPosition();
+            }));
+        }
+
+        private void MachineStatusChanged(MachineStatus status)
+        {
+            Dispatcher.BeginInvoke(new Action(ShowStatus));
+        }
+
+
+        // ------------------------------------------------------------------
+        //  Buttons
+        // ------------------------------------------------------------------
+
+        private void EditButton_Click(object sender, RoutedEventArgs e)
+        {
+            _isEditing = true;
+            ShowStatus();
+            _boxes[0].Focus();
+        }
+
+        private void CancelButton_Click(object sender, RoutedEventArgs e)
+        {
+            _isEditing = false;
+            ShowStatus();
+            ReadPosition();
+        }
+
+        private async void SaveButton_Click(object sender, RoutedEventArgs e)
+        {
+            var values = new double[_boxes.Length];
+            for (int i = 0; i < _boxes.Length; i++)
+            {
+                if (!ReadBox(_boxes[i], Names[i], out values[i]))
+                    return;
+            }
+
+            int station = SelectedStation;
+            await Work(() => SaveToPlc(station, values), () =>
+            {
+                _isEditing = false;
+                _hasPosition = true;
+                App.Dialog.ShowInfo("Station " + station + " is saved in the PLC.", NeedleModuleTab.Title);
+            });
+        }
+
+        private async void StartButton_Click(object sender, RoutedEventArgs e)
+        {
+            int station = SelectedStation;
+            double[] values = null;
+
+            // Ask with what the PLC holds now, not with what the boxes say.
+            await Work(() => values = ReadTaught(station), null);
+            if (values == null)
+                return;
+
+            if (values.All(value => value == 0))
+            {
+                App.Dialog.ShowWarning("Station " + station + " has no position yet (X, Y and Z are 0). Press Edit, type it and Save.",
+                    NeedleModuleTab.Title);
+                return;
+            }
+
+            if (!App.Dialog.Confirm("Start the Needle Module calibration on Station " + station + "?\n\n"
+                + "Position: X " + Text(values[0]) + ", Y " + Text(values[1]) + ", Z " + Text(values[2]) + " mm."
+                + "\n\nThe machine will move.", NeedleModuleTab.Title))
+                return;
+
+            await Work(() =>
+            {
+                App.Plc.WriteSymbol(PlcStation, (short)station);
+                Pulse(PlcStart);
+                Logger.WriteLog(LogType.Info, "PLC", "NeedleModule", "Start on station " + station + ".", string.Empty);
+                WaitForStart();
+            }, null);
+        }
+
+        /// <summary>Stop never waits for another button's work.</summary>
+        private async void StopButton_Click(object sender, RoutedEventArgs e)
+        {
+            try
+            {
+                await Task.Run(() => Pulse(PlcStop));
+                Logger.WriteLog(LogType.Info, "PLC", "NeedleModule", "Stop pressed.", string.Empty);
+            }
+            catch (Exception ex)
+            {
+                ShowError("Stop did not reach the PLC. Use the machine's STOP button or the E-stop.\n\n" + ex.Message, ex);
+            }
+        }
+
+        private async void ResetButton_Click(object sender, RoutedEventArgs e)
+        {
+            await Work(() => Pulse(PlcReset), null);
+        }
+
+        private void StationBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            ReadPosition();
+        }
+
+
+        // ------------------------------------------------------------------
+        //  What goes to and comes from the PLC (on a worker thread)
+        // ------------------------------------------------------------------
+
+        private static double[] ReadTaught(int station)
+        {
+            string taught = string.Format(CultureInfo.InvariantCulture, PlcTaught, station);
+            return Members.Select(member => Convert.ToDouble(App.Plc.ReadSymbol(taught + member))).ToArray();
+        }
+
+        private static void SaveToPlc(int station, double[] values)
+        {
+            string taught = string.Format(CultureInfo.InvariantCulture, PlcTaught, station);
+            for (int i = 0; i < Members.Length; i++)
+                App.Plc.WriteSymbol(taught + Members[i], values[i]);
+
+            // Cleared first, so the answer of an older save is not taken for this one.
+            App.Plc.WriteSymbol(PlcSaveDone, false);
+            App.Plc.WriteSymbol(PlcSaveError, false);
+            App.Plc.WriteSymbol(PlcSave, true);
+
+            DateTime giveUpAt = DateTime.UtcNow.AddMilliseconds(SaveAnswerMilliseconds);
+            while (!Convert.ToBoolean(App.Plc.ReadSymbol(PlcSaveDone)))
+            {
+                if (Convert.ToBoolean(App.Plc.ReadSymbol(PlcSaveError)))
+                    throw new InvalidOperationException("The positions are in the PLC, but it could not store them on disk (error "
+                        + App.Plc.ReadSymbol(PlcSaveErrorId) + "): they are lost when the PLC restarts.");
+                if (DateTime.UtcNow >= giveUpAt)
+                    throw new InvalidOperationException("The positions are in the PLC, but the PLC did not say that it stored them on disk ("
+                        + PlcSaveDone + "): they may be lost when the PLC restarts.");
+                Thread.Sleep(100);
+            }
+
+            Logger.WriteLog(LogType.Info, "PLC", "NeedleModule",
+                "Station " + station + " saved: " + string.Join(", ", values.Select((value, i) => Names[i] + " " + Text(value))) + ".", string.Empty);
+        }
+
+        /// <summary>The PLC answers Start with busy or with failed. No answer is never taken for a start.</summary>
+        private static void WaitForStart()
+        {
+            DateTime giveUpAt = DateTime.UtcNow.AddMilliseconds(StartAnswerMilliseconds);
+            while (!Convert.ToBoolean(App.Plc.ReadSymbol(PlcBusy)))
+            {
+                if (Convert.ToBoolean(App.Plc.ReadSymbol(PlcFailed)))
+                    throw new InvalidOperationException("The PLC did not run the calibration: " + App.Plc.ReadSymbol(PlcFailReason));
+                if (DateTime.UtcNow >= giveUpAt)
+                    throw new InvalidOperationException("The PLC did not answer Start (" + PlcBusy + " stayed FALSE). "
+                        + "Check that the PLC program has mapped GVL_NeedleModule to its sequence.");
+                Thread.Sleep(50);
+            }
+        }
+
+        private static void Pulse(string symbol)
+        {
+            App.Plc.WriteSymbol(symbol, true);
+            try
+            {
+                Thread.Sleep(PulseMilliseconds);
+            }
+            finally
+            {
+                App.Plc.WriteSymbol(symbol, false);
+            }
+        }
+
+        /// <summary>Does a button's work on a worker thread with the buttons off, and shows what went wrong.</summary>
+        private async Task Work(Action work, Action whenDone)
+        {
+            if (_isWorking)
+                return;
+
+            _isWorking = true;
+            ShowStatus();
+            try
+            {
+                await Task.Run(work);
+                if (whenDone != null)
+                    whenDone();
+            }
+            catch (Exception ex)
+            {
+                ShowError(ex.Message, ex);
+            }
+            finally
+            {
+                _isWorking = false;
+                ShowStatus();
+            }
+        }
+
+        private static void ShowError(string message, Exception ex)
+        {
+            Logger.WriteLog(LogType.Error, "PLC", "NeedleModule", ex.Message, ex.ToString());
+            App.Dialog.ShowError(message, NeedleModuleTab.Title);
+        }
+
+        /// <summary>Shows the selected station's taught positions, read from the PLC.</summary>
+        private async void ReadPosition()
+        {
+            if (_isEditing || _following == null)
+                return;
+
+            int request = ++_positionRequest;
+            int station = SelectedStation;
+            double[] values = null;
+            string problem = string.Empty;
+
+            _hasPosition = false;
+            foreach (TextBox box in _boxes)
+                box.Text = string.Empty;
+            ShowStatus();
+
+            if (App.PlcLive.IsLive)
+            {
+                try
+                {
+                    values = await Task.Run(() => ReadTaught(station));
+                }
+                catch (Exception ex)
+                {
+                    problem = "The taught positions could not be read from the PLC: " + ex.Message;
+                }
+            }
+
+            if (request != _positionRequest || _isEditing)
+                return;
+
+            PositionProblemText.Text = problem;
+            PositionProblemText.Visibility = problem.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            if (values != null)
+            {
+                for (int i = 0; i < _boxes.Length; i++)
+                    _boxes[i].Text = Text(values[i]);
+                _hasPosition = true;
+            }
+            ShowStatus();
+        }
+
+
+        // ------------------------------------------------------------------
+        //  What is on the screen
+        // ------------------------------------------------------------------
+
+        private void ShowStatus()
+        {
+            if (App.PlcLive == null)
+                return;
+
+            bool isBusy;
+            bool isConnected = App.PlcLive.IsLive;
+            bool isMapped = App.PlcLive.TryGet(PlcBusy, out isBusy);
+            bool isDone = App.PlcLive.Get<bool>(PlcDone);
+            bool isFailed = App.PlcLive.Get<bool>(PlcFailed);
+            bool isAuto = App.Machine != null && App.Machine.IsAutoRunning;
+            bool isCalibration = App.PlcLive.Get<short>(PlcRunMode) == RunModeCalibration;
+            string missing = string.Join(", ", Followed.Keys.Where(App.PlcLive.IsMissing));
+
+            StatusText.Text = string.Empty;
+            FailText.Text = string.Empty;
+            if (isMapped)
+            {
+                string state = (App.PlcLive.Get<PlcString80>(PlcState).Text ?? string.Empty).Trim();
+                if (state.Length == 0)
+                    state = isBusy ? "Running" : isDone ? "Done" : "Ready";
+                StatusText.Text = isBusy ? state + " (step " + App.PlcLive.Get<short>(PlcStep) + ")" : state;
+                if (isFailed)
+                    FailText.Text = "Failed: " + (App.PlcLive.Get<PlcString80>(PlcFailReason).Text ?? string.Empty).Trim();
+            }
+
+            if (!isConnected)
+                FailText.Text = "PLC not connected: " + App.PlcLive.NotLiveReason;
+            else if (missing.Length > 0)
+                FailText.Text += (FailText.Text.Length > 0 ? "\n" : string.Empty) + "Not in the PLC program yet: " + missing;
+            else if (!isMapped)
+                StatusText.Text = "Waiting for the PLC";
+            StatusText.Visibility = StatusText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            FailText.Visibility = FailText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+            AutoHint.Visibility = isMapped && !isBusy && !(isAuto && isCalibration) ? Visibility.Visible : Visibility.Collapsed;
+
+            // A run started before this tab was opened: show its station.
+            short running = App.PlcLive.Get<short>(PlcStation);
+            if (isBusy && !_isWorking && !_isEditing && running >= 1 && running <= Stations && running != SelectedStation)
+                StationBox.SelectedIndex = running - 1;
+
+            // Edit and Save only need the teach table, so they work before the PLC has the run's variables.
+            bool isFree = isConnected && !isBusy && !_isWorking;
+            EditButton.IsEnabled = isFree && !_isEditing && _hasPosition;
+            CancelButton.IsEnabled = _isEditing && !_isWorking;
+            SaveButton.IsEnabled = isFree && _isEditing;
+            StartButton.IsEnabled = isFree && isMapped && missing.Length == 0 && !_isEditing && _hasPosition && isAuto && isCalibration;
+            StopButton.IsEnabled = isConnected && !App.PlcLive.IsMissing(PlcStop);     // always, in case bBusy is not mapped right
+            ResetButton.IsEnabled = isFree && isMapped && (isDone || isFailed);
+            StationBox.IsEnabled = !_isEditing && !_isWorking && !isBusy;
+            foreach (TextBox box in _boxes)
+                box.IsReadOnly = !_isEditing || _isWorking;
+        }
+
+        private static bool ReadBox(TextBox box, string name, out double value)
+        {
+            string text = box.Text.Trim();
+            bool isNumber = double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out value)
+                || double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out value);
+            if (isNumber && !double.IsNaN(value) && !double.IsInfinity(value))
+                return true;
+
+            App.Dialog.ShowWarning(name + " is not a number: \"" + text + "\". Nothing was saved.", NeedleModuleTab.Title);
+            box.Focus();
+            return false;
+        }
+
+        private static string Text(double value)
+        {
+            return value.ToString("0.######", CultureInfo.InvariantCulture);
         }
     }
 }
