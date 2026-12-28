@@ -25,6 +25,12 @@ namespace Nova.Hive
         /// <summary>True when this alarm stops the machine, which puts HIVE into downtime.</summary>
         public bool StopsMachine { get; set; }
 
+        /// <summary>
+        /// A planned downtime the software went into by itself (PD-12, no nozzle health left):
+        /// the operator still has to do its procedure, so the same code may be chosen again.
+        /// </summary>
+        public bool ProcedurePending { get; set; }
+
         public HiveError Copy()
         {
             return (HiveError)MemberwiseClone();

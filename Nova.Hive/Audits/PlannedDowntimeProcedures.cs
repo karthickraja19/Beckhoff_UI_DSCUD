@@ -60,6 +60,13 @@ namespace Nova.Hive
         private readonly IMesClient _mes;
         private readonly HiveService _hive;
 
+        /// <summary>
+        /// Reads the SN inside a valve's controller, by the gantry's place in the consumables
+        /// (0 = the first); throws when the read fails. Null: the PLC does not provide it, and
+        /// PD-04 falls back to the scanner.
+        /// </summary>
+        public Func<int, string> ReadValveSerial { get; set; }
+
         public PlannedDowntimeProcedures(IAccessControlService access, IConsumableStore store, IMesClient mes, HiveService hive)
         {
             _access = access;
@@ -224,6 +231,9 @@ namespace Nova.Hive
                         MinimumLength = 4,
                         MaximumLength = 60,
                         Validate = sn => CheckValveSn(gantry, model, sn),
+                        ReadValue = model != null && model.InternalSn && ReadValveSerial != null
+                            ? () => ReadValveSerial(gantryNames.IndexOf(name))
+                            : (Func<string>)null,
                     },
                 };
             })
@@ -267,7 +277,7 @@ namespace Nova.Hive
             GantryConsumables gantry = Gantry(dialog.SelectedGantry);
             string scanned = dialog.ValueOf("valve");
             if (gantry == null || scanned == null)
-                return "Choose the gantry and scan the valve SN.";
+                return "Choose the gantry and read the valve SN.";
 
             ValveModel model = _store.ValveModels.FirstOrDefault(m => m.Name == gantry.ValveModel);
             string standardSn = scanned;
@@ -523,20 +533,30 @@ namespace Nova.Hive
         }
 
         /// <summary>
-        /// The health check before the first unit after a nozzle change (S3.3 "MES check
-        /// Nozzle / tunnel Health status data (Input of the first product)"): asks MES for every
-        /// gantry whose nozzle was changed since the last check and records the answer.
+        /// Asks MES for the nozzle health (S3.3 2.2 "Each hour or first run after the
+        /// initialization") and records the answer: for every gantry whose nozzle was changed
+        /// since the last check, or whose last answer is <paramref name="maximumAge"/> old. A
+        /// gantry taken out of production is left out, so the machine can run on the other (2.2.4).
         /// </summary>
         /// <returns>Null when the machine may run; otherwise why not, with MES's own text.</returns>
-        public async Task<string> CheckChangedNozzlesAsync()
+        public async Task<string> CheckNozzlesAsync(TimeSpan maximumAge)
         {
             if (_store == null)
                 return null;
 
-            foreach (GantryConsumables gantry in _store.Gantries.Where(g => g.NozzleCheckPending).ToList())
+            string refused = null;
+            List<GantryConsumables> gantries = _store.Gantries.ToList();
+            for (int index = 0; index < gantries.Count; index++)
             {
+                GantryConsumables gantry = gantries[index];
+                if (_hive.IsGantryOut(index) || (!gantry.NozzleCheckPending && !IsHealthOld(gantry, maximumAge)))
+                    continue;
+
                 if (_mes == null || !_mes.IsConfigured || string.IsNullOrWhiteSpace(gantry.NozzleSn))
                 {
+                    if (!gantry.NozzleCheckPending)
+                        continue;
+
                     Logger.WriteLog(LogType.Info, "Hive", "PD-12", "MES is not configured - the health of the " + gantry.Gantry
                         + " gantry's new nozzle was not checked before the first unit.", "");
                     gantry.NozzleCheckPending = false;
@@ -544,16 +564,19 @@ namespace Nova.Hive
                 else
                 {
                     MesResult status = await NozzleStatusAsync(gantry.Gantry, gantry.NozzleSn).ConfigureAwait(false);
+                    // MES can take seconds: work on the record as it is now, not over a change made meanwhile.
+                    string asked = gantry.NozzleSn;
+                    gantry = Gantry(gantry.Gantry);
+                    if (gantry == null || !string.Equals(gantry.NozzleSn, asked, StringComparison.OrdinalIgnoreCase))
+                        continue;
+
                     if (!status.Reached)
                     {
-                        // No answer is not a verdict on the nozzle: asked again at the next switch to Running.
+                        // No answer is not a verdict on the nozzle: asked again at the next check.
                         Logger.WriteLog(LogType.Error, "Hive", "PD-12", "[Error/Alert] MES did not answer the health check of nozzle "
                             + gantry.NozzleSn + " (" + gantry.Gantry + " gantry): " + status.Message, "");
                         continue;
                     }
-
-                    if (!status.Ok)
-                        return "Nozzle " + gantry.NozzleSn + " on the " + gantry.Gantry + " gantry failed MES's health check: " + status.Message;
 
                     var health = new NozzleHealth();
                     ReadHealth(status.Message, health);
@@ -564,15 +587,16 @@ namespace Nova.Hive
                         gantry.NozzleHealthChecked = DateTime.Now;
                     }
 
-                    if (health.RemainingHours.HasValue && health.RemainingHours.Value <= 0)
-                    {
-                        string ignored;
-                        _store.SaveGantry(gantry, out ignored);
-                        return "Nozzle " + gantry.NozzleSn + " on the " + gantry.Gantry + " gantry has no health left (REMAINING_TIME "
-                            + health.RemainingHours.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " h).";
-                    }
+                    string problem = !status.Ok
+                        ? "Nozzle " + gantry.NozzleSn + " on the " + gantry.Gantry + " gantry failed MES's health check: " + status.Message
+                        : health.RemainingHours.HasValue && health.RemainingHours.Value <= 0
+                            ? "Nozzle " + gantry.NozzleSn + " on the " + gantry.Gantry + " gantry has no health left (REMAINING_TIME "
+                                + health.RemainingHours.Value.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + " h)."
+                            : null;
 
-                    gantry.NozzleCheckPending = false;
+                    // A nozzle that did not pass is asked about again at the next switch to Running.
+                    gantry.NozzleCheckPending = problem != null;
+                    refused = refused ?? problem;
                 }
 
                 string error;
@@ -580,7 +604,16 @@ namespace Nova.Hive
                     Logger.WriteLog(LogType.Error, "Hive", "PD-12", "The nozzle health of the " + gantry.Gantry + " gantry could not be saved: " + error, "");
             }
 
-            return null;
+            return refused;
+        }
+
+        private static bool IsHealthOld(GantryConsumables gantry, TimeSpan maximumAge)
+        {
+            if (!gantry.NozzleHealthChecked.HasValue)
+                return true;
+
+            TimeSpan age = DateTime.Now - gantry.NozzleHealthChecked.Value;
+            return age >= maximumAge || age < TimeSpan.Zero;   // below zero: the PC clock was set back
         }
 
         // ------------------------------------------------------------------
@@ -704,7 +737,9 @@ namespace Nova.Hive
 
             ValveModel model = ModelOf(gantry);
             return "Valve model: " + gantry.ValveModel + (model != null && model.InternalSn
-                ? " - scan the valve's internal SN; MES returns its standard SN."
+                ? ReadValveSerial != null
+                    ? " - the internal SN is read from the valve's controller; MES returns its standard SN."
+                    : " - the PLC does not give the controller's SN yet: scan the valve's internal SN; MES returns its standard SN."
                 : "");
         }
 

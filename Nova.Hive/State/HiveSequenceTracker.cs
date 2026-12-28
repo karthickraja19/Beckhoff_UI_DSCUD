@@ -195,6 +195,15 @@ namespace Nova.Hive
             }
         }
 
+        /// <summary>True while the PLC reports the sequence with this role as taken out of production.</summary>
+        public bool IsTakenOut(SequenceComponentRole role)
+        {
+            lock (_sync)
+            {
+                return _entries.Any(e => e.Sequence.Mapping.Role == role && e.IsDisabled);
+            }
+        }
+
         public void SetWorkaround(string sequenceId, bool active)
         {
             lock (_sync)

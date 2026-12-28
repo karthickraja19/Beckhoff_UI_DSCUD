@@ -178,8 +178,16 @@ namespace Nova.Hive
                 }
 
                 choices.Add(new Choice("Exit downtime (change to Running)"));
-                actions.Add(() => AskForBadgeAndApply(HiveStateMachine.Running, "Change to Running", null,
-                    session.Code == HiveStateMachine.PoseCalibrationCode ? AccessLevel.Level3 : AccessLevel.Level2));
+                actions.Add(() =>
+                {
+                    AskForBadgeAndApply(HiveStateMachine.Running, "Change to Running", null,
+                        session.Code == HiveStateMachine.PoseCalibrationCode ? AccessLevel.Level3 : AccessLevel.Level2);
+
+                    // Not left after all (badge cancelled, or refused): the round is asked about
+                    // only once, so the question is put again.
+                    if (_hive.CurrentState == HiveStateMachine.Downtime && ReferenceEquals(_hive.Audit, session))
+                        OnAuditRoundComplete(sender, session);
+                });
 
                 int picked = ChoiceDialog.Ask(session.Code + " - round complete",
                     session.Describe() + ". Continue test?", choices.ToArray());
@@ -204,11 +212,25 @@ namespace Nova.Hive
         {
             _uiThread.BeginInvoke(new Action(() =>
             {
-                MessageBox.Show(Application.Current.MainWindow, HiveText.T(message), HiveText.T("HIVE - debug units"),
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                ShowStateChange();
+                // One pop-up at a time: units may go on finishing while it is open.
+                if (_debugLimitShown)
+                    return;
+
+                _debugLimitShown = true;
+                try
+                {
+                    MessageBox.Show(Application.Current.MainWindow, HiveText.T(message), HiveText.T("HIVE - debug units"),
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                    ShowStateChange();
+                }
+                finally
+                {
+                    _debugLimitShown = false;
+                }
             }));
         }
+
+        private bool _debugLimitShown;
 
         private void ShowPlannedDowntime(List<PlannedDowntimeOption> options)
         {
@@ -298,8 +320,12 @@ namespace Nova.Hive
                     if (error == null || string.IsNullOrEmpty(error.Code))
                         return "Downtime";
 
+                    AuditSession audit = _hive.Audit;
                     return (HiveStateMachine.IsPlanned(error.Code) ? "Planned downtime - " : "Unplanned downtime - ")
-                        + error.Message + " (" + error.Code + ")";
+                        + error.Message + " (" + error.Code + ")"
+                        + (audit != null && audit.IsFinished
+                            ? audit.FailedBecause != null ? " - the test was ended: " + audit.FailedBecause : " - the test has ended"
+                            : string.Empty);
 
                 default:
                     return "State " + _hive.CurrentState;

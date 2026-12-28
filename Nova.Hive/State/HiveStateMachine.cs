@@ -89,9 +89,11 @@ namespace Nova.Hive
         /// <summary>Raised whenever the state changes and a payload has to be sent.</summary>
         public event EventHandler<HiveStateChange> StateChanged;
 
-        public HiveStateMachine(int startState, DateTime now)
+        /// <param name="rootError">Starting in downtime: the error it is in, or null when it is not known.</param>
+        public HiveStateMachine(int startState, DateTime now, HiveError rootError = null)
         {
             CurrentState = startState;
+            RootError = startState == Downtime ? rootError : null;
             _lastUnitTime = now;
         }
 
@@ -111,6 +113,12 @@ namespace Nova.Hive
         /// does not say. PD-17 may follow PD-10 only after a manual weighing (slide 31).
         /// </summary>
         public Func<bool?> LastGlueWeighingManual { get; set; }
+
+        /// <summary>
+        /// Whether the pose calibration of this PD-14 was completed. PD-14 is marked "*", so a
+        /// debug run may follow it (slide 31), but only then. Null counts as not completed.
+        /// </summary>
+        public Func<bool> PoseCalibrationCompleted { get; set; }
 
         /// <summary>The alarm that put the machine into downtime, or null.</summary>
         public HiveError RootError { get; private set; }
@@ -278,10 +286,11 @@ namespace Nova.Hive
             string newCode = reason != null ? reason.Code : null;
 
             // Slide 75: "Any manual change of HIVE status during this period should be disabled."
-            if (string.Equals(currentCode, PoseCalibrationCode, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(currentCode, PoseCalibrationCode, StringComparison.OrdinalIgnoreCase)
+                && PoseCalibrationCompleted?.Invoke() != true)
             {
-                return "Dispensing pose calibration (PD-14) is running: the HIVE state cannot be changed by hand "
-                    + "until it finishes. A Level 3 user ends it by changing to Running.";
+                return "Dispensing pose calibration (PD-14) is not completed: the HIVE state cannot be changed by hand "
+                    + "until it is. A Level 3 user ends it by changing to Running.";
             }
 
             if (!IsPlanned(currentCode))
@@ -295,11 +304,17 @@ namespace Nova.Hive
                 return "The machine is already in unplanned downtime" + CodeText(currentCode) + ".";
             }
 
+            // Went into it by itself: choosing it again is how its procedure is done.
+            bool pending = RootError.ProcedurePending;
+
             if (string.Equals(currentCode, newCode, StringComparison.OrdinalIgnoreCase))
-                return "The machine is already in this planned downtime.";
+                return pending ? null : "The machine is already in this planned downtime.";
 
             if (string.Equals(newCode, PlannedDowntimeReason.DebugRunCode, StringComparison.OrdinalIgnoreCase))
             {
+                if (pending)
+                    return "Do the " + RootError.Message + " (" + currentCode + ") first: a debug run can only follow it once it is done.";
+
                 PlannedDowntimeReason current = PlannedDowntimeReason.Find(currentCode);
                 if (current == null || !current.AllowsDebugRun)
                 {
