@@ -184,6 +184,21 @@ namespace Nova.Abstractions.Data.Models
     }
 
     /// <summary>
+    /// The Health tab's figures as last saved in the database (TEAL_Master [GlueHealthData]):
+    /// shown, labelled with <see cref="SavedAt"/>, while the PLC is not live. Never handed to
+    /// HIVE or the glue warnings, which take only live values.
+    /// </summary>
+    public sealed class GlueHealthSnapshot
+    {
+        /// <summary>The newest of the rows below.</summary>
+        public DateTime SavedAt { get; set; }
+
+        public IReadOnlyList<GlueCartridgeStatus> Cartridges { get; set; } = new GlueCartridgeStatus[0];
+
+        public IReadOnlyList<NozzleHealthRecord> Nozzles { get; set; } = new NozzleHealthRecord[0];
+    }
+
+    /// <summary>
     /// One nozzle's health as MES reports it (S2.4.4.4 section 1). The valve SN and
     /// nozzle ID must match what is fitted on the machine.
     /// </summary>
