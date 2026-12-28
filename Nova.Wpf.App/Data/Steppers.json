@@ -1,7 +1,7 @@
 [
   {
-    "EnumName": "LiftingStepper0",
-    "Name": "Lifting Stepper 0",
+    "EnumName": "Transfer_conveyor_1",
+    "Name": "Transfer_conveyor_1",
     "Id": 1,
     "IsAxisEnabled": false,
     "Pulse": 70,
@@ -10,8 +10,8 @@
     "Deceleration": 5000
   },
   {
-    "EnumName": "LiftingStepper1",
-    "Name": "Lifting Stepper 1",
+    "EnumName": "Transfer_conveyor_2",
+    "Name": "Transfer_conveyor_2",
     "Id": 2,
     "IsAxisEnabled": false,
     "Pulse": 70,
@@ -20,8 +20,8 @@
     "Deceleration": 5000
   },
   {
-    "EnumName": "LiftingStepper2",
-    "Name": "Lifting Stepper 2",
+    "EnumName": "Back_flow_conveyor_1",
+    "Name": "Back_flow_conveyor_1",
     "Id": 3,
     "IsAxisEnabled": false,
     "Pulse": 70,
@@ -30,8 +30,8 @@
     "Deceleration": 5000
   },
   {
-    "EnumName": "LiftingStepper3",
-    "Name": "Lifting Stepper 3",
+    "EnumName": "Back_flow_conveyor_2",
+    "Name": "Back_flow_conveyor_2",
     "Id": 4,
     "IsAxisEnabled": false,
     "Pulse": 70,
@@ -40,8 +40,8 @@
     "Deceleration": 5000
   },
   {
-    "EnumName": "LoadingConveyor",
-    "Name": "Loading Conveyor",
+    "EnumName": "Connection_conveyor_1",
+    "Name": "Connection_conveyor_1",
     "Id": 5,
     "IsAxisEnabled": true,
     "Pulse": 0,
@@ -50,8 +50,8 @@
     "Deceleration": 0
   },
   {
-    "EnumName": "WorkingConveyor",
-    "Name": "Working Conveyor",
+    "EnumName": "Connection_conveyor_2",
+    "Name": "Connection_conveyor_2",
     "Id": 6,
     "IsAxisEnabled": true,
     "Pulse": 0,
@@ -60,9 +60,19 @@
     "Deceleration": 0
   },
   {
-    "EnumName": "UnloadingConveyor",
-    "Name": "Unloading Conveyor",
+    "EnumName": "Connection_conveyor_3",
+    "Name": "Connection_conveyor_3",
     "Id": 7,
+    "IsAxisEnabled": true,
+    "Pulse": 0,
+    "Velocity": 100,
+    "Acceleration": 0,
+    "Deceleration": 0
+  },
+  {
+    "EnumName": "Connection_conveyor_4",
+    "Name": "Connection_conveyor_4",
+    "Id": 8,
     "IsAxisEnabled": true,
     "Pulse": 0,
     "Velocity": 100,
