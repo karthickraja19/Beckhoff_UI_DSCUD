@@ -10,13 +10,14 @@ namespace Master.Configuration
     /// <summary>List of all I/O steppers (Data\Steppers.json). A stepper driven as an NC axis is a servo, listed in <see cref="Servos"/> and Data\Servos.json instead.</summary>
     public enum Steppers
     {
-        LiftingStepper0,
-        LiftingStepper1,
-        LiftingStepper2,
-        LiftingStepper3,
-        LoadingConveyor,
-        WorkingConveyor,
-        UnloadingConveyor,
+        Transfer_conveyor_1,
+        Transfer_conveyor_2,
+        Back_flow_conveyor_1,
+        Back_flow_conveyor_2,
+        Connection_conveyor_1,
+        Connection_conveyor_2,
+        Connection_conveyor_3,
+        Connection_conveyor_4
     }
     #endregion
 }
