@@ -31,20 +31,21 @@
                     ItemsSource="{Binding Tabs}"
                     SelectedItem="{Binding SelectedTab}">
             <TabControl.Resources>
-                <!-- Each calibration is one class with its own screen: Nova.Wpf.App\Calibrations\<name>\ -->
-                <DataTemplate DataType="{x:Type calibrations:NinePointCalibration}">
+                <!-- Each calibration is in its own folder: Nova.Wpf.App\Calibrations\<name>\. Only the
+                     5-Axis has a view model: the other types here only pick the view. -->
+                <DataTemplate DataType="{x:Type calibrations:NinePointTab}">
                     <calibrations:NinePointView/>
                 </DataTemplate>
                 <DataTemplate DataType="{x:Type calibrations:FiveAxisCalibrationTab}">
                     <calibrations:FiveAxisView/>
                 </DataTemplate>
-                <DataTemplate DataType="{x:Type calibrations:CameraNeedleCalibration}">
+                <DataTemplate DataType="{x:Type calibrations:CameraNeedleTab}">
                     <calibrations:CameraNeedleView/>
                 </DataTemplate>
-                <DataTemplate DataType="{x:Type calibrations:NeedleModuleCalibration}">
+                <DataTemplate DataType="{x:Type calibrations:NeedleModuleTab}">
                     <calibrations:NeedleModuleView/>
                 </DataTemplate>
-                <DataTemplate DataType="{x:Type calibrations:StaticDynamicCalibration}">
+                <DataTemplate DataType="{x:Type calibrations:StaticDynamicTab}">
                     <calibrations:StaticDynamicView/>
                 </DataTemplate>
 

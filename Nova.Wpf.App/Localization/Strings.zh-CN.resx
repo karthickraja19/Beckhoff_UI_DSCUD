@@ -3484,4 +3484,79 @@
   <data name="Txt_StationID" xml:space="preserve">
     <value>工站ID</value>
   </data>
+  <data name="Txt_HashKeyMismatch" xml:space="preserve">
+    <value>哈希值不匹配</value>
+  </data>
+  <data name="Txt_DryRun" xml:space="preserve">
+    <value>空跑</value>
+  </data>
+  <data name="Txt_ORBITImageCleanup" xml:space="preserve">
+    <value>ORBIT 图片清理</value>
+  </data>
+  <data name="Txt_ORBITGripperReplacement" xml:space="preserve">
+    <value>ORBIT 夹爪更换</value>
+  </data>
+  <data name="Txt_ORBITHolderReplacement" xml:space="preserve">
+    <value>ORBIT 支架更换</value>
+  </data>
+  <data name="Txt_ORBITLensCleanCheck" xml:space="preserve">
+    <value>ORBIT 镜头清洁检查</value>
+  </data>
+  <data name="Txt_RmsTitle" xml:space="preserve">
+    <value>配方管理系统 (RMS)</value>
+  </data>
+  <data name="Txt_RmsEnable" xml:space="preserve">
+    <value>启用 RMS 下载配方功能</value>
+  </data>
+  <data name="Txt_RmsAddress" xml:space="preserve">
+    <value>RMS 地址：</value>
+  </data>
+  <data name="Txt_RmsStationId" xml:space="preserve">
+    <value>StationID：</value>
+  </data>
+  <data name="Txt_RmsFirmware" xml:space="preserve">
+    <value>本地固件版本：</value>
+  </data>
+  <data name="Txt_RmsRecipeFolder" xml:space="preserve">
+    <value>配方文件夹：</value>
+  </data>
+  <data name="Txt_RmsBackupFolder" xml:space="preserve">
+    <value>备份文件夹：</value>
+  </data>
+  <data name="Txt_RmsRunWithout" xml:space="preserve">
+    <value>RMS 无法连接时使用本地配方生产（不勾选则等待连接恢复后才能启动）</value>
+  </data>
+  <data name="Txt_RmsInstalled" xml:space="preserve">
+    <value>已安装的 Global File</value>
+  </data>
+  <data name="Txt_RmsVersion" xml:space="preserve">
+    <value>版本：</value>
+  </data>
+  <data name="Txt_RmsHash" xml:space="preserve">
+    <value>哈希值：</value>
+  </data>
+  <data name="Txt_RmsLastSync" xml:space="preserve">
+    <value>上次同步：</value>
+  </data>
+  <data name="Txt_RmsLog" xml:space="preserve">
+    <value>安装检查 Log</value>
+  </data>
+  <data name="Txt_RmsOpenLog" xml:space="preserve">
+    <value>打开 Log 文件夹</value>
+  </data>
+  <data name="Txt_RmsSyncNow" xml:space="preserve">
+    <value>立即同步</value>
+  </data>
+  <data name="Txt_RmsOffline" xml:space="preserve">
+    <value>RMS 地址异常，无法连接，请检查。未执行任何操作，待 MES 网络恢复后才能启动。</value>
+  </data>
+  <data name="Txt_RmsHashMismatch" xml:space="preserve">
+    <value>哈希值不匹配，请检查。RMS 文件 {0} 在下载过程中损坏，已删除，使用原先的 Global File 继续生产。</value>
+  </data>
+  <data name="Txt_RmsIncompatible" xml:space="preserve">
+    <value>版本不兼容。RMS 需要版本 {0}，本地固件版本为 {1}。未执行下载，请同步更新软件和 Global File。</value>
+  </data>
+  <data name="Txt_RmsUrlError" xml:space="preserve">
+    <value>URL 返回异常：{0}。未执行下载，请检查 StationID 和 RMS。</value>
+  </data>
 </root>

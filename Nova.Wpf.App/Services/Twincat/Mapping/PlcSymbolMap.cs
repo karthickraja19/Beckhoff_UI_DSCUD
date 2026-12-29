@@ -47,6 +47,9 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         public SequenceLogSymbols SequenceLog { get; set; } = new SequenceLogSymbols();
 
+        /// <summary>The machine's sub-sequences (DFM v5.6 p.13), by serial and parallel digit, e.g. "21".</summary>
+        public Dictionary<string, SequenceSymbols> Sequences { get; set; }
+
         /// <summary>The PLC's custom logs (FB_CustomLog): one row per log call, written by the HMI as CSV.</summary>
         public CustomLogSymbols CustomLog { get; set; } = new CustomLogSymbols();
 
@@ -142,13 +145,13 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             Bypass = Bypass ?? new BypassSymbols();
             Alarms = Alarms ?? new AlarmSymbols();
             SequenceLog = SequenceLog ?? new SequenceLogSymbols();
+            Sequences = new Dictionary<string, SequenceSymbols>(
+                Sequences ?? new Dictionary<string, SequenceSymbols>(), StringComparer.OrdinalIgnoreCase);
             CustomLog = CustomLog ?? new CustomLogSymbols();
             CustomLog.Logs = new Dictionary<string, string>(
                 CustomLog.Logs ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
             Recipe = Recipe ?? new RecipeSymbols();
             Calibration = Calibration ?? new CalibrationSymbols();
-            Calibration.StaticDynamic = Calibration.StaticDynamic ?? new StaticDynamicSymbols();
-            Calibration.NinePoint = Calibration.NinePoint ?? new NinePointSymbols();
             Cnc = Cnc ?? new CncSymbols();
             Cnc.Members = Cnc.Members ?? new CncMemberSymbols();
             Cnc.AxisCommand = Cnc.AxisCommand ?? new CncAxisCommandSymbols();
@@ -211,46 +214,16 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
             add("Alarms.List", Alarms.List);
             foreach (string entry in SequenceLog.Entries ?? new List<string>())
                 add("SequenceLog.Entries", entry);
+            foreach (var sequence in Sequences)
+            {
+                add("Sequences." + sequence.Key + ".Disabled", sequence.Value?.Disabled);
+                add("Sequences." + sequence.Key + ".Workaround", sequence.Value?.Workaround);
+            }
             foreach (var log in CustomLog.Logs ?? new Dictionary<string, string>())
                 add("CustomLog.Logs." + log.Key, Has(log.Value) ? log.Value.Trim() + ".nWriteCount" : null);
 
             add("Recipe.Gantry", Recipe.Gantry);
             add("Recipe.Robot", Recipe.Robot);
-
-            CalibrationTeachSymbols teach = Calibration.Teach ?? new CalibrationTeachSymbols();
-            add("Calibration.Teach.NinePoint", teach.NinePoint);
-            add("Calibration.Teach.FiveAxis", teach.FiveAxis);
-            add("Calibration.Teach.CameraNeedle", teach.CameraNeedle);
-            add("Calibration.Teach.NeedleModule", teach.NeedleModule);
-            add("Calibration.Teach.Save", teach.Save);
-            add("Calibration.Teach.SaveBusy", teach.SaveBusy);
-            add("Calibration.Teach.SaveDone", teach.SaveDone);
-            add("Calibration.Teach.SaveError", teach.SaveError);
-            add("Calibration.Teach.SaveErrorId", teach.SaveErrorId);
-
-            StaticDynamicSymbols sd = Calibration.StaticDynamic ?? new StaticDynamicSymbols();
-            add("Calibration.StaticDynamic.Mode", sd.Mode);
-            add("Calibration.StaticDynamic.Ccd", sd.Ccd);
-            add("Calibration.StaticDynamic.Iteration", sd.Iteration);
-            add("Calibration.StaticDynamic.Start", sd.Start);
-            add("Calibration.StaticDynamic.End", sd.End);
-            add("Calibration.StaticDynamic.Stop", sd.Stop);
-            add("Calibration.StaticDynamic.Busy", sd.Busy);
-            add("Calibration.StaticDynamic.Done", sd.Done);
-            add("Calibration.StaticDynamic.Error", sd.Error);
-            add("Calibration.StaticDynamic.Step", sd.Step);
-            add("Calibration.StaticDynamic.Count", sd.Count);
-            add("Calibration.StaticDynamic.Status", sd.Status);
-            add("Calibration.StaticDynamic.VisionX", sd.VisionX);
-            add("Calibration.StaticDynamic.VisionY", sd.VisionY);
-            add("Calibration.StaticDynamic.VisionZ", sd.VisionZ);
-
-            NinePointSymbols np = Calibration.NinePoint ?? new NinePointSymbols();
-            add("Calibration.NinePoint.Station", np.Station);
-            add("Calibration.NinePoint.Start", np.Start);
-            add("Calibration.NinePoint.Stop", np.Stop);
-            add("Calibration.NinePoint.Reset", np.Reset);
-            add("Calibration.NinePoint.Status", np.Status);
 
             if (Calibration.Repeatability != null)
             {
@@ -466,6 +439,19 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
         public List<string> Entries { get; set; } = new List<string>();
     }
 
+    /// <summary>Where the PLC reports on one sub-sequence of the machine (DFM v5.6 pp.12-13).</summary>
+    public sealed class SequenceSymbols
+    {
+        /// <summary>The module numbers (ST_Alarms.nModuleNo) whose alarms belong to it. Empty: its alarms count as the whole machine's.</summary>
+        public List<int> Modules { get; set; } = new List<int>();
+
+        /// <summary>BOOL: taken out of production, so the machine runs without it.</summary>
+        public string Disabled { get; set; } = string.Empty;
+
+        /// <summary>BOOL: the manual workaround for it is active (units loaded by hand).</summary>
+        public string Workaround { get; set; } = string.Empty;
+    }
+
     public sealed class CustomLogSymbols
     {
         /// <summary>
@@ -487,77 +473,11 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
     public sealed class CalibrationSymbols
     {
-        /// <summary>The PLC's taught calibration positions (GVL_CalTeach), written from Data\Calibration\*.json.</summary>
-        public CalibrationTeachSymbols Teach { get; set; } = new CalibrationTeachSymbols();
-
         /// <summary>PD-13 CCD repeatability: one CCD capture at a time (S3.4).</summary>
         public RepeatabilitySymbols Repeatability { get; set; } = new RepeatabilitySymbols();
 
         /// <summary>PD-14 dispensing pose calibration: the results of one whole calibration (S3.5).</summary>
         public PoseCalibrationSymbols Pose { get; set; } = new PoseCalibrationSymbols();
-
-        /// <summary>The Static &amp; Dynamic tab: the PLC's GVL_StaticDynamic (Static_Seq / Dynamic_Seq).</summary>
-        public StaticDynamicSymbols StaticDynamic { get; set; } = new StaticDynamicSymbols();
-
-        /// <summary>The 9-Point tab's run side: the PLC's GVL_NinePoint (NinePoint_Calibration).</summary>
-        public NinePointSymbols NinePoint { get; set; } = new NinePointSymbols();
-    }
-
-    /// <summary>
-    /// The PLC's nine point interface, GVL_NinePoint, read by the sequence NinePoint_Calibration.
-    /// Start / Stop / Reset are rising edges (R_TRIG in the sequence). The positions come from
-    /// the teach table (<see cref="CalibrationTeachSymbols.NinePoint"/>), not from here.
-    /// </summary>
-    public sealed class NinePointSymbols
-    {
-        /// <summary>GVL_NinePoint.STATIONS: stations 1 .. n.</summary>
-        public int Stations { get; set; } = 4;
-
-        // HMI to PLC
-        public string Station { get; set; } = string.Empty;     // INT: 1..Stations
-        public string Start { get; set; } = string.Empty;       // BOOL, rising edge
-        public string Stop { get; set; } = string.Empty;        // BOOL, rising edge: end the run now
-        public string Reset { get; set; } = string.Empty;       // BOOL, rising edge: clear Done / Failed
-
-        // PLC to HMI
-        public string Status { get; set; } = string.Empty;      // ST_NinePointStatus, followed whole
-
-        /// <summary>What a run needs: the station, Start, Stop and the status.</summary>
-        public bool CanRun => PlcSymbolMap.Has(Station) && PlcSymbolMap.Has(Start) && PlcSymbolMap.Has(Stop) && PlcSymbolMap.Has(Status);
-    }
-
-    /// <summary>
-    /// The PLC's Static / Dynamic interface, GVL_StaticDynamic. Start / End / Stop are rising
-    /// edges (R_TRIG in the sequences). The positions the cameras move to are the PLC's own
-    /// (its recipe rows), so the HMI sends only the mode, the camera and the iteration count.
-    /// </summary>
-    public sealed class StaticDynamicSymbols
-    {
-        /// <summary>How many cameras the PLC's sequences serve: CCD 1 .. CCD n (the length of its aRcpGantry / aCncAxis tables).</summary>
-        public int Cameras { get; set; } = 2;
-
-        // HMI to PLC
-        public string Mode { get; set; } = string.Empty;        // INT: 0 none, 1 static, 2 dynamic
-        public string Ccd { get; set; } = string.Empty;         // INT: 1..Cameras
-        public string Iteration { get; set; } = string.Empty;   // INT: vision commands per run, 1 or more
-        public string Start { get; set; } = string.Empty;       // BOOL, rising edge
-        public string End { get; set; } = string.Empty;        // BOOL, rising edge: finish after the running vision command
-        public string Stop { get; set; } = string.Empty;        // BOOL, rising edge: abort now
-
-        // PLC to HMI
-        public string Busy { get; set; } = string.Empty;        // BOOL
-        public string Done { get; set; } = string.Empty;        // BOOL
-        public string Error { get; set; } = string.Empty;       // BOOL
-        public string Step { get; set; } = string.Empty;        // INT
-        public string Count { get; set; } = string.Empty;       // INT: vision commands answered so far
-        public string Status { get; set; } = string.Empty;      // STRING(80): CURRENT STATUS
-        public string VisionX { get; set; } = string.Empty;     // LREAL
-        public string VisionY { get; set; } = string.Empty;     // LREAL
-        public string VisionZ { get; set; } = string.Empty;     // LREAL
-
-        /// <summary>What a run needs: the three settings and the three buttons.</summary>
-        public bool CanRun => PlcSymbolMap.Has(Mode) && PlcSymbolMap.Has(Ccd) && PlcSymbolMap.Has(Iteration)
-            && PlcSymbolMap.Has(Start) && PlcSymbolMap.Has(End) && PlcSymbolMap.Has(Stop);
     }
 
     /// <summary>
@@ -604,24 +524,6 @@ namespace Nova.Wpf.App.Services.Twincat.Mapping
 
         public bool IsMapped => PlcSymbolMap.Has(DoneCount)
             && (Results ?? new Dictionary<string, ParameterSymbol>()).Values.Any(r => r != null && PlcSymbolMap.Has(r.Symbol));
-    }
-
-    /// <summary>
-    /// The teach tables, each ARRAY[1..stations] of a pack_mode 1 record, and the request
-    /// that has the PLC store its persistent data.
-    /// </summary>
-    public sealed class CalibrationTeachSymbols
-    {
-        public string NinePoint { get; set; } = string.Empty;       // ARRAY OF ST_TeachNinePoint
-        public string FiveAxis { get; set; } = string.Empty;        // ARRAY OF ST_TeachFiveAxis
-        public string CameraNeedle { get; set; } = string.Empty;    // ARRAY OF ST_TeachCameraNeedle
-        public string NeedleModule { get; set; } = string.Empty;    // ARRAY OF ST_TeachNeedleModule
-
-        public string Save { get; set; } = string.Empty;            // BOOL the HMI sets, the PLC clears
-        public string SaveBusy { get; set; } = string.Empty;        // BOOL
-        public string SaveDone { get; set; } = string.Empty;        // BOOL
-        public string SaveError { get; set; } = string.Empty;       // BOOL
-        public string SaveErrorId { get; set; } = string.Empty;     // UDINT
     }
 
     /// <summary>

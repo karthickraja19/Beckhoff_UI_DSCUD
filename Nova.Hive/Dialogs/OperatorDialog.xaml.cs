@@ -70,11 +70,16 @@ namespace Nova.Hive
             Loaded += (sender, e) => OperatorBox.Focus();
         }
 
-        /// <summary>The badge that was swiped.</summary>
+        /// <summary>The badge that was swiped (internal identity only).</summary>
         public string OperatorId { get; private set; }
 
         /// <summary>What the access check returned for the badge; null when no access check was made.</summary>
         public AccessCheckResult Result { get; private set; }
+
+        /// <summary>Verified integer access level (1-3), or null when no granted access check was made.</summary>
+        public int? OperatorAccessLevel => Result != null && Result.Granted && Result.Level != AccessLevel.None
+            ? (int)Result.Level
+            : (int?)null;
 
         /// <summary>Collects the characters the reader types.</summary>
         private void OperatorBox_PreviewTextInput(object sender, TextCompositionEventArgs e)
@@ -163,9 +168,20 @@ namespace Nova.Hive
         private void Accept(string badge, string message)
         {
             OperatorId = badge;
-            OperatorBox.Text = badge;
+            OperatorBox.Text = Result != null ? Result.Name : MaskBadge(badge);
             MessageText.Text = HiveText.T(message);
             OkButton.IsEnabled = true;
+        }
+
+        private static string MaskBadge(string badge)
+        {
+            if (string.IsNullOrWhiteSpace(badge))
+                return string.Empty;
+
+            string trimmed = badge.Trim();
+            return trimmed.Length <= 4
+                ? new string('*', trimmed.Length)
+                : new string('*', trimmed.Length - 4) + trimmed.Substring(trimmed.Length - 4);
         }
 
         private void OkButton_Click(object sender, RoutedEventArgs e)

@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- HIVE tests (Docs\HIVE_Test_Cases.md). A plain console program: no test framework, so no new
+       package. Not in the solution on purpose. Run: Run-HiveTests.ps1 -->
+  <PropertyGroup>
+    <TargetFramework>net472</TargetFramework>
+    <LangVersion>7.3</LangVersion>
+    <OutputType>Exe</OutputType>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>Nova.Hive.Tests</RootNamespace>
+    <GenerateBindingRedirectsOutputType>true</GenerateBindingRedirectsOutputType>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
+    <PackageReference Include="Beckhoff.TwinCAT.Ads" Version="7.0.317" />
+    <Reference Include="System.Net.Http" />
+    <ProjectReference Include="..\..\Nova.Hive\Nova.Hive.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The app's own classes, compiled from their source: the app itself is not started. -->
+    <Compile Include="..\..\Nova.Wpf.App\Services\Hive\HashKeyGuard.cs" Link="App\HashKeyGuard.cs" />
+    <Compile Include="..\..\Nova.Wpf.App\Services\Hive\NozzleHealthGuard.cs" Link="App\NozzleHealthGuard.cs" />
+    <Compile Include="..\..\Nova.Wpf.App\Services\Hive\MesStateReporter.cs" Link="App\MesStateReporter.cs" />
+    <Compile Include="..\..\Nova.Wpf.App\Services\Hive\ValveSerialMonitor.cs" Link="App\ValveSerialMonitor.cs" />
+    <Compile Include="..\..\Nova.Wpf.App\Services\Stores\JsonConsumableStore.cs" Link="App\JsonConsumableStore.cs" />
+  </ItemGroup>
+</Project>

@@ -13,7 +13,7 @@ namespace Master.Scheduler
     /// - every 2 min, the CSV files under App.config LogFilePath older than RetentionDaysForCSV;
     /// - every StatusRefreshSeconds, the current shift's status, OEE and the shift change;
     /// - daily at 23:30, the alarm, health, production, shift status and custom log rows past their
-    ///   RetentionDaysFor* and the OEE rows from before today.
+    ///   RetentionDaysFor* (glue: RetentionDaysForGlueData, at least 7) and the OEE rows from before today.
     /// The database jobs do nothing without a database (no data access or no current shift).
     /// </summary>
     public static class ScheduleJobs
@@ -125,6 +125,10 @@ namespace Master.Scheduler
              .WithIdentity("deleteProductionDataJob", "group1")
              .Build();
 
+            IJobDetail deleteGlueDataJob = JobBuilder.Create<DeleteGlueDataJob>()
+             .WithIdentity("deleteGlueDataJob", "group1")
+             .Build();
+
             IJobDetail deleteShiftStatusDataJob = JobBuilder.Create<DeleteShiftStatusDataJob>()
              .WithIdentity("deleteShiftStatusDataJob", "group1")
              .Build();
@@ -148,6 +152,7 @@ namespace Master.Scheduler
             await scheduler.ScheduleJob(deleteProductionDataJob, CreateDailyTrigger("deleteProductionTrigger"));
             await scheduler.ScheduleJob(deleteShiftStatusDataJob, CreateDailyTrigger("deleteShiftStatusTrigger"));
             await scheduler.ScheduleJob(deleteCustomLogDataJob, CreateDailyTrigger("deleteCustomLogTrigger"));
+            await scheduler.ScheduleJob(deleteGlueDataJob, CreateDailyTrigger("deleteGlueTrigger"));
         }
     }
 }

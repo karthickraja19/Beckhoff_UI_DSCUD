@@ -49,6 +49,8 @@ namespace Nova.ViewModels.Shells
         /// <summary>HIVE state and its pop-ups (slides 47 and 49). Null with no PLC.</summary>
         private readonly IHiveStatePrompt _hivePrompt;
         private readonly IHomingService _homing;
+        private readonly IRmsSyncService _rmsSync;
+        private readonly IHiveControl _hiveControl;
 
         /// <summary>The six menu buttons, in the order slide 42 draws them.</summary>
         public ObservableCollection<AudioNavItem> NavItems { get; } =
@@ -407,7 +409,9 @@ namespace Nova.ViewModels.Shells
             IDialogService dialog = null,
             IActiveAlarmService activeAlarms = null,
             IHiveStatePrompt hivePrompt = null,
-            IHomingService homing = null)
+            IHomingService homing = null,
+            IRmsSyncService rmsSync = null,
+            IHiveControl hiveControl = null)
         {
             _homing = homing;
             _navigation = navigation;
@@ -417,6 +421,8 @@ namespace Nova.ViewModels.Shells
             _dialog = dialog;
             _activeAlarms = activeAlarms;
             _hivePrompt = hivePrompt;
+            _rmsSync = rmsSync;
+            _hiveControl = hiveControl;
 
             // Slide 42, left to right. RequiresLogin is set for exactly the two the DFM
             // disables before login - unless the commissioning bypass has opened them.
@@ -443,7 +449,7 @@ namespace Nova.ViewModels.Shells
                 _hiveState = MapToHiveState(_machineStatus);
             }
 
-            StartMachineCommand = new AsyncRelayCommand(orchestrator.StartAutoAsync, CanStart);
+            StartMachineCommand = new AsyncRelayCommand(StartMachineAsync, CanStart);
             PauseMachineCommand = new RelayCommand(orchestrator.Pause, CanPause);
             StopMachineCommand = new RelayCommand(StopMachine, CanStop);
             orchestrator.OnMachineStatusChanged += HandleMachineStatusChanged;
@@ -531,6 +537,43 @@ namespace Nova.ViewModels.Shells
         private void OnHivePromptStateChanged(object sender, HiveState state)
         {
             HiveState = state;
+        }
+
+        /// <summary>
+        /// Start. DFM v5.6 p.49: the global files are put back to RMS's golden recipe first.
+        /// Only from standing still - START on a paused machine goes on with the unit inside,
+        /// and its recipe must not change under it. What went wrong is shown once the
+        /// machine has been started; only when RMS cannot be reached is it not started at all
+        /// (RMS SOP p.8), unless the RMS tab allows it.
+        /// </summary>
+        private async System.Threading.Tasks.Task StartMachineAsync()
+        {
+            string warning = null;
+            if (_rmsSync != null && _rmsSync.IsEnabled && MachineStatus == MachineStatus.Idle)
+            {
+                try
+                {
+                    RmsSyncResult result = await _rmsSync.CheckAndSyncAsync(
+                        _orchestrator.IsAutoRunning,
+                        _hiveControl != null ? _hiveControl.CurrentDowntimeCode : null);
+                    warning = result.Warning;
+                    if (!result.CanProceedToProduction)
+                    {
+                        if (_dialog != null)
+                            _dialog.ShowWarning(warning, "RMS");
+                        return;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    warning = "The RMS check failed: " + ex.Message;
+                }
+            }
+
+            await _orchestrator.StartAutoAsync();
+
+            if (!string.IsNullOrWhiteSpace(warning) && _dialog != null)
+                _dialog.ShowWarning(warning, "RMS");
         }
 
         /// <summary>

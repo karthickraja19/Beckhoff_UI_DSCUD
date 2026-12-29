@@ -420,7 +420,7 @@
     <value>Connected</value>
   </data>
   <data name="Txt_ConsumablePartReplacement" xml:space="preserve">
-    <value>Consumable part Replacement</value>
+    <value>Consumable Part Replacement</value>
   </data>
   <data name="Txt_ContinueTestWithTheSameOperator" xml:space="preserve">
     <value>Continue test with the same operator</value>
@@ -3483,5 +3483,80 @@ Prior approval must be obtained from CM/BUD. A second approver swipes their badg
   </data>
   <data name="Txt_StationID" xml:space="preserve">
     <value>Station ID</value>
+  </data>
+  <data name="Txt_HashKeyMismatch" xml:space="preserve">
+    <value>Hash Key Mismatch</value>
+  </data>
+  <data name="Txt_DryRun" xml:space="preserve">
+    <value>Dry Run</value>
+  </data>
+  <data name="Txt_ORBITImageCleanup" xml:space="preserve">
+    <value>ORBIT Image Cleanup</value>
+  </data>
+  <data name="Txt_ORBITGripperReplacement" xml:space="preserve">
+    <value>ORBIT Gripper replacement</value>
+  </data>
+  <data name="Txt_ORBITHolderReplacement" xml:space="preserve">
+    <value>ORBIT Holder replacement</value>
+  </data>
+  <data name="Txt_ORBITLensCleanCheck" xml:space="preserve">
+    <value>ORBIT Lens clean check</value>
+  </data>
+  <data name="Txt_RmsTitle" xml:space="preserve">
+    <value>Recipe Management System (RMS)</value>
+  </data>
+  <data name="Txt_RmsEnable" xml:space="preserve">
+    <value>Enable RMS recipe download</value>
+  </data>
+  <data name="Txt_RmsAddress" xml:space="preserve">
+    <value>RMS address:</value>
+  </data>
+  <data name="Txt_RmsStationId" xml:space="preserve">
+    <value>Station ID:</value>
+  </data>
+  <data name="Txt_RmsFirmware" xml:space="preserve">
+    <value>Local firmware version:</value>
+  </data>
+  <data name="Txt_RmsRecipeFolder" xml:space="preserve">
+    <value>Recipe folder:</value>
+  </data>
+  <data name="Txt_RmsBackupFolder" xml:space="preserve">
+    <value>Backup folder:</value>
+  </data>
+  <data name="Txt_RmsRunWithout" xml:space="preserve">
+    <value>When RMS cannot be reached, run with the local recipe (otherwise START is held until the connection is back)</value>
+  </data>
+  <data name="Txt_RmsInstalled" xml:space="preserve">
+    <value>Installed global file</value>
+  </data>
+  <data name="Txt_RmsVersion" xml:space="preserve">
+    <value>Version:</value>
+  </data>
+  <data name="Txt_RmsHash" xml:space="preserve">
+    <value>Hash key:</value>
+  </data>
+  <data name="Txt_RmsLastSync" xml:space="preserve">
+    <value>Last sync:</value>
+  </data>
+  <data name="Txt_RmsLog" xml:space="preserve">
+    <value>Install log</value>
+  </data>
+  <data name="Txt_RmsOpenLog" xml:space="preserve">
+    <value>Open log folder</value>
+  </data>
+  <data name="Txt_RmsSyncNow" xml:space="preserve">
+    <value>Sync now</value>
+  </data>
+  <data name="Txt_RmsOffline" xml:space="preserve">
+    <value>RMS address is abnormal and cannot be reached. Nothing was done. START is held until the MES network is back.</value>
+  </data>
+  <data name="Txt_RmsHashMismatch" xml:space="preserve">
+    <value>Hash value mismatch. The RMS file {0} was damaged in the download and has been deleted. Production goes on with the previous global file.</value>
+  </data>
+  <data name="Txt_RmsIncompatible" xml:space="preserve">
+    <value>Version incompatible. RMS needs version {0}, the local firmware version is {1}. Nothing was downloaded. Update the software together with the global file.</value>
+  </data>
+  <data name="Txt_RmsUrlError" xml:space="preserve">
+    <value>RMS URL returned an error: {0}. Nothing was downloaded. Check the Station ID and RMS.</value>
   </data>
 </root>

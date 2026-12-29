@@ -5,113 +5,118 @@
              xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
              Background="Transparent">
 
-    <!-- The Needle Module tab. Every button and value here is in NeedleModuleCalibration.cs
-         (same folder): a button's Command is the property of the same name there, and its
-         IsEnabled is the matching CanPress... property. -->
+    <!-- The Needle Module tab. All its code is in NeedleModuleView.xaml.cs: each button's Click method, the PLC names and what the texts say. -->
 
     <UserControl.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
-        <!-- A number cell: plain text until Edit is pressed, then a box to type in. -->
-        <Style x:Key="NumberCell" TargetType="TextBox">
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Height" Value="22"/>
-            <Setter Property="Margin" Value="4,0,4,0"/>
-            <Setter Property="Padding" Value="3,0"/>
+        <Style x:Key="FieldLabel" TargetType="TextBlock">
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+            <Setter Property="FontSize" Value="{DynamicResource Nova.FontSize.Caption}"/>
+        </Style>
+
+        <!-- A number box: read-only until Edit is pressed. -->
+        <Style x:Key="NumberBox" TargetType="TextBox">
+            <Setter Property="Width" Value="90"/>
+            <Setter Property="Margin" Value="0,0,18,0"/>
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="TextAlignment" Value="Center"/>
-            <Setter Property="FontSize" Value="{DynamicResource Nova.FontSize.Body}"/>
             <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace"/>
-            <Setter Property="Foreground" Value="{DynamicResource PrimaryTextBrush}"/>
-            <Setter Property="IsReadOnly" Value="{Binding DataContext.IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-            <Style.Triggers>
-                <Trigger Property="IsReadOnly" Value="False">
-                    <Setter Property="Background" Value="{DynamicResource RegionBrush}"/>
-                    <Setter Property="BorderThickness" Value="1"/>
-                    <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
-                </Trigger>
-            </Style.Triggers>
         </Style>
     </UserControl.Resources>
 
     <Border Style="{StaticResource Nova.Card}" Margin="{DynamicResource Nova.Card.Gap}">
-        <DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
 
-            <!-- Row 1: title, and the Edit / Cancel / Save buttons -->
-            <Grid DockPanel.Dock="Top" Margin="2,0,2,10">
-                <TextBlock Text="{Binding Heading}" Style="{StaticResource Nova.SectionTitle}"/>
+                <!-- Row 1: title, and the Edit / Cancel / Save buttons -->
+                <Grid Margin="2,0,2,10">
+                    <TextBlock Text="Needle Module Calibration" Style="{StaticResource Nova.SectionTitle}"/>
 
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                    <Button Style="{StaticResource Nova.ButtonOutline}"
-                            Command="{Binding EditButton}" IsEnabled="{Binding CanPressEdit}">
-                        <StackPanel Orientation="Horizontal">
-                            <iconPacks:PackIconLucide Kind="Pencil" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="{loc:Tr Txt_Edit}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
-                    <Button Style="{StaticResource Nova.ButtonOutline}" Margin="8,0,0,0" Content="Cancel"
-                            Command="{Binding CancelButton}" IsEnabled="{Binding CanPressSave}"/>
-                    <Button Style="{StaticResource Nova.ButtonPrimary}" Margin="8,0,0,0"
-                            Command="{Binding SaveButton}" IsEnabled="{Binding CanPressSave}">
-                        <StackPanel Orientation="Horizontal">
-                            <iconPacks:PackIconLucide Kind="Save" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
-                            <TextBlock Text="{loc:Tr Txt_Save}" VerticalAlignment="Center"/>
-                        </StackPanel>
-                    </Button>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Nova.ButtonOutline}"
+                                x:Name="EditButton" Click="EditButton_Click" IsEnabled="False">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconLucide Kind="Pencil" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{loc:Tr Txt_Edit}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Nova.ButtonOutline}" Margin="8,0,0,0" Content="Cancel"
+                                x:Name="CancelButton" Click="CancelButton_Click" IsEnabled="False"/>
+                        <Button Style="{StaticResource Nova.ButtonPrimary}" Margin="8,0,0,0"
+                                x:Name="SaveButton" Click="SaveButton_Click" IsEnabled="False">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconLucide Kind="Save" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="{loc:Tr Txt_Save}" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+
+                <!-- The taught position could not be read from the PLC (red) -->
+                <TextBlock x:Name="PositionProblemText" Margin="2,0,2,10" TextWrapping="Wrap"
+                           Foreground="{DynamicResource DangerBrush}" Visibility="Collapsed"/>
+
+                <!-- Row 2: the station, and Start / Stop / Reset -->
+                <Grid Margin="2,0,2,10">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock Text="Station" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
+                        <ComboBox x:Name="StationBox" Width="150" VerticalContentAlignment="Center"/>
+                    </StackPanel>
+
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+                        <Button Style="{StaticResource Nova.ButtonSuccess}"
+                                x:Name="StartButton" Click="StartButton_Click" IsEnabled="False">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconLucide Kind="Play" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Start" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Nova.ButtonDanger}" Margin="8,0,0,0"
+                                x:Name="StopButton" Click="StopButton_Click" IsEnabled="False" ToolTip="End the run now">
+                            <StackPanel Orientation="Horizontal">
+                                <iconPacks:PackIconLucide Kind="Square" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
+                                <TextBlock Text="Stop" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
+                        <Button Style="{StaticResource Nova.ButtonOutline}" Margin="8,0,0,0" Content="Reset"
+                                x:Name="ResetButton" Click="ResetButton_Click" IsEnabled="False"
+                                ToolTip="Clear the result of the last run"/>
+                    </StackPanel>
+                </Grid>
+
+                <!-- Row 3: the selected station's taught position, GVL_CalTeach.aNeedleModule[station] rX / rY / rZ (Edit / Save above) -->
+                <StackPanel Orientation="Horizontal" Margin="2,0,2,12">
+                    <TextBlock Text="X (mm)" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Style="{StaticResource NumberBox}" x:Name="XBox" IsReadOnly="True"/>
+                    <TextBlock Text="Y (mm)" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Style="{StaticResource NumberBox}" x:Name="YBox" IsReadOnly="True"/>
+                    <TextBlock Text="Z (mm)" Style="{StaticResource FieldLabel}"/>
+                    <TextBox Style="{StaticResource NumberBox}" x:Name="ZBox" IsReadOnly="True"/>
                 </StackPanel>
-            </Grid>
 
-            <!-- The file could not be read (red) -->
-            <TextBlock DockPanel.Dock="Top" Margin="2,0,2,10" TextWrapping="Wrap"
-                       Foreground="{DynamicResource DangerBrush}"
-                       Text="{Binding FileError}"
-                       Visibility="{Binding HasFileError, Converter={StaticResource BoolToVisibility}}"/>
+                <!-- A run needs AUTO and the run mode CALIBRATION -->
+                <TextBlock x:Name="AutoHint" Margin="2,0,2,10" TextWrapping="Wrap"
+                           FontSize="{DynamicResource Nova.FontSize.Caption}"
+                           Foreground="{DynamicResource WarningBrush}"
+                           Text="Start needs the machine running in AUTO with the run mode Calibration (Config &gt; Device Settings, chosen while the machine is idle and empty)." Visibility="Collapsed"/>
 
-            <!-- The table: one row per station -->
-            <DataGrid Style="{StaticResource Nova.DataGrid}"
-                      CanUserSortColumns="False"
-                      ItemsSource="{Binding Stations}"
-                      SelectedItem="{Binding SelectedStation, Mode=TwoWay}">
-                <DataGrid.Columns>
-                    <DataGridTextColumn Header="Station ID" Width="150" IsReadOnly="True"
-                                        Binding="{Binding Name, Mode=OneWay}"/>
-
-                    <DataGridTemplateColumn Header="Taught" Width="80">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <CheckBox HorizontalAlignment="Center" VerticalAlignment="Center"
-                                          IsChecked="{Binding Taught, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
-                                          IsEnabled="{Binding DataContext.IsEditing, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
-                    <DataGridTemplateColumn Header="X-Axis position" Width="*">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Style="{StaticResource NumberCell}" Text="{Binding X, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
-                    <DataGridTemplateColumn Header="Y-Axis position" Width="*">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Style="{StaticResource NumberCell}" Text="{Binding Y, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-
-                    <DataGridTemplateColumn Header="Z-Axis position" Width="*">
-                        <DataGridTemplateColumn.CellTemplate>
-                            <DataTemplate>
-                                <TextBox Style="{StaticResource NumberCell}" Text="{Binding Z, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
-                            </DataTemplate>
-                        </DataGridTemplateColumn.CellTemplate>
-                    </DataGridTemplateColumn>
-                </DataGrid.Columns>
-            </DataGrid>
-        </DockPanel>
+                <!-- What the PLC reports: its state text and, in red, its fail reason or the variables it does not have yet -->
+                <Border Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="8" Padding="14,12"
+                        BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
+                    <StackPanel HorizontalAlignment="Center">
+                        <TextBlock x:Name="StatusText" HorizontalAlignment="Center" TextWrapping="Wrap"
+                                   FontSize="{DynamicResource Nova.FontSize.Caption}"
+                                   Foreground="{DynamicResource SecondaryTextBrush}"/>
+                        <!-- A refused Start, a failed run, Stop, or a PLC that is not ready for this tab -->
+                        <TextBlock x:Name="FailText" Margin="0,4,0,0" HorizontalAlignment="Center" TextWrapping="Wrap"
+                                   FontSize="{DynamicResource Nova.FontSize.Caption}"
+                                   Foreground="{DynamicResource DangerBrush}"
+                                   Visibility="Collapsed"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </ScrollViewer>
     </Border>
 </UserControl>

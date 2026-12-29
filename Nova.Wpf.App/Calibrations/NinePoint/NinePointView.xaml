@@ -5,12 +5,9 @@
              xmlns:iconPacks="http://metro.mahapps.com/winfx/xaml/iconpacks"
              Background="Transparent">
 
-    <!-- The 9-Point tab. Every button and value here is in NinePointCalibration.cs
-         (same folder): a button's Command is the property of the same name there, and its
-         IsEnabled is the matching CanPress... property. -->
+    <!-- The 9-Point tab. All its code is in NinePointView.xaml.cs: each button's Click method, the PLC names and what the texts say. -->
 
     <UserControl.Resources>
-        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
 
         <Style x:Key="FieldLabel" TargetType="TextBlock">
             <Setter Property="VerticalAlignment" Value="Center"/>
@@ -26,7 +23,6 @@
             <Setter Property="VerticalContentAlignment" Value="Center"/>
             <Setter Property="TextAlignment" Value="Center"/>
             <Setter Property="FontFamily" Value="Consolas, Cascadia Mono, monospace"/>
-            <Setter Property="IsReadOnly" Value="{Binding DataContext.IsLocked, RelativeSource={RelativeSource AncestorType=UserControl}}"/>
         </Style>
     </UserControl.Resources>
 
@@ -36,20 +32,20 @@
 
                 <!-- Row 1: title, and the Edit / Cancel / Save buttons -->
                 <Grid Margin="2,0,2,10">
-                    <TextBlock Text="{Binding Heading}" Style="{StaticResource Nova.SectionTitle}"/>
+                    <TextBlock Text="9-Point Calibration" Style="{StaticResource Nova.SectionTitle}"/>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button Style="{StaticResource Nova.ButtonOutline}"
-                                Command="{Binding EditButton}" IsEnabled="{Binding CanPressEdit}">
+                                x:Name="EditButton" Click="EditButton_Click" IsEnabled="False">
                             <StackPanel Orientation="Horizontal">
                                 <iconPacks:PackIconLucide Kind="Pencil" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{loc:Tr Txt_Edit}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource Nova.ButtonOutline}" Margin="8,0,0,0" Content="Cancel"
-                                Command="{Binding CancelButton}" IsEnabled="{Binding CanPressSave}"/>
+                                x:Name="CancelButton" Click="CancelButton_Click" IsEnabled="False"/>
                         <Button Style="{StaticResource Nova.ButtonPrimary}" Margin="8,0,0,0"
-                                Command="{Binding SaveButton}" IsEnabled="{Binding CanPressSave}">
+                                x:Name="SaveButton" Click="SaveButton_Click" IsEnabled="False">
                             <StackPanel Orientation="Horizontal">
                                 <iconPacks:PackIconLucide Kind="Save" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="{loc:Tr Txt_Save}" VerticalAlignment="Center"/>
@@ -58,73 +54,66 @@
                     </StackPanel>
                 </Grid>
 
-                <!-- The file could not be read (red) -->
-                <TextBlock Margin="2,0,2,10" TextWrapping="Wrap"
-                           Foreground="{DynamicResource DangerBrush}"
-                           Text="{Binding FileError}"
-                           Visibility="{Binding HasFileError, Converter={StaticResource BoolToVisibility}}"/>
+                <!-- The taught position could not be read from the PLC (red) -->
+                <TextBlock x:Name="PositionProblemText" Margin="2,0,2,10" TextWrapping="Wrap"
+                           Foreground="{DynamicResource DangerBrush}" Visibility="Collapsed"/>
 
                 <!-- Row 2: the station, and Start / Stop / Reset -->
                 <Grid Margin="2,0,2,10">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <TextBlock Text="Station" Style="{StaticResource FieldLabel}" Margin="0,0,8,0"/>
-                        <ComboBox Width="150" VerticalContentAlignment="Center"
-                                  ItemsSource="{Binding Stations}"
-                                  SelectedItem="{Binding SelectedStation, Mode=TwoWay}"
-                                  DisplayMemberPath="Name"
-                                  IsEnabled="{Binding CanPickStation}"/>
+                        <ComboBox x:Name="StationBox" Width="150" VerticalContentAlignment="Center"/>
                     </StackPanel>
 
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Button Style="{StaticResource Nova.ButtonSuccess}"
-                                Command="{Binding StartButton}" IsEnabled="{Binding CanPressStart}">
+                                x:Name="StartButton" Click="StartButton_Click" IsEnabled="False">
                             <StackPanel Orientation="Horizontal">
                                 <iconPacks:PackIconLucide Kind="Play" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="Start" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource Nova.ButtonDanger}" Margin="8,0,0,0"
-                                Command="{Binding StopButton}" IsEnabled="{Binding CanPressStop}" ToolTip="End the run now">
+                                x:Name="StopButton" Click="StopButton_Click" IsEnabled="False" ToolTip="End the run now">
                             <StackPanel Orientation="Horizontal">
                                 <iconPacks:PackIconLucide Kind="Square" Width="13" Height="13" Margin="0,0,6,0" VerticalAlignment="Center"/>
                                 <TextBlock Text="Stop" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
                         <Button Style="{StaticResource Nova.ButtonOutline}" Margin="8,0,0,0" Content="Reset"
-                                Command="{Binding ResetButton}" IsEnabled="{Binding CanPressReset}"
+                                x:Name="ResetButton" Click="ResetButton_Click" IsEnabled="False"
                                 ToolTip="Clear the result of the last run"/>
                     </StackPanel>
                 </Grid>
 
-                <!-- Row 3: the selected station's taught position, GVL_CalTeach.aNinePoint[station] rX / rY / rZ (Edit / Save above) -->
+                <!-- Row 3: the selected station's taught position, GVL_CalTeach.aNinePoint[station] rX / rY / rFovZ (Edit / Save above) -->
                 <StackPanel Orientation="Horizontal" Margin="2,0,2,12">
                     <TextBlock Text="X (mm)" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.X, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Style="{StaticResource NumberBox}" x:Name="XBox" IsReadOnly="True"/>
                     <TextBlock Text="Y (mm)" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.Y, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Style="{StaticResource NumberBox}" x:Name="YBox" IsReadOnly="True"/>
                     <TextBlock Text="Z (mm)" Style="{StaticResource FieldLabel}"/>
-                    <TextBox Style="{StaticResource NumberBox}" Text="{Binding SelectedStation.Z, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
+                    <TextBox Style="{StaticResource NumberBox}" x:Name="ZBox" IsReadOnly="True"/>
                 </StackPanel>
 
                 <!-- A run needs AUTO and the run mode CALIBRATION -->
-                <TextBlock Margin="2,0,2,10" TextWrapping="Wrap"
+                <TextBlock x:Name="AutoHint" Margin="2,0,2,10" TextWrapping="Wrap"
                            FontSize="{DynamicResource Nova.FontSize.Caption}"
                            Foreground="{DynamicResource WarningBrush}"
-                           Text="{Binding AutoHint}"
-                           Visibility="{Binding NeedsAuto, Converter={StaticResource BoolToVisibility}}"/>
+                           Text="Start needs the machine running in AUTO with the run mode Calibration (Config &gt; Device Settings, chosen while the machine is idle and empty)." Visibility="Collapsed"/>
 
                 <!-- What the PLC reports (stStatus): its state text and, in red, its fail reason -->
                 <Border Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="8" Padding="14,12"
                         BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1">
                     <StackPanel HorizontalAlignment="Center">
-                        <TextBlock HorizontalAlignment="Center" TextWrapping="Wrap" Text="{Binding StatusText}"
+                        <TextBlock x:Name="StatusText" HorizontalAlignment="Center" TextWrapping="Wrap"
                                    FontSize="{DynamicResource Nova.FontSize.Caption}"
                                    Foreground="{DynamicResource SecondaryTextBrush}"/>
                         <!-- The PLC's stStatus.sFailReason: a refused Start, an alarm of the run, or Stop -->
-                        <TextBlock Margin="0,4,0,0" HorizontalAlignment="Center" TextWrapping="Wrap" Text="{Binding FailText}"
+                        <TextBlock x:Name="FailText" Margin="0,4,0,0" HorizontalAlignment="Center" TextWrapping="Wrap"
                                    FontSize="{DynamicResource Nova.FontSize.Caption}"
                                    Foreground="{DynamicResource DangerBrush}"
-                                   Visibility="{Binding HasFailText, Converter={StaticResource BoolToVisibility}}"/>
+                                   Visibility="Collapsed"/>
                     </StackPanel>
                 </Border>
             </StackPanel>

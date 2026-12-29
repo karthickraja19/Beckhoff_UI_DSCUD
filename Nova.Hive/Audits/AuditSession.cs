@@ -24,6 +24,7 @@ namespace Nova.Hive
         public const string PoseCalibrationCode = "PD-14";
 
         private bool _finalTen;
+        private bool _roundReported;
 
         public AuditSession(string code, string analysis, string repeatability, DateTime started)
         {
@@ -33,6 +34,50 @@ namespace Nova.Hive
             TestSeriesId = long.Parse(started.ToString("yyyyMMddHHmmss"));
             OperatorIndex = 1;
             Round = 1;
+        }
+
+        /// <summary>
+        /// The run as it was when the HMI was closed. A LAD test goes on where it was. The deltas
+        /// of a CCD test need its first capture, which is not kept, and a pose calibration that
+        /// was interrupted has to be restarted (S3.5): those two are ended.
+        /// </summary>
+        internal AuditSession(SavedAudit saved)
+        {
+            Code = saved.Code;
+            Analysis = saved.Analysis;
+            Repeatability = saved.Repeatability;
+            TestSeriesId = saved.TestSeriesId;
+            TestSn = saved.TestSn;
+            OperatorIndex = saved.OperatorIndex;
+            Round = saved.Round;
+            UnitsTested = saved.UnitsTested;
+            _finalTen = saved.FinalTen;
+            IsFinished = saved.IsFinished;
+            FailedBecause = saved.FailedBecause;
+
+            if (!IsFinished && (Code == CcdRepeatabilityCode || Code == PoseCalibrationCode))
+            {
+                Fail("the HMI was restarted during the test");
+                Finish();
+            }
+        }
+
+        internal SavedAudit Save()
+        {
+            return new SavedAudit
+            {
+                Code = Code,
+                Analysis = Analysis,
+                Repeatability = Repeatability,
+                TestSeriesId = TestSeriesId,
+                TestSn = TestSn,
+                OperatorIndex = OperatorIndex,
+                Round = Round,
+                UnitsTested = UnitsTested,
+                FinalTen = _finalTen,
+                IsFinished = IsFinished,
+                FailedBecause = FailedBecause,
+            };
         }
 
         /// <summary>PD-11, PD-13 or PD-14.</summary>
@@ -145,37 +190,48 @@ namespace Nova.Hive
                 + (IsFinished ? " - ended" : "");
         }
 
-        /// <summary>Counts one unit; true when the round is complete.</summary>
+        /// <summary>
+        /// Counts one unit; true when it completes the round. Units that finish while the
+        /// operator is still being asked how to go on are counted but do not ask again.
+        /// </summary>
         internal bool CountUnit()
         {
             if (IsFinished)
                 return false;
 
             UnitsTested++;
-            return UnitsTested >= UnitsPerRound;
+            if (_roundReported || UnitsTested < UnitsPerRound)
+                return false;
+
+            _roundReported = true;
+            return true;
+        }
+
+        private void StartRound()
+        {
+            UnitsTested = 0;
+            _roundReported = false;
+            Round++;
         }
 
         /// <summary>Another round with the same operator ("Continue test").</summary>
         internal void ContinueSameOperator()
         {
-            UnitsTested = 0;
-            Round++;
+            StartRound();
         }
 
         /// <summary>GRR: the next operator (Operator_ID 2, then 3).</summary>
         internal void NextOperator()
         {
             OperatorIndex++;
-            UnitsTested = 0;
-            Round++;
+            StartRound();
         }
 
         /// <summary>CCD repeatability GRR: the last 10, still as operator 3.</summary>
         internal void StartFinalTen()
         {
             _finalTen = true;
-            UnitsTested = 0;
-            Round++;
+            StartRound();
         }
 
         /// <summary>Cancel: the run takes no more units.</summary>
@@ -187,8 +243,25 @@ namespace Nova.Hive
         /// <summary>The run cannot be uploaded any more; the first reason is kept.</summary>
         internal void Fail(string why)
         {
-            if (FailedBecause == null)
+            // A run that has ended is not failed by what happens afterwards.
+            if (FailedBecause == null && !IsFinished)
                 FailedBecause = why;
         }
+    }
+
+    /// <summary>An <see cref="AuditSession"/> as kept in HiveDowntime.json.</summary>
+    public sealed class SavedAudit
+    {
+        public string Code { get; set; }
+        public string Analysis { get; set; }
+        public string Repeatability { get; set; }
+        public long TestSeriesId { get; set; }
+        public string TestSn { get; set; }
+        public int OperatorIndex { get; set; }
+        public int Round { get; set; }
+        public int UnitsTested { get; set; }
+        public bool FinalTen { get; set; }
+        public bool IsFinished { get; set; }
+        public string FailedBecause { get; set; }
     }
 }

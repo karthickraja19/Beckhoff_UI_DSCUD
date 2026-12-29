@@ -41,6 +41,9 @@ namespace Nova.ViewModels.Pages.Audio
         private bool _jogging;
         private CancellationTokenSource _moveCancel;
 
+        /// <summary>Why the status could not be followed or shown; empty while it can.</summary>
+        private string _statusProblem = string.Empty;
+
         public CncChannelViewModel(ICncChannelService service, IDialogService dialog, IMachineOrchestrator orchestrator = null)
         {
             _service = service;
@@ -129,6 +132,8 @@ namespace Nova.ViewModels.Pages.Audio
             {
                 if (!IsAvailable)
                     return UnavailableReason;
+                if (_statusProblem.Length > 0)
+                    return "The CNC status could not be shown: " + _statusProblem;
                 if (Status == null)
                     return "No status from the PLC (not connected, not in Run, or the channel's status is not subscribed - see the error log).";
                 if (Status.ErrorState) return "Error";
@@ -258,7 +263,19 @@ namespace Nova.ViewModels.Pages.Audio
         private void Follow()
         {
             IDisposable previous = _following;
-            _following = Channel >= 1 ? _service.FollowStatus(Channel) : new NoFollow();
+            try
+            {
+                _following = Channel >= 1 ? _service.FollowStatus(Channel) : new NoFollow();
+                ShowStatusProblem(string.Empty);
+            }
+            catch (Exception ex)
+            {
+                // Called while the tab is shown or its channel changed: thrown on, it would close the HMI.
+                _following = new NoFollow();
+                _service.LogScreenFault("The CNC status could not be followed", ex);
+                ShowStatusProblem(ex.Message);
+            }
+
             previous?.Dispose();
         }
 
@@ -293,10 +310,42 @@ namespace Nova.ViewModels.Pages.Audio
                 _ui.Post(_ => Refresh(), null);
         }
 
+        /// <summary>
+        /// Shows the last status. It runs as a posted callback on the UI thread, up to ten times a
+        /// second, where an exception closes the HMI: it is shown as the status text instead.
+        /// </summary>
         private void Refresh()
         {
             Interlocked.Exchange(ref _updateQueued, 0);
-            CncChannelStatus status = Channel >= 1 && _service != null ? _service.ReadStatus(Channel) : null;
+            try
+            {
+                ShowStatus(Channel >= 1 && _service != null ? _service.ReadStatus(Channel) : null);
+                if (!(_following is NoFollow))
+                    ShowStatusProblem(string.Empty);
+            }
+            catch (Exception ex)
+            {
+                _service?.LogScreenFault("The CNC status could not be shown", ex);
+
+                // No old values as if they were current.
+                Status = null;
+                ShowPlcMode();
+                ShowChips();
+                ShowStatusProblem(ex.Message);
+            }
+        }
+
+        private void ShowStatusProblem(string problem)
+        {
+            if (_statusProblem == problem)
+                return;
+
+            _statusProblem = problem;
+            OnPropertyChanged(nameof(StatusText));
+        }
+
+        private void ShowStatus(CncChannelStatus status)
+        {
             Status = status;
             ShowPlcMode();
 
@@ -658,12 +707,13 @@ namespace Nova.ViewModels.Pages.Audio
                 return;
             }
 
+            CncAxisRow axis = SelectedAxis;
             _jogging = true;
             try
             {
                 await _service.JogStartAsync(Channel, new CncJogRequest
                 {
-                    AxisIndex = SelectedAxis.Index,
+                    AxisIndex = axis.Index,
                     Forward = forward,
                     Type = SelectedJogType != null ? SelectedJogType.Value : CncJogType.UserSpeed,
                     SpeedMmPerMin = speed,
@@ -673,7 +723,7 @@ namespace Nova.ViewModels.Pages.Audio
             catch (Exception ex)
             {
                 await ReleaseJogAsync();
-                _dialog?.ShowError("Axis " + SelectedAxis.Name + " could not be jogged: " + ex.Message, "CNC");
+                _dialog?.ShowError("Axis " + axis.Name + " could not be jogged: " + ex.Message, "CNC");
             }
         }
 

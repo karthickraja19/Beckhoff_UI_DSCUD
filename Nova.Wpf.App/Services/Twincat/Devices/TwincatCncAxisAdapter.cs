@@ -95,10 +95,32 @@ namespace Nova.Wpf.App.Services.Twincat
 
         public IDisposable FollowStatus()
         {
-            return _subscriptions.Follow(_watched);
+            try
+            {
+                return _subscriptions.Follow(_watched);
+            }
+            catch (Exception ex)
+            {
+                // The screens go on without this axis; the log says why.
+                _channels.LogScreenFault(ComponentId + " could not be followed", ex);
+                throw;
+            }
         }
 
         public AxisStatusSnapshot ReadStatus()
+        {
+            try
+            {
+                return ReadDisplay();
+            }
+            catch (Exception ex)
+            {
+                _channels.LogScreenFault(ComponentId + " could not be read", ex);
+                throw;
+            }
+        }
+
+        private AxisStatusSnapshot ReadDisplay()
         {
             CNC_SD_HMI_DISPLAY display;
             if (!TryReadDisplay(out display))

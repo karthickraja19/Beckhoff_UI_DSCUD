@@ -44,6 +44,13 @@ namespace Nova.Hive
         /// </summary>
         public bool AllowTyping { get; set; }
 
+        /// <summary>
+        /// Set for an SN that comes from a device instead of the scanner (S3.1: a valve with an
+        /// internal SN). Read when the row is shown; the box then takes neither scan nor typing.
+        /// Runs on a worker thread and throws when the device cannot be read.
+        /// </summary>
+        public Func<string> ReadValue { get; set; }
+
         /// <summary>The caption of the box; null gives "New " + <see cref="Label"/>.</summary>
         public string NewLabel { get; set; }
 
@@ -145,6 +152,11 @@ namespace Nova.Hive
 
         public AccessCheckResult Operator { get; private set; }
 
+        /// <summary>Verified integer access level (1-3), or null when no granted access check was made.</summary>
+        public int? OperatorAccessLevel => Operator != null && Operator.Granted && Operator.Level != AccessLevel.None
+            ? (int)Operator.Level
+            : (int?)null;
+
         public string SelectedGantry
         {
             get { return _gantryBox != null ? _gantryBox.SelectedItem as string : null; }
@@ -236,13 +248,30 @@ namespace Nova.Hive
                         return;
 
                     e.Handled = true;
-                    scan.Add(e.Text);
+                    if (current.ReadValue == null)
+                        scan.Add(e.Text);
                 };
-                box.PreviewKeyDown += (sender, e) => SnBox_PreviewKeyDown(current, e);
+                box.PreviewKeyDown += (sender, e) =>
+                {
+                    if (current.ReadValue == null)
+                        SnBox_PreviewKeyDown(current, e);
+                };
                 CardScan.BlockManualEntry(box);
                 _scans[field] = scan;
                 _boxes[field] = box;
                 AddRow((field.NewLabel ?? "New " + field.Label) + ":", box);
+
+                if (field.ReadValue != null)
+                {
+                    var status = new TextBlock { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+                    var again = new Button { Content = HiveText.T("Read again"), Padding = new Thickness(8, 2, 8, 2), Margin = new Thickness(0, 0, 8, 0) };
+                    again.Click += (sender, e) => ReadFieldAsync(current, box, status, again);
+                    var row = new DockPanel();
+                    row.Children.Add(again);
+                    row.Children.Add(status);
+                    AddRow(string.Empty, row);
+                    ReadFieldAsync(current, box, status, again);
+                }
 
                 if (field.AllowTyping)
                 {
@@ -270,6 +299,48 @@ namespace Nova.Hive
                     };
                     AddRow(string.Empty, noLabel);
                 }
+            }
+
+            UpdateOk();
+        }
+
+        private async void ReadFieldAsync(ProcedureField field, TextBox box, TextBlock status, Button again)
+        {
+            field.Value = null;
+            box.Text = string.Empty;
+            again.IsEnabled = false;
+            status.Foreground = System.Windows.Media.Brushes.Gray;
+            status.Text = HiveText.T("Reading the SN from the controller...");
+            UpdateOk();
+
+            string value = null;
+            string failed;
+            try
+            {
+                value = (await Task.Run(field.ReadValue) ?? string.Empty).Trim();
+                failed = value.Length == 0 ? "the controller gave no SN"
+                    : field.Validate != null ? field.Validate(value) : null;
+            }
+            catch (Exception ex)
+            {
+                failed = ex.Message;
+            }
+
+            // Another gantry was chosen while it was being read.
+            if (!_fields.Contains(field))
+                return;
+
+            again.IsEnabled = true;
+            if (failed != null)
+            {
+                status.Foreground = System.Windows.Media.Brushes.Firebrick;
+                status.Text = HiveText.T("The SN could not be read: " + failed);
+            }
+            else
+            {
+                field.Value = value;
+                box.Text = value;
+                status.Text = HiveText.T("Read from the controller.");
             }
 
             UpdateOk();
@@ -355,7 +426,7 @@ namespace Nova.Hive
         {
             OperatorId = badge;
             Operator = result;
-            _operatorBox.Text = result != null ? badge + "  " + result.Name : badge;
+            _operatorBox.Text = result != null ? result.Name : MaskBadge(badge);
             ShowMessage(message, false);
 
             TextBox next = _boxes.Values.FirstOrDefault(b => string.IsNullOrEmpty(b.Text));
@@ -363,6 +434,17 @@ namespace Nova.Hive
                 next.Focus();
 
             UpdateOk();
+        }
+
+        private static string MaskBadge(string badge)
+        {
+            if (string.IsNullOrWhiteSpace(badge))
+                return string.Empty;
+
+            string trimmed = badge.Trim();
+            return trimmed.Length <= 4
+                ? new string('*', trimmed.Length)
+                : new string('*', trimmed.Length - 4) + trimmed.Substring(trimmed.Length - 4);
         }
 
         private void SnBox_PreviewKeyDown(ProcedureField field, KeyEventArgs e)

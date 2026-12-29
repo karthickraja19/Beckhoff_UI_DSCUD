@@ -14,6 +14,15 @@ namespace Nova.Alarm
 
         public string ErrorDetail { get; set; }
 
+        /// <summary>
+        /// 1 = MODULE (only its module stops), 2 = STATION (the whole machine stops), as the
+        /// PLC reported it; 0 for an alarm read back from the database, which does not keep it.
+        /// </summary>
+        public short Level { get; set; }
+
+        /// <summary>The PLC module that raised the alarm; 0 = no module, or not known.</summary>
+        public short ModuleNo { get; set; }
+
         public DateTime StartTime { get; set; }
 
         /// <summary>Empty while the alarm is still active.</summary>

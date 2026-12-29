@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using Nova.Abstractions.Machine;
 using Nova.Abstractions.Services;
 using Nova.Alarm;
 using Nova.RemoteQualification;
@@ -32,6 +33,10 @@ namespace Nova.Hive
     /// and the chip shows HIVE disabled. The PLC's state is taken in, and the idle and alarm
     /// timers start afresh, when manual operation ends. An alarm still active then is
     /// reported to HIVE as if it had just started; one cleared in manual is never sent.
+    ///
+    /// On a machine with sub-sequences (DFM v5.6 pp.12-13) the state above is sequence 00, and
+    /// <see cref="HiveSequenceTracker"/> adds a payload of its own for each sequence that
+    /// changes. <see cref="StateChanged"/> and <see cref="StateChangeSent"/> are 00's only.
     /// </remarks>
     public sealed class HiveService : IDisposable
     {
@@ -41,10 +46,20 @@ namespace Nova.Hive
         private readonly AlarmMonitor _alarms;
         private readonly HiveErrorCodes _codes;
         private readonly LatestHiveStateFile _stateFile;
+        private readonly HiveDowntimeFile _downtimeFile;
         private readonly HiveStateMachine _machine;
         private readonly HiveClient _client;
         private readonly PlcMachineStateReader _plcState;   // null when no symbol is configured
         private readonly PlcUnitReader _plcUnits;           // null when no symbol is configured
+        private readonly HiveSequenceTracker _sequences;
+        private readonly PlcSequenceFlags _plcSequences;
+
+        /// <summary>
+        /// The sequence whose alarm the state change being made on this thread is for; null for
+        /// the machine as a whole. The state machine raises its change before it returns.
+        /// </summary>
+        [ThreadStatic]
+        private static string _originSequence;
 
         private Timer _idleTimer;
 
@@ -91,7 +106,9 @@ namespace Nova.Hive
         {
             _settings = settings;
             _alarms = alarms;
+            //reads the hive error codes
             _codes = HiveErrorCodes.Load(settings.ErrorCodeFile);
+
             _stateFile = new LatestHiveStateFile(settings.StateFile);
             _client = new HiveClient(settings);
 
@@ -99,11 +116,46 @@ namespace Nova.Hive
             // Payloads still waiting from the last run are newer than the state file, and
             // each one rewrites the file as the gateway accepts it, so HIVE ends up in the
             // last of them: start there, or the machine and HIVE disagree.
+
+            //starting state is searched if it fails then last state is searched from C:\Hive\LatestHiveState.ini if not found then idle
             int startState = _client.LastQueuedState ?? _stateFile.Read(settings.Sequence, HiveStateMachine.Idle);
-            _machine = new HiveStateMachine(startState, DateTime.Now);
+
+            // Left in downtime: carry on with its code, unit counts and audit run.
+            _downtimeFile = new HiveDowntimeFile(settings.StateFile);
+            SavedDowntime left = startState == HiveStateMachine.Downtime ? _downtimeFile.Read() : null;
+            _machine = new HiveStateMachine(startState, DateTime.Now, left != null ? left.Error : null);
+            if (left != null)
+            {
+                _lastCode = left.Error.Code;
+                _debugUnits = left.DebugUnits;
+                _hmiStop = left.HmiStop;
+                if (left.Audit != null)
+                    _audit = new AuditSession(left.Audit);
+
+                Logger.WriteLog(LogType.Info, "Hive", "State", "Started in the downtime the HMI was closed in: "
+                    + left.Error.Code + " " + left.Error.Detail
+                    + (_audit != null ? "; " + _audit.Describe() : string.Empty)
+                    + (_audit != null && _audit.FailedBecause != null ? " (" + _audit.FailedBecause + ")" : string.Empty), "");
+            }
+
+            _machine.PoseCalibrationCompleted = () =>
+            {
+                AuditSession audit = Audit;
+                return audit != null && audit.Code == AuditSession.PoseCalibrationCode && audit.IsFinished && audit.FailedBecause == null;
+            };
 
             // Until the first change there is no earlier state; the dry run may not be given 0.
             _previousState = startState;
+
+
+            //creates the machine state,plc trackers,readers and sequence trackers
+            // so the machine if the HMI closes in downtime when opened it is in downtime only 
+            _sequences = new HiveSequenceTracker(settings.Sequences, settings.MachineFamily, startState, number =>
+            {
+                int saved = _client.LastQueuedStateOf(number) ?? _stateFile.Read(number, 0);
+                return saved > 0 ? saved : (int?)null;
+            });
+            _plcSequences = new PlcSequenceFlags(subscriptions, settings.Sequences, OnSequenceDisabled, OnSequenceWorkaround);
 
             if (!string.IsNullOrWhiteSpace(settings.MachineStateSymbol))
             {
@@ -148,6 +200,9 @@ namespace Nova.Hive
             return _codes.Find(alarm);
         }
 
+
+        //switching the hive on()
+        //this calls the alarm started
         public void Start()
         {
             _machine.StateChanged += OnStateChanged;
@@ -167,6 +222,13 @@ namespace Nova.Hive
                 _plcUnits.UnitEntered += OnPlcUnitEntered;
                 _plcUnits.Start();
             }
+
+            _plcSequences.Start();
+
+            // A stop request carried over from before the HMI was closed. With a PLC state to
+            // follow it waits for the first one (Reevaluate): the PLC is connected then.
+            if (_plcState == null)
+                PublishHmiStop();
 
             _client.Start();
             _idleTimer = new Timer(_ =>
@@ -195,6 +257,8 @@ namespace Nova.Hive
                 _plcUnits.UnitEntered -= OnPlcUnitEntered;
                 _plcUnits.Stop();
             }
+
+            _plcSequences.Stop();
 
             if (_idleTimer != null)
             {
@@ -230,9 +294,10 @@ namespace Nova.Hive
 
         /// <summary>
         /// The operator closed the alarm pop-up after swiping a badge. Sends the state
-        /// again (5 to 5) with the badge and the wording the operator confirmed.
+        /// again (5 to 5) with the access level and the wording the operator confirmed.
         /// </summary>
-        public void AlarmAcknowledged(HiveError error, string errorDetail, string repairActionCode, string operatorId)
+        /// <param name="alarm">The alarm acknowledged, so its sequence gets the confirmed wording too.</param>
+        public void AlarmAcknowledged(HiveError error, string errorDetail, string repairActionCode, string operatorId, int? operatorAccessLevel = null, AlarmRecord alarm = null)
         {
             HiveError confirmed = error.Copy();
             confirmed.Detail = errorDetail;
@@ -241,19 +306,26 @@ namespace Nova.Hive
             if (!string.IsNullOrWhiteSpace(repairActionCode))
                 confirmed.Code = error.Code + repairActionCode;
 
-            _machine.AlarmAcknowledged(confirmed, operatorId, DateTime.Now);
+            ForSequence(SequenceOf(alarm), () =>
+                _machine.AlarmAcknowledged(confirmed, operatorId, DateTime.Now, operatorAccessLevel));
         }
 
         /// <summary>Slide 47: the GUI Stop button was pressed and the operator swiped a badge.</summary>
-        public void StopPressed(string operatorId, HiveError error)
+        public void StopPressed(string operatorId, HiveError error, int? operatorAccessLevel = null)
         {
-            _machine.StopPressed(error, operatorId, DateTime.Now);
+            _machine.StopPressed(error, operatorId, DateTime.Now, operatorAccessLevel);
         }
 
         /// <summary>Why this state change cannot be made by hand right now, or null when it can.</summary>
         public string CheckManualChange(int newState, HiveError reason = null)
         {
-            return _machine.CheckManualChange(newState, reason);
+            string refused = _machine.CheckManualChange(newState, reason);
+            if (refused != null || newState != HiveStateMachine.Running)
+                return refused;
+
+            // DFM v5.6 p.12: 00 stays down until enough sequences are recovered to process units.
+            HiveError ignored;
+            return _sequences.WhyCannotProcess(out ignored);
         }
 
         /// <summary>
@@ -261,9 +333,10 @@ namespace Nova.Hive
         /// badge). This is the only way out of downtime.
         /// </summary>
         /// <returns>Null when the change was made; otherwise why it was refused.</returns>
-        public string ChangeStateManually(int newState, string operatorId, HiveError reason = null)
+        public string ChangeStateManually(int newState, string operatorId, HiveError reason = null, int? operatorAccessLevel = null)
         {
-            return _machine.ChangeManually(newState, operatorId, DateTime.Now, reason);
+            return CheckManualChange(newState, reason)
+                ?? _machine.ChangeManually(newState, operatorId, DateTime.Now, reason, operatorAccessLevel);
         }
 
         /// <summary>
@@ -340,6 +413,10 @@ namespace Nova.Hive
                 PublishHmiStop();
                 SuspendedChanged?.Invoke(this, EventArgs.Empty);
             }
+            else if (plcStateChanged)
+            {
+                PublishHmiStop();
+            }
 
             // Faults still there after manual: HIVE hears of them now.
             if (resumed != null)
@@ -347,6 +424,10 @@ namespace Nova.Hive
                 foreach (AlarmRecord alarm in resumed)
                     Report(alarm, DateTime.Now);
             }
+
+            // Sequences taken out, put back or recovered during manual operation.
+            if (changed && !suspended)
+                SettleSequences();
         }
 
         private void OnAlarmStarted(object sender, AlarmRecord alarm)
@@ -372,9 +453,105 @@ namespace Nova.Hive
             if (running != null && running.Code == AuditSession.PoseCalibrationCode && alarmError.StopsMachine)
                 FailAudit("a machine alarm during the calibration (" + alarmError.Code + " " + alarmError.Detail + ")");
 
-            _machine.AlarmStarted(alarmError, time);
+            string sequence = SequenceOf(alarm);
+            if (sequence != null && alarmError.StopsMachine)
+            {
+                // DFM v5.6 p.12: the machine already runs without this sequence, so its alarm
+                // is not the machine's. No pop-up either: confirming one puts 00 down.
+                bool degraded = _sequences.IsDegraded(sequence) && _machine.CurrentState != HiveStateMachine.Downtime;
+                _sequences.AlarmStarted(sequence, alarm, alarmError);
+                if (degraded)
+                {
+                    Logger.WriteLog(LogType.Info, "Hive", "Sequence",
+                        "Alarm on sequence " + sequence + ", which the machine already runs without: sequence 00 stays as it is. " + alarmError.Detail, "");
+                    SettleSequences();
+                    return;
+                }
+            }
+
+            ForSequence(sequence, () => _machine.AlarmStarted(alarmError, time));
+            SettleSequences();   // 00 was down already: the sequence still goes down itself
             AlarmReported?.Invoke(this, alarm);
         }
+
+        // ------------------------------------------------------------------
+        // Sub-sequences (DFM v5.6 pp.12-13)
+        // ------------------------------------------------------------------
+
+        /// <summary>The sequence an alarm belongs to; null when it stops the whole machine or its module is not mapped.</summary>
+        private string SequenceOf(AlarmRecord alarm)
+        {
+            const short WholeMachine = 2;   // PlcAlarm.Level: STATION
+            return alarm == null || alarm.Level == WholeMachine ? null : _sequences.SequenceOfModule(alarm.ModuleNo);
+        }
+
+        private static void ForSequence(string sequence, Action change)
+        {
+            _originSequence = sequence;
+            try
+            {
+                change();
+            }
+            finally
+            {
+                _originSequence = null;
+            }
+        }
+
+        private void OnSequenceDisabled(string sequence, bool disabled)
+        {
+            _sequences.SetDisabled(sequence, disabled);
+            SettleSequences();
+        }
+
+        /// <summary>
+        /// True while the PLC reports this dispensing gantry as taken out of production.
+        /// 0 = the first gantry of the consumables (Gantry 1), 1 = the second (Gantry 2).
+        /// </summary>
+        public bool IsGantryOut(int gantryIndex)
+        {
+            return gantryIndex == 0 ? _sequences.IsTakenOut(SequenceComponentRole.Gantry1)
+                : gantryIndex == 1 && _sequences.IsTakenOut(SequenceComponentRole.Gantry2);
+        }
+
+        private void OnSequenceWorkaround(string sequence, bool active)
+        {
+            _sequences.SetWorkaround(sequence, active);
+            SettleSequences();
+        }
+
+        /// <summary>
+        /// Sends what changed for the sequences while 00 did not, and puts 00 down when the
+        /// machine can no longer process units without them.
+        /// </summary>
+        private void SettleSequences()
+        {
+            if (!_sequences.IsActive || IsSuspended)
+                return;
+
+            HiveError error;
+            if (_machine.CurrentState != HiveStateMachine.Downtime && _sequences.WhyCannotProcess(out error) != null)
+            {
+                HiveError cause = error.Copy();
+                cause.StopsMachine = true;
+                // Only 00: the sequences that are down are settled below, each with its own error.
+                ForSequence("00", () => _machine.AlarmStarted(cause, DateTime.Now));
+            }
+
+            SendSequences(_sequences.Settle(DateTime.Now));
+        }
+
+        private void SendSequences(IReadOnlyList<HiveStateChange> changes)
+        {
+            foreach (HiveStateChange change in changes)
+            {
+                change.HashKeys = _lastHashKeys;   // "sent with every machine_state payload" (p.15)
+                _client.Send(change);
+            }
+        }
+
+        /// <summary>The hash keys as last read for sequence 00, sent with the other sequences too.</summary>
+        private IReadOnlyList<HashKeyReading> _lastHashKeys;
 
         private void OnAlarmEnded(object sender, AlarmRecord alarm)
         {
@@ -393,6 +570,9 @@ namespace Nova.Hive
                 _client.SendError(error, alarm.StartTime, alarm.EndTime.Value,
                     error.StopsMachine ? HiveStateMachine.Downtime : _machine.CurrentState);
             }
+
+            _sequences.AlarmEnded(alarm);
+            SettleSequences();
         }
 
         // ------------------------------------------------------------------
@@ -448,6 +628,7 @@ namespace Nova.Hive
                 _audit = session;
             }
 
+            SaveDowntime();
             Logger.WriteLog(LogType.Info, "Hive", "Audit", "Audit run started: " + session.Describe(), "");
         }
 
@@ -459,6 +640,8 @@ namespace Nova.Hive
                 if (_audit != null)
                     _audit.NextOperator();
             }
+
+            SaveDowntime();
         }
 
         /// <summary>CCD repeatability GRR: the last 10 captures, still as operator 3 (S3.4).</summary>
@@ -469,6 +652,8 @@ namespace Nova.Hive
                 if (_audit != null)
                     _audit.StartFinalTen();
             }
+
+            SaveDowntime();
         }
 
         /// <summary>
@@ -487,8 +672,14 @@ namespace Nova.Hive
                 }
             }
 
-            if (ended != null)
-                Logger.WriteLog(LogType.Info, "Hive", "Audit", "Audit run ended by the operator: " + ended.Describe(), "");
+            if (ended == null)
+                return;
+
+            SaveDowntime();
+            Logger.WriteLog(LogType.Info, "Hive", "Audit", "Audit run ended by the operator: " + ended.Describe(), "");
+
+            // "Prohibits the machine from being restarted for further testing."
+            PublishHmiStop();
         }
 
         /// <summary>
@@ -502,6 +693,8 @@ namespace Nova.Hive
                 if (_audit != null)
                     _audit.Fail(why);
             }
+
+            SaveDowntime();
         }
 
         /// <summary>Another round with the same operator.</summary>
@@ -512,6 +705,8 @@ namespace Nova.Hive
                 if (_audit != null)
                     _audit.ContinueSameOperator();
             }
+
+            SaveDowntime();
         }
 
         /// <summary>
@@ -537,11 +732,12 @@ namespace Nova.Hive
                 }
                 else if (string.Equals(code, PlannedDowntimeReason.DebugRunCode, StringComparison.OrdinalIgnoreCase))
                 {
+                    // Every unit from the 5th on: the operator may have closed the pop-up.
                     _debugUnits++;
-                    if (_debugUnits == DebugRunUnitLimit)
+                    if (_debugUnits >= DebugRunUnitLimit)
                     {
-                        limit = DebugRunUnitLimit + " debug units have been run in Tuning/Debug Material Run (PD-17). "
-                            + "Switch the HIVE state to Running before the next unit.";
+                        limit = _debugUnits + " debug units have been run in Tuning/Debug Material Run (PD-17); "
+                            + DebugRunUnitLimit + " are allowed. Switch the HIVE state to Running before the next unit.";
                     }
                 }
                 else if (!HiveStateMachine.IsPlanned(code))
@@ -554,6 +750,9 @@ namespace Nova.Hive
                     }
                 }
             }
+
+            SaveDowntime();
+            PublishHmiStop();
 
             if (roundDone != null)
                 AuditRoundComplete?.Invoke(this, roundDone);
@@ -600,15 +799,43 @@ namespace Nova.Hive
 
             HiveError root = _machine.RootError;
             AuditSession audit = Audit;
-            if (audit != null && !audit.IsFinished && state == HiveStateMachine.Downtime && root != null
+            if (audit != null && state == HiveStateMachine.Downtime && root != null
                 && string.Equals(audit.Code, root.Code, StringComparison.OrdinalIgnoreCase))
             {
+                // The test has ended: the unit belongs to no test series and is not production.
+                if (audit.IsFinished)
+                {
+                    HoldUnitAfterTest(unit, audit);
+                    return;
+                }
+
                 unit.IsAudit = true;
                 foreach (KeyValuePair<string, object> key in audit.MachineDataKeys)
                     unit.Data[key.Key] = key.Value;
             }
 
             _client.SendUnit(unit);
+        }
+
+        private AuditSession _toldAfterTest;
+
+        /// <summary>
+        /// A unit finished after its LAD, CCD or pose test was ended (S3.4: no further testing).
+        /// It is not sent to HIVE; it is in the machine log, and the operator is told once.
+        /// </summary>
+        private void HoldUnitAfterTest(HiveUnitData unit, AuditSession audit)
+        {
+            string message = "Unit " + unit.UnitSn + " finished after the " + audit.Code + " test had ended. Units are not sent to HIVE "
+                + "until the HIVE state is changed to Running.";
+            Logger.WriteLog(LogType.Error, "Hive", "Audit", "[Error/Alert] " + message, "");
+
+            if (!ReferenceEquals(_toldAfterTest, audit))
+            {
+                _toldAfterTest = audit;
+                AuditUploadFailed?.Invoke(this, message);
+            }
+
+            UnitDataResult?.Invoke(this, new HiveUnitResult { Unit = unit, Outcome = HiveUnitOutcome.NotSent, Detail = message });
         }
 
         private void OnUnitDataSent(object sender, HiveUnitResult result)
@@ -669,6 +896,32 @@ namespace Nova.Hive
             return changed;
         }
 
+        private readonly object _saveGate = new object();
+
+        /// <summary>Keeps the downtime for the next start of the HMI; out of downtime, removes it.</summary>
+        private void SaveDowntime()
+        {
+            lock (_saveGate)
+            {
+                HiveError root = _machine.RootError;
+                if (_machine.CurrentState != HiveStateMachine.Downtime || root == null)
+                {
+                    _downtimeFile.Save(null);
+                    return;
+                }
+
+                var downtime = new SavedDowntime { Error = root };
+                lock (_unitGate)
+                {
+                    downtime.DebugUnits = _debugUnits;
+                    downtime.HmiStop = _hmiStop;
+                    downtime.Audit = _audit != null ? _audit.Save() : null;
+                }
+
+                _downtimeFile.Save(downtime);
+            }
+        }
+
         /// <summary>A new state or a new downtime code starts the counts again.</summary>
         private void ResetUnitCounts(HiveStateChange change)
         {
@@ -692,9 +945,24 @@ namespace Nova.Hive
             if (change.State != change.PreviousState || change.Error == null || codeChanged)
                 ResetUnitCounts(change);
 
+            // The operator chose this planned downtime: a stop request of the HMI's own downtime
+            // before it (PD-12, no nozzle health left) is dealt with.
+            if (change.State == HiveStateMachine.Downtime && change.OperatorId != null
+                && change.Error != null && !change.Error.ProcedurePending && HiveStateMachine.IsPlanned(change.Error.Code))
+            {
+                lock (_unitGate)
+                {
+                    _hmiStop = false;
+                }
+            }
+
+            SaveDowntime();
+            PublishHmiStop();
+
             // Slide 43: "Refresh Hash key each time machine state changes".
             IReadOnlyList<HashKeyReading> hashKeys = ReadHashKeys();
             change.HashKeys = hashKeys;
+            _lastHashKeys = hashKeys;
             _previousState = change.PreviousState;
 
             // 24-hour dry run: the id of this change, and its time, come from UMSID.dll.
@@ -706,7 +974,9 @@ namespace Nova.Hive
                 change.Time = stateId.Time;
             }
 
+            IReadOnlyList<HiveStateChange> sequences = _sequences.OverallChanged(change, _originSequence);
             _client.Send(change);
+            SendSequences(sequences);
             StateChanged?.Invoke(this, change.State);
             StateChangeSent?.Invoke(this, change);
 
@@ -752,7 +1022,8 @@ namespace Nova.Hive
 
         /// <summary>
         /// Raised, on a worker thread, with TRUE when the downtime was raised by the HMI itself
-        /// (a hash key error, a unit HIVE did not confirm, a short picture count) and the PLC
+        /// (a hash key error, a unit HIVE did not confirm, a short picture count) or the units it
+        /// allows have been run (the 5 of PD-17, an audit test that has ended), and the PLC
         /// is to stop the machine, and FALSE once HIVE leaves downtime - or while HIVE is off
         /// for manual operation, so the PLC's stop request never gets in the way of a manual
         /// movement. It is raised TRUE again when manual operation ends, if the downtime is still on.
@@ -781,7 +1052,25 @@ namespace Nova.Hive
                 _hmiStop = on;
             }
 
+            SaveDowntime();
             PublishHmiStop();
+        }
+
+        /// <summary>
+        /// The units this downtime allows have been run: the 5 of PD-17, or an audit test that
+        /// has ended. Call with <c>_unitGate</c> held.
+        /// </summary>
+        private bool UnitsUsedUp()
+        {
+            HiveError root = _machine.RootError;
+            if (_machine.CurrentState != HiveStateMachine.Downtime || root == null)
+                return false;
+
+            if (_audit != null && _audit.IsFinished && string.Equals(_audit.Code, root.Code, StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            return _debugUnits >= DebugRunUnitLimit
+                && string.Equals(root.Code, PlannedDowntimeReason.DebugRunCode, StringComparison.OrdinalIgnoreCase);
         }
 
         private void PublishHmiStop()
@@ -792,8 +1081,8 @@ namespace Nova.Hive
 
             lock (_unitGate)
             {
-                wanted = _hmiStop;
-                want = _hmiStop && !suspended;
+                wanted = _hmiStop || UnitsUsedUp();
+                want = wanted && !suspended;
 
                 if (want == _hmiStopPublished)
                     return;
@@ -802,10 +1091,10 @@ namespace Nova.Hive
             }
 
             Logger.WriteLog(LogType.Info, "Hive", "Stop", want
-                ? "HIVE downtime raised by the HMI: the PLC is asked to stop the machine"
+                ? "The PLC is asked to stop the machine: HIVE downtime raised by the HMI, or the units this downtime allows have been run"
                 : wanted
                     ? "HIVE is off for manual operation: the PLC's stop request is withdrawn until it ends"
-                    : "HIVE left downtime: the PLC's stop request is withdrawn", "");
+                    : "HIVE left that downtime: the PLC's stop request is withdrawn", "");
             HmiStopChanged?.Invoke(this, want);
         }
 
@@ -862,7 +1151,7 @@ namespace Nova.Hive
         private void OnMachineStateSent(object sender, HiveStateChange change)
         {
             // Only after the gateway accepted it, so the file cannot claim a state HIVE never got.
-            _stateFile.Save(_settings.Sequence, change.State);
+            _stateFile.Save(change.SequenceNumber ?? _settings.Sequence, change.State);
         }
     }
 }
